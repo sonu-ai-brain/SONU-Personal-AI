@@ -128,17 +128,6 @@ public class MainActivity extends Activity {
         avatarMotion.setDuration(2600);
         avatarMotion.setRepeatCount(ObjectAnimator.INFINITE);
         avatarMotion.start();
-        LinearLayout speech = new LinearLayout(this);
-        speech.setOrientation(LinearLayout.VERTICAL);
-        speech.setGravity(Gravity.CENTER);
-        speech.setPadding(dp(10),dp(12),dp(8),dp(12));
-        speech.setBackground(panel(Color.rgb(239,242,255),Color.rgb(40,160,255),24));
-        TextView greeting = text("নমস্কার! আমি সোনু!\\nআমি আপনার ব্যক্তিগত সহকারী।\\nকী জানতে চান? 😊",17,Color.rgb(8,15,65),true);
-        greeting.setLineSpacing(dp(4),1f);
-        speech.addView(greeting);
-        FrameLayout.LayoutParams speechParams = new FrameLayout.LayoutParams(dp(174),dp(218),Gravity.RIGHT|Gravity.CENTER_VERTICAL);
-        speechParams.setMargins(0,0,dp(9),0);
-        hero.addView(speech,speechParams);
         LinearLayout.LayoutParams heroParams = new LinearLayout.LayoutParams(-1,dp(300));
         content.addView(hero,heroParams);
 
