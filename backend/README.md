@@ -19,3 +19,13 @@ GET /api/tasks; POST /api/tasks/:id/toggle; DELETE /api/tasks/:id
 
 ## Persistence warning
 This JSON file store is only a starter. Render's ephemeral filesystem can lose memories and tasks after restart or redeploy. Connect managed PostgreSQL/Supabase before relying on permanent memory. Do not enable paid services without approval.
+
+## স্থায়ী মেমোরি (Postgres)
+`DATABASE_URL` সেট থাকলে মেমোরি ও টাস্ক Postgres-এ সংরক্ষিত হয় (রিস্টার্ট বা নতুন ডেপ্লয়েও মুছবে না)। সেট না থাকলে আগের মতো `data/db.json` ফাইল ব্যবহার হয়, যা Render Free-তে মুছে যেতে পারে।
+
+1. Neon (neon.tech) বা Supabase-এ বিনামূল্যে একটি Postgres ডেটাবেস খুলুন।
+2. Connection string কপি করুন (`postgres://...` দিয়ে শুরু)।
+3. Render → সার্ভিস → Environment-এ `DATABASE_URL` নামে যোগ করুন এবং Save করুন।
+4. `/api/health` খুলে `"storage":"postgres"` দেখলে চালু হয়েছে।
+
+Connection string-এ পাসওয়ার্ড থাকে, তাই এটি GitHub বা চ্যাটে দেবেন না। টেবিল নিজে তৈরি হয়।

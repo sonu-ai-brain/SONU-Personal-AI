@@ -16,17 +16,48 @@ const DATA_DIR = path.join(__dirname, 'data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 
-function loadDB() {
-  try {
-    const d = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
-    return { memories: d.memories || [], tasks: d.tasks || [] };
-  } catch { return { memories: [], tasks: [] }; }
+// ---- Storage: Postgres if DATABASE_URL is set, otherwise a JSON file ----
+// The whole dataset is small, so it is kept in memory and written through on every save.
+const DATABASE_URL = process.env.DATABASE_URL || '';
+let pool = null;
+let cache = { memories: [], tasks: [] };
+let writeChain = Promise.resolve();
+const normalize = d => ({ memories: d?.memories || [], tasks: d?.tasks || [] });
+
+async function initStorage() {
+  if (DATABASE_URL) {
+    const { default: pg } = await import('pg');
+    const local = /localhost|127\.0\.0\.1/.test(DATABASE_URL);
+    pool = new pg.Pool({
+      connectionString: DATABASE_URL,
+      ssl: local ? false : { rejectUnauthorized: false },
+      max: 3
+    });
+    await pool.query('CREATE TABLE IF NOT EXISTS sonu_state (id INT PRIMARY KEY, data JSONB NOT NULL)');
+    const r = await pool.query('SELECT data FROM sonu_state WHERE id = 1');
+    cache = normalize(r.rows[0]?.data);
+  } else {
+    try { cache = normalize(JSON.parse(fs.readFileSync(DB_FILE, 'utf8'))); } catch { cache = normalize(null); }
+  }
 }
+function loadDB() { return cache; }
 function saveDB(d) {
-  const tmp = DB_FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(d, null, 2));
-  fs.renameSync(tmp, DB_FILE);
+  cache = normalize(d);
+  const snapshot = JSON.stringify(cache);
+  writeChain = writeChain.then(async () => {
+    if (pool) {
+      await pool.query(
+        'INSERT INTO sonu_state (id, data) VALUES (1, $1::jsonb) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data',
+        [snapshot]
+      );
+    } else {
+      const tmp = DB_FILE + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(cache, null, 2));
+      fs.renameSync(tmp, DB_FILE);
+    }
+  }).catch(e => console.error('Storage write failed:', e.message));
 }
+await initStorage();
 const newId = () => crypto.randomBytes(8).toString('hex');
 const nowStr = () => new Date().toLocaleString('bn-BD', { timeZone: TZ, dateStyle: 'full', timeStyle: 'short' });
 
@@ -115,7 +146,8 @@ function auth(req, res, next) {
   return res.status(401).json({ error: 'অ্যাক্সেস কী ভুল।' });
 }
 app.get('/api/health', (_req, res) => res.json({
-  ok: true, auth: !!ACCESS_KEY, model: MODEL, apiKeyConfigured: !!process.env.ANTHROPIC_API_KEY
+  ok: true, auth: !!ACCESS_KEY, model: MODEL, apiKeyConfigured: !!process.env.ANTHROPIC_API_KEY,
+  storage: pool ? 'postgres' : 'file'
 }));
 app.get('/api/memories', auth, (_req, res) => res.json(loadDB().memories));
 app.delete('/api/memories/:id', auth, (req, res) => {
