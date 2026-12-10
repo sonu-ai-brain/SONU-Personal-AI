@@ -31,6 +31,7 @@ public class MainActivity extends Activity {
     private Button sendButton;
     private TextView micButton;
     private ImageView avatarView;
+    private WaveformView waveLeft, waveRight;
     private ObjectAnimator avatarMotion;
     private ScrollView scroll;
     private TextToSpeech tts;
@@ -106,6 +107,9 @@ public class MainActivity extends Activity {
         header.addView(bell,new LinearLayout.LayoutParams(dp(42),dp(48)));
         TextView gear=text("⚙",25,Color.WHITE,true); gear.setGravity(Gravity.CENTER);
         header.addView(gear,new LinearLayout.LayoutParams(dp(42),dp(48)));
+        menu.setOnClickListener(v->showHistoryDialog());
+        bell.setOnClickListener(v->Toast.makeText(this,"নতুন কোনো বিজ্ঞপ্তি নেই",Toast.LENGTH_SHORT).show());
+        gear.setOnClickListener(v->showSettingsDialog());
         root.addView(header,new LinearLayout.LayoutParams(-1,-2));
 
         status=text("Local AI প্রস্তুত",12,Color.rgb(170,205,255),false);
@@ -125,7 +129,8 @@ public class MainActivity extends Activity {
         ImageView avatar = new ImageView(this);
         avatarView = avatar;
         avatar.setImageResource(R.drawable.sonu_avatar);
-        avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        avatar.setScaleType(ImageView.ScaleType.MATRIX);
+        avatar.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->frameAvatar(avatar,r-l,b-t));
         avatar.setAdjustViewBounds(false);
         hero.addView(avatar,new FrameLayout.LayoutParams(-1,dp(300)));
         avatarMotion = ObjectAnimator.ofFloat(avatar, View.TRANSLATION_Y, 0f, -dp(3), 0f);
@@ -137,10 +142,10 @@ public class MainActivity extends Activity {
         speech.setGravity(Gravity.CENTER);
         speech.setPadding(dp(10),dp(12),dp(8),dp(12));
         speech.setBackground(panel(Color.rgb(239,242,255),Color.rgb(40,160,255),24));
-        TextView greeting = text("নমস্কার! আমি সোনু!\nআমি আপনার ব্যক্তিগত সহকারী।\nকী জানতে চান? 😊",17,Color.rgb(8,15,65),true);
+        TextView greeting = text("নমস্কার! আমি সোনু!\nআমি আপনার ব্যক্তিগত সহকারী।\nকী জানতে চান? 😊",16,Color.rgb(8,15,65),true);
         greeting.setLineSpacing(dp(4),1f);
         speech.addView(greeting);
-        FrameLayout.LayoutParams speechParams = new FrameLayout.LayoutParams(dp(174),dp(218),Gravity.RIGHT|Gravity.CENTER_VERTICAL);
+        FrameLayout.LayoutParams speechParams = new FrameLayout.LayoutParams(dp(168),-2,Gravity.RIGHT|Gravity.CENTER_VERTICAL);
         speechParams.setMargins(0,0,dp(9),0);
         hero.addView(speech,speechParams);
         LinearLayout.LayoutParams heroParams = new LinearLayout.LayoutParams(-1,dp(300));
@@ -149,19 +154,23 @@ public class MainActivity extends Activity {
         // Voice area
         LinearLayout voice=new LinearLayout(this); voice.setOrientation(LinearLayout.VERTICAL);
         voice.setGravity(Gravity.CENTER); voice.setPadding(0,dp(10),0,dp(10));
-        TextView wave=text("〰  〰  〰  〰  〰",27,Color.rgb(50,185,255),true); wave.setGravity(Gravity.CENTER);
-        voice.addView(wave);
         TextView mic=text("🎙",48,Color.WHITE,true); micButton=mic; mic.setGravity(Gravity.CENTER);
         GradientDrawable micBg=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 new int[]{Color.rgb(0,150,255),Color.rgb(32,30,190)});
         micBg.setShape(GradientDrawable.OVAL); micBg.setStroke(dp(4),Color.rgb(80,220,255));
         mic.setBackground(micBg); mic.setElevation(dp(8));
-        voice.addView(mic,new LinearLayout.LayoutParams(dp(108),dp(108)));
+        LinearLayout micRow=new LinearLayout(this); micRow.setGravity(Gravity.CENTER_VERTICAL);
+        waveLeft=new WaveformView(this,false); waveRight=new WaveformView(this,true);
+        micRow.addView(waveLeft,new LinearLayout.LayoutParams(0,dp(64),1));
+        micRow.addView(mic,new LinearLayout.LayoutParams(dp(108),dp(108)));
+        micRow.addView(waveRight,new LinearLayout.LayoutParams(0,dp(64),1));
+        voice.addView(micRow,new LinearLayout.LayoutParams(-1,-2));
         TextView say=text("🎙  কথা বলুন...",19,Color.WHITE,true); say.setGravity(Gravity.CENTER);
         say.setPadding(dp(25),dp(8),dp(25),dp(8)); say.setBackground(panel(Color.rgb(7,32,130),Color.rgb(0,190,255),28));
         LinearLayout.LayoutParams sayp=new LinearLayout.LayoutParams(-2,-2); sayp.setMargins(0,dp(6),0,0); voice.addView(say,sayp);
         mic.setOnClickListener(v->listen()); say.setOnClickListener(v->listen());
-        content.addView(voice);
+        LinearLayout.LayoutParams voiceParams=new LinearLayout.LayoutParams(-1,-2); voiceParams.setMargins(0,-dp(56),0,0);
+        content.addView(voice,voiceParams);
 
         // Message composer
         LinearLayout composer=new LinearLayout(this); composer.setGravity(Gravity.CENTER_VERTICAL);
@@ -226,6 +235,9 @@ public class MainActivity extends Activity {
             TextView icon=text(tab[0],24,tab[0].equals("★")?Color.rgb(255,190,35):Color.WHITE,true); icon.setGravity(Gravity.CENTER);
             TextView label=text(tab[1],12,Color.rgb(225,233,255),true); label.setGravity(Gravity.CENTER);
             cell.addView(icon); cell.addView(label);
+            if(tab[1].equals("হোম")) cell.setBackground(panel(Color.rgb(22,62,190),Color.rgb(90,175,255),18));
+            final String tabName=tab[1];
+            cell.setOnClickListener(v->onTab(tabName,page));
             nav.addView(cell,new LinearLayout.LayoutParams(0,dp(58),1));
         }
         LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(-1,-2); np.setMargins(dp(8),dp(3),dp(8),dp(5));
@@ -236,6 +248,90 @@ public class MainActivity extends Activity {
         setContentView(root);
         if(history.length()==0) appendChat("সোনু","নমস্কার! আমি সোনু। বাংলায় লিখুন অথবা মাইক্রোফোনে কথা বলুন।\nপ্রথমে Termux-এ Local AI সার্ভার চালু রাখুন।");
         else renderHistory();
+    }
+
+    private String serverUrl() {
+        String u = prefs.getString("server_url", "http://127.0.0.1:8080").trim();
+        if (!u.startsWith("http://") && !u.startsWith("https://")) u = "http://" + u;
+        while (u.endsWith("/")) u = u.substring(0, u.length() - 1);
+        return u;
+    }
+
+    private void setWave(float amplitude) {
+        if (waveLeft != null) waveLeft.setAmplitude(amplitude);
+        if (waveRight != null) waveRight.setAmplitude(amplitude);
+    }
+
+    private void frameAvatar(ImageView view, int vw, int vh) {
+        android.graphics.drawable.Drawable d = view.getDrawable();
+        if (d == null || vw <= 0 || vh <= 0) return;
+        float dw = d.getIntrinsicWidth(), dh = d.getIntrinsicHeight();
+        if (dw <= 0 || dh <= 0) return;
+        float s = 1.3f * vw / dw;
+        float tx = 0.33f * vw - 0.47f * dw * s;
+        float ty = 0.34f * vh - 0.33f * dh * s;
+        tx = Math.max(vw - dw * s, Math.min(0f, tx));
+        ty = Math.max(vh - dh * s, Math.min(0f, ty));
+        android.graphics.Matrix m = new android.graphics.Matrix();
+        m.setScale(s, s);
+        m.postTranslate(tx, ty);
+        view.setImageMatrix(m);
+    }
+
+    private void onTab(String name, ScrollView page) {
+        if (name.equals("হোম")) {
+            page.smoothScrollTo(0, 0);
+        } else if (name.equals("ইতিহাস")) {
+            showHistoryDialog();
+        } else if (name.equals("তথ্য")) {
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("সোনু ১.৮")
+                    .setMessage("বাংলা ব্যক্তিগত AI সহকারী।\nসার্ভার: " + serverUrl())
+                    .setPositiveButton("ঠিক আছে", null)
+                    .show();
+        } else if (name.equals("ভাষা")) {
+            Toast.makeText(this, "এখন বাংলা সমর্থিত। আরও ভাষা শীঘ্রই আসছে।", Toast.LENGTH_SHORT).show();
+        } else {
+            Toast.makeText(this, "শীঘ্রই আসছে", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void showHistoryDialog() {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < history.length(); i++) {
+            JSONObject item = history.optJSONObject(i);
+            if (item == null) continue;
+            sb.append("user".equals(item.optString("role")) ? "আপনি: " : "সোনু: ")
+                    .append(item.optString("content")).append("\n\n");
+        }
+        if (sb.length() == 0) sb.append("এখনও কোনো কথোপকথন নেই।");
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("কথোপকথনের ইতিহাস")
+                .setMessage(sb.toString())
+                .setPositiveButton("বন্ধ করুন", null)
+                .setNeutralButton("ইতিহাস মুছুন", (d, w) -> {
+                    while (history.length() > 0) history.remove(0);
+                    saveHistory();
+                    chat.setText("");
+                })
+                .show();
+    }
+
+    private void showSettingsDialog() {
+        final EditText field = new EditText(this);
+        field.setSingleLine(true);
+        field.setText(serverUrl());
+        field.setPadding(dp(20), dp(12), dp(20), dp(12));
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("AI সার্ভারের ঠিকানা")
+                .setMessage("যেমন: http://127.0.0.1:8080")
+                .setView(field)
+                .setPositiveButton("সংরক্ষণ", (d, w) -> {
+                    prefs.edit().putString("server_url", field.getText().toString().trim()).apply();
+                    checkServer();
+                })
+                .setNegativeButton("বাতিল", null)
+                .show();
     }
 
     private void loadHistory() {
@@ -288,7 +384,7 @@ public class MainActivity extends Activity {
             String result;
             try {
                 connection = (HttpURLConnection)
-                        new URL("http://127.0.0.1:8080/health").openConnection();
+                        new URL(serverUrl() + "/health").openConnection();
                 connection.setConnectTimeout(3000);
                 connection.setReadTimeout(3000);
                 int code = connection.getResponseCode();
@@ -323,8 +419,10 @@ public class MainActivity extends Activity {
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "bn-IN");
         intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "সোনুকে আপনার কথা বলুন");
         try {
+            setWave(1f);
             startActivityForResult(intent, VOICE);
         } catch (Exception e) {
+            setWave(0.35f);
             Toast.makeText(this, "ভয়েস পরিষেবা চালু করা গেল না", Toast.LENGTH_LONG).show();
         }
     }
@@ -341,6 +439,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == VOICE) setWave(0.35f);
         if (requestCode == VOICE && resultCode == RESULT_OK && data != null) {
             ArrayList<String> results =
                     data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
@@ -360,6 +459,7 @@ public class MainActivity extends Activity {
         appendChat("আপনি", question);
         appendChat("সোনু", "উত্তর তৈরি করছি...");
         busy = true;
+        setWave(1f);
         sendButton.setEnabled(false);
         micButton.setEnabled(false);
 
@@ -387,6 +487,7 @@ public class MainActivity extends Activity {
         }
         scroll.post(() -> scroll.fullScroll(ScrollView.FOCUS_DOWN));
         busy = false;
+        setWave(0.35f);
         sendButton.setEnabled(true);
         micButton.setEnabled(true);
 
@@ -408,7 +509,7 @@ public class MainActivity extends Activity {
         HttpURLConnection connection = null;
         try {
             connection = (HttpURLConnection)
-                    new URL("http://127.0.0.1:8080/v1/chat/completions").openConnection();
+                    new URL(serverUrl() + "/v1/chat/completions").openConnection();
             connection.setRequestMethod("POST");
             connection.setConnectTimeout(8000);
             connection.setReadTimeout(180000);
