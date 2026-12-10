@@ -1,14 +1,31 @@
 plugins {
     id 'com.android.application'
 }
+
 android {
     namespace 'com.sonu.assistant'
     compileSdk 35
+
     defaultConfig {
         applicationId 'com.sonu.assistant'
         minSdk 26
         targetSdk 34
-        versionCode 8
-        versionName '1.8'
+        versionCode 9
+        versionName '1.9'
+    }
+
+    signingConfigs {
+        stable {
+            storeFile file(System.getenv('SONU_KEYSTORE_FILE'))
+            storePassword System.getenv('SONU_KEYSTORE_PASSWORD')
+            keyAlias System.getenv('SONU_KEY_ALIAS')
+            keyPassword System.getenv('SONU_KEYSTORE_PASSWORD')
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.stable
+        }
     }
 }
