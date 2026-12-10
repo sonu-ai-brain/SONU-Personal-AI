@@ -106,6 +106,7 @@ public class MainActivity extends Activity {
         header.addView(bell,new LinearLayout.LayoutParams(dp(42),dp(48)));
         TextView gear=text("⚙",25,Color.WHITE,true); gear.setGravity(Gravity.CENTER);
         header.addView(gear,new LinearLayout.LayoutParams(dp(42),dp(48)));
+        gear.setOnClickListener(v -> configureCloud());
         root.addView(header,new LinearLayout.LayoutParams(-1,-2));
 
         ScrollView page=new ScrollView(this); page.setFillViewport(false);
@@ -368,7 +369,7 @@ public class MainActivity extends Activity {
         }
 
         new Thread(() -> {
-            String answer = ask(requestHistory);
+            String answer = askCloudOrLocal(requestHistory);
             runOnUiThread(() -> finishReply(answer));
         }).start();
     }
@@ -400,7 +401,111 @@ public class MainActivity extends Activity {
         }
     }
 
-    private String ask(JSONArray conversation) {
+    private void configureCloud() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), dp(4));
+        EditText urlField = new EditText(this);
+        urlField.setSingleLine(true);
+        urlField.setHint("https://your-service.onrender.com");
+        urlField.setInputType(android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        urlField.setText(prefs.getString("cloud_url", ""));
+        EditText keyField = new EditText(this);
+        keyField.setSingleLine(true);
+        keyField.setHint("Render ACCESS_KEY");
+        keyField.setInputType(android.text.InputType.TYPE_CLASS_TEXT |
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        keyField.setText(prefs.getString("cloud_access_key", ""));
+        box.addView(text("Cloud Backend URL", 14, Color.WHITE, true));
+        box.addView(urlField);
+        box.addView(text("Access Key (Anthropic API key নয়)", 14, Color.WHITE, true));
+        box.addView(keyField);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("সোনুর Cloud AI সেটিংস")
+                .setMessage("Render-এ সার্ভার চালু হওয়ার পর URL ও ACCESS_KEY এখানে দিন। Claude API key কখনো এখানে দেবেন না।")
+                .setView(box)
+                .setPositiveButton("সংরক্ষণ", (d, w) -> {
+                    String url = urlField.getText().toString().trim();
+                    while (url.endsWith("/")) url = url.substring(0, url.length() - 1);
+                    String key = keyField.getText().toString().trim();
+                    prefs.edit().putString("cloud_url", url)
+                            .putString("cloud_access_key", key).apply();
+                    Toast.makeText(this, url.isEmpty()
+                            ? "Cloud বন্ধ রাখা হয়েছে; Local AI ব্যবহার হবে"
+                            : "Cloud সেটিংস সংরক্ষিত", Toast.LENGTH_LONG).show();
+                })
+                .setNegativeButton("বাতিল", null)
+                .show();
+    }
+
+    private String askCloudOrLocal(JSONArray conversation) {
+        String cloud = askCloud(conversation);
+        if (cloud != null && !cloud.startsWith("__CLOUD_FAIL__")) return cloud;
+        String local = askLocal(conversation);
+        if (cloud != null && local.startsWith("সার্ভার সংযোগ হচ্ছে না")) {
+            return local + "\nCloud-ও সংযুক্ত হয়নি: " +
+                    cloud.substring("__CLOUD_FAIL__".length());
+        }
+        return local;
+    }
+
+    private String askCloud(JSONArray conversation) {
+        String base = prefs.getString("cloud_url", "").trim();
+        if (base.isEmpty()) return null;
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection)
+                    new URL(base + "/api/chat").openConnection();
+            connection.setRequestMethod("POST");
+            connection.setConnectTimeout(12000);
+            connection.setReadTimeout(180000);
+            connection.setDoOutput(true);
+            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            String key = prefs.getString("cloud_access_key", "");
+            if (!key.isEmpty()) connection.setRequestProperty("x-access-key", key);
+            JSONObject body = new JSONObject();
+            body.put("messages", conversation);
+            try (OutputStream output = connection.getOutputStream()) {
+                output.write(body.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            int code = connection.getResponseCode();
+            InputStream stream = code >= 200 && code < 300
+                    ? connection.getInputStream() : connection.getErrorStream();
+            if (code < 200 || code >= 300) {
+                StringBuilder error = new StringBuilder();
+                if (stream != null) try (BufferedReader r = new BufferedReader(
+                        new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                    String line; while ((line = r.readLine()) != null) error.append(line);
+                }
+                return "__CLOUD_FAIL__HTTP " + code + " " + error;
+            }
+            StringBuilder answer = new StringBuilder();
+            String errorMessage = null;
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    if (!line.startsWith("data:")) continue;
+                    String payload = line.substring(5).trim();
+                    if (payload.isEmpty()) continue;
+                    JSONObject event = new JSONObject(payload);
+                    String type = event.optString("type", "");
+                    if ("text".equals(type)) answer.append(event.optString("text", ""));
+                    else if ("error".equals(type)) errorMessage = event.optString("message", "Cloud AI error");
+                    else if ("done".equals(type)) break;
+                }
+            }
+            if (errorMessage != null) return "__CLOUD_FAIL__" + errorMessage;
+            if (answer.length() == 0) return "__CLOUD_FAIL__সার্ভার থেকে উত্তর আসেনি";
+            return answer.toString().trim();
+        } catch (Exception e) {
+            return "__CLOUD_FAIL__" + e.getMessage();
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private String askLocal(JSONArray conversation) {
         HttpURLConnection connection = null;
         try {
             connection = (HttpURLConnection)
