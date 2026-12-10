@@ -106,9 +106,11 @@ public class MainActivity extends Activity {
         LinearLayout hero = new LinearLayout(this); hero.setGravity(Gravity.CENTER_VERTICAL);
         hero.setPadding(dp(8),dp(8),dp(8),dp(8));
         hero.setBackground(panel(Color.rgb(18,28,78),Color.rgb(46,119,255),24));
-        TextView avatar = text("👩🏻‍💼",64,Color.WHITE,true);
-        avatar.setGravity(Gravity.CENTER);
+        ImageView avatar = new ImageView(this);
+        avatar.setImageResource(R.drawable.sonu_avatar);
+        avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
         avatar.setBackground(panel(Color.rgb(35,65,135),Color.rgb(92,190,255),20));
+        avatar.setClipToOutline(true);
         hero.addView(avatar,new LinearLayout.LayoutParams(dp(142),dp(184)));
         LinearLayout intro = new LinearLayout(this); intro.setOrientation(LinearLayout.VERTICAL);
         intro.setPadding(dp(12),dp(4),dp(3),dp(4));
