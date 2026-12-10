@@ -81,7 +81,8 @@ public class MainActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(14),dp(8),dp(14),dp(8));
+        root.setPadding(dp(14),dp(8),dp(14),dp(14));
+        root.setClipToPadding(false);
         root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{Color.rgb(7,13,48),Color.rgb(20,12,68),Color.rgb(4,9,32)}));
 
@@ -151,7 +152,8 @@ public class MainActivity extends Activity {
         content.addView(nav); page.addView(content); root.addView(page,new LinearLayout.LayoutParams(-1,0,1));
 
         LinearLayout composer = new LinearLayout(this); composer.setGravity(Gravity.CENTER_VERTICAL);
-        composer.setPadding(dp(4),dp(5),dp(4),dp(3)); composer.setBackground(panel(Color.rgb(20,29,72),Color.rgb(55,115,220),22));
+        composer.setPadding(dp(4),dp(5),dp(4),dp(5)); composer.setBackground(panel(Color.rgb(20,29,72),Color.rgb(55,115,220),22));
+        composer.setElevation(dp(8));
         input = new EditText(this); input.setSingleLine(false); input.setMinLines(1); input.setMaxLines(3);
         input.setTextSize(15); input.setTextColor(Color.WHITE); input.setHintTextColor(Color.rgb(160,175,215));
         input.setHint("এখানে বাংলায় লিখুন..."); input.setPadding(dp(12),dp(8),dp(8),dp(8));
