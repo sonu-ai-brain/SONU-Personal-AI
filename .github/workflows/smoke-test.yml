@@ -1,8 +1,6 @@
 name: Smoke test
 on:
   workflow_dispatch:
-  push:
-    branches: [ "ui/redesign-v1.8" ]
 jobs:
   smoke:
     runs-on: ubuntu-latest
