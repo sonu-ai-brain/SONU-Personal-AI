@@ -108,6 +108,11 @@ public class MainActivity extends Activity {
         header.addView(gear,new LinearLayout.LayoutParams(dp(42),dp(48)));
         root.addView(header,new LinearLayout.LayoutParams(-1,-2));
 
+        status=text("Local AI প্রস্তুত",12,Color.rgb(170,205,255),false);
+        status.setGravity(Gravity.CENTER);
+        status.setPadding(dp(8),dp(4),dp(8),dp(2));
+        root.addView(status,new LinearLayout.LayoutParams(-1,-2));
+
         ScrollView page=new ScrollView(this); page.setFillViewport(false);
         page.setClipToPadding(false);
         LinearLayout content=new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL);
@@ -132,7 +137,7 @@ public class MainActivity extends Activity {
         speech.setGravity(Gravity.CENTER);
         speech.setPadding(dp(10),dp(12),dp(8),dp(12));
         speech.setBackground(panel(Color.rgb(239,242,255),Color.rgb(40,160,255),24));
-        TextView greeting = text("নমস্কার! আমি সোনু!\\nআমি আপনার ব্যক্তিগত সহকারী।\\nকী জানতে চান? 😊",17,Color.rgb(8,15,65),true);
+        TextView greeting = text("নমস্কার! আমি সোনু!\nআমি আপনার ব্যক্তিগত সহকারী।\nকী জানতে চান? 😊",17,Color.rgb(8,15,65),true);
         greeting.setLineSpacing(dp(4),1f);
         speech.addView(greeting);
         FrameLayout.LayoutParams speechParams = new FrameLayout.LayoutParams(dp(174),dp(218),Gravity.RIGHT|Gravity.CENTER_VERTICAL);
@@ -228,9 +233,8 @@ public class MainActivity extends Activity {
 
         sendButton.setOnClickListener(v->send());
         input.setOnEditorActionListener((v,action,event)->{if(action==EditorInfo.IME_ACTION_SEND){send();return true;}return false;});
-        status=text("Local AI প্রস্তুত",1,Color.WHITE,false);
         setContentView(root);
-        if(history.length()==0) appendChat("সোনু","নমস্কার! আমি সোনু। বাংলায় লিখুন অথবা মাইক্রোফোনে কথা বলুন।\\nপ্রথমে Termux-এ Local AI সার্ভার চালু রাখুন।");
+        if(history.length()==0) appendChat("সোনু","নমস্কার! আমি সোনু। বাংলায় লিখুন অথবা মাইক্রোফোনে কথা বলুন।\nপ্রথমে Termux-এ Local AI সার্ভার চালু রাখুন।");
         else renderHistory();
     }
 
@@ -433,7 +437,7 @@ public class MainActivity extends Activity {
             JSONObject body = new JSONObject();
             body.put("temperature", 0.35);
             body.put("top_p", 0.85);
-            body.put("max_tokens", 180);
+            body.put("max_tokens", 320);
             body.put("messages", messages);
 
             try (OutputStream output = connection.getOutputStream()) {
