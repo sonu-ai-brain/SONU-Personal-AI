@@ -367,11 +367,16 @@ public class MainActivity extends Activity {
                             while ((line = reader.readLine()) != null) data.append(line);
                         }
                         JSONObject health = new JSONObject(data.toString());
-                        if (health.optBoolean("ok", false) && health.optBoolean("auth", false)
-                                && health.optBoolean("apiKeyConfigured", false)) {
-                            result = "Cloud AI সংযুক্ত • " + health.optString("model", "প্রস্তুত");
+                        if (!health.has("accessKeyValid")) {
+                            result = "Cloud সার্ভার আপডেট প্রয়োজন";
+                        } else if (!health.optBoolean("accessKeyValid", false)) {
+                            result = "Cloud সার্ভার চালু, কিন্তু App-এর Access Key মেলেনি";
+                        } else if (!health.optBoolean("apiKeyConfigured", false)) {
+                            result = "Access Key ঠিক, কিন্তু Claude API Key সার্ভারে নেই";
+                        } else if (health.optBoolean("ok", false) && health.optBoolean("auth", false)) {
+                            result = "Cloud Server + Access Key ঠিক • " + health.optString("model", "প্রস্তুত");
                         } else {
-                            result = "Cloud চলছে, কিন্তু API Key/Access Key সেটিং অসম্পূর্ণ";
+                            result = "Cloud সার্ভারের সেটিং অসম্পূর্ণ";
                         }
                     } else {
                         result = "Cloud AI HTTP " + code;
