@@ -27,12 +27,12 @@ jobs:
           SONU_KEY_ALIAS: ${{ secrets.SONU_KEY_ALIAS }}
         run: |
           test -n "$SONU_KEYSTORE_BASE64"
-          CLEAN_KEY="$(printf '%s' "$SONU_KEYSTORE_BASE64" | tr -cd 'A-Za-z0-9+/=')"
+          CLEAN_KEY="$(printf '%s' "$SONU_KEYSTORE_BASE64" | tr -cd 'A-Za-z0-9+/')"
           test -n "$CLEAN_KEY"
           REMAINDER=$((${#CLEAN_KEY} % 4))
-          echo "Signing key Base64 length remainder: $REMAINDER (0=complete, 2/3=padding may be restored)."
+          echo "Signing key data length remainder: $REMAINDER (secret value hidden)."
           if [ "$REMAINDER" -eq 1 ]; then
-            echo "Signing key secret is truncated or corrupted; its Base64 data cannot be repaired by padding."
+            echo "Signing key data is truncated or corrupted; cannot decode."
             exit 1
           elif [ "$REMAINDER" -eq 2 ]; then
             CLEAN_KEY="${CLEAN_KEY}=="
