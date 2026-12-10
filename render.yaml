@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: sonu-ai-backend
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: ACCESS_KEY
+        generateValue: true
+      - key: CLAUDE_MODEL
+        value: claude-sonnet-5-5
+      - key: TZ_NAME
+        value: Asia/Kolkata
