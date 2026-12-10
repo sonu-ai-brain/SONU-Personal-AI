@@ -27,7 +27,13 @@ jobs:
           SONU_KEY_ALIAS: ${{ secrets.SONU_KEY_ALIAS }}
         run: |
           test -n "$SONU_KEYSTORE_BASE64"
-          printf '%s' "$SONU_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$RUNNER_TEMP/sonu-release-key.jks"
+          CLEAN_KEY="$(printf '%s' "$SONU_KEYSTORE_BASE64" | tr -cd 'A-Za-z0-9+/=')"
+          test -n "$CLEAN_KEY"
+          if [ $((${#CLEAN_KEY} % 4)) -ne 0 ]; then
+            echo "Signing key secret has an invalid Base64 length after cleanup."
+            exit 1
+          fi
+          printf '%s' "$CLEAN_KEY" | base64 --decode > "$RUNNER_TEMP/sonu-release-key.jks"
           keytool -list -keystore "$RUNNER_TEMP/sonu-release-key.jks" -storepass "$SONU_KEYSTORE_PASSWORD" -alias "$SONU_KEY_ALIAS" >/dev/null
           echo "SONU_KEYSTORE_FILE=$RUNNER_TEMP/sonu-release-key.jks" >> "$GITHUB_ENV"
       - name: Build signed debug APK
