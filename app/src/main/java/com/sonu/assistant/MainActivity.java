@@ -75,101 +75,127 @@ public class MainActivity extends Activity {
     }
 
     private void buildScreen() {
-        getWindow().setStatusBarColor(Color.rgb(5,10,35));
-        getWindow().setNavigationBarColor(Color.rgb(5,10,35));
+        getWindow().setStatusBarColor(Color.rgb(4,8,42));
+        getWindow().setNavigationBarColor(Color.rgb(4,8,42));
         getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(14),dp(8),dp(14),dp(14));
-        root.setClipToPadding(false);
         root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Color.rgb(7,13,48),Color.rgb(20,12,68),Color.rgb(4,9,32)}));
+                new int[]{Color.rgb(4,12,55),Color.rgb(13,12,75),Color.rgb(3,8,38)}));
 
+        // Premium SONU header
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView menu = text("☰",25,Color.WHITE,true);
-        header.addView(menu,new LinearLayout.LayoutParams(dp(38),dp(48)));
-        LinearLayout brand = new LinearLayout(this); brand.setOrientation(LinearLayout.VERTICAL);
-        brand.setGravity(Gravity.CENTER);
-        TextView title = text("👑 SONU",27,Color.rgb(255,205,70),true); title.setGravity(Gravity.CENTER);
-        TextView sub = text("Your Personal AI Assistant",11,Color.rgb(210,220,255),false); sub.setGravity(Gravity.CENTER);
-        brand.addView(title); brand.addView(sub);
+        header.setPadding(dp(12),dp(5),dp(12),dp(8));
+        header.setBackground(panel(Color.rgb(7,16,72),Color.rgb(50,125,255),20));
+        TextView menu=text("☰",27,Color.WHITE,true); menu.setGravity(Gravity.CENTER);
+        header.addView(menu,new LinearLayout.LayoutParams(dp(48),dp(52)));
+        LinearLayout brand=new LinearLayout(this); brand.setOrientation(LinearLayout.VERTICAL); brand.setGravity(Gravity.CENTER);
+        TextView logo=text("👑 SONU",34,Color.rgb(255,220,115),true); logo.setGravity(Gravity.CENTER);
+        TextView tagline=text("Your Personal AI Assistant",13,Color.WHITE,false); tagline.setGravity(Gravity.CENTER);
+        brand.addView(logo); brand.addView(tagline);
         header.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
-        TextView gear = text("⚙",24,Color.WHITE,true); gear.setGravity(Gravity.CENTER);
-        header.addView(gear,new LinearLayout.LayoutParams(dp(38),dp(48)));
-        root.addView(header);
+        TextView bell=text("♟",22,Color.WHITE,true); bell.setGravity(Gravity.CENTER);
+        header.addView(bell,new LinearLayout.LayoutParams(dp(42),dp(48)));
+        TextView gear=text("⚙",25,Color.WHITE,true); gear.setGravity(Gravity.CENTER);
+        header.addView(gear,new LinearLayout.LayoutParams(dp(42),dp(48)));
+        root.addView(header,new LinearLayout.LayoutParams(-1,-2));
 
-        ScrollView page = new ScrollView(this);
-        LinearLayout content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(0,dp(4),0,dp(10));
+        ScrollView page=new ScrollView(this); page.setFillViewport(false);
+        page.setClipToPadding(false);
+        LinearLayout content=new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(12),dp(8),dp(12),dp(12));
 
-        LinearLayout hero = new LinearLayout(this); hero.setGravity(Gravity.CENTER_VERTICAL);
-        hero.setPadding(dp(8),dp(8),dp(8),dp(8));
-        hero.setBackground(panel(Color.rgb(18,28,78),Color.rgb(46,119,255),24));
-        ImageView avatar = new ImageView(this);
-        avatar.setImageResource(R.drawable.sonu_avatar);
+        // Main portrait and welcome bubble
+        LinearLayout hero=new LinearLayout(this); hero.setGravity(Gravity.CENTER_VERTICAL);
+        hero.setBackground(panel(Color.rgb(13,25,94),Color.rgb(45,135,255),25));
+        hero.setPadding(dp(7),dp(7),dp(7),dp(7));
+        ImageView avatar=new ImageView(this); avatar.setImageResource(R.drawable.sonu_avatar);
         avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        avatar.setBackground(panel(Color.rgb(35,65,135),Color.rgb(92,190,255),20));
-        avatar.setClipToOutline(true);
-        hero.addView(avatar,new LinearLayout.LayoutParams(dp(142),dp(184)));
-        LinearLayout intro = new LinearLayout(this); intro.setOrientation(LinearLayout.VERTICAL);
-        intro.setPadding(dp(12),dp(4),dp(3),dp(4));
-        intro.addView(text("নমস্কার! আমি সোনু 💜",18,Color.WHITE,true));
-        TextView desc = text("আমি আপনার ব্যক্তিগত AI সহকারী।\n\nআপনার কথা শুনতে ও সাহায্য করতে প্রস্তুত।",14,Color.rgb(220,229,255),false);
-        desc.setLineSpacing(dp(3),1f); intro.addView(desc);
-        intro.addView(text("● প্রস্তুত",13,Color.rgb(94,255,185),true));
-        hero.addView(intro,new LinearLayout.LayoutParams(0,-2,1));
-        content.addView(hero);
+        avatar.setBackground(panel(Color.rgb(20,50,135),Color.rgb(100,190,255),20)); avatar.setClipToOutline(true);
+        hero.addView(avatar,new LinearLayout.LayoutParams(0,dp(310),1.12f));
+        LinearLayout speech=new LinearLayout(this); speech.setOrientation(LinearLayout.VERTICAL);
+        speech.setGravity(Gravity.CENTER); speech.setPadding(dp(10),dp(12),dp(8),dp(12));
+        speech.setBackground(panel(Color.rgb(238,241,255),Color.rgb(55,150,255),24));
+        TextView greeting=text("নমস্কার! আমি সোনু!\nআমি আপনার ব্যক্তিগত সহকারী। কী জানতে চান? 😊",18,Color.rgb(8,15,65),true);
+        greeting.setLineSpacing(dp(5),1f); speech.addView(greeting);
+        LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(0,dp(245),0.95f); sp.setMargins(dp(6),0,0,0);
+        hero.addView(speech,sp); content.addView(hero);
 
-        LinearLayout state = new LinearLayout(this); state.setGravity(Gravity.CENTER_VERTICAL);
-        state.setPadding(dp(8),dp(8),0,dp(8));
-        status = text("সার্ভারের অবস্থা পরীক্ষা হচ্ছে...",12,Color.rgb(185,205,255),false);
-        state.addView(status,new LinearLayout.LayoutParams(0,-2,1));
-        Button refresh = new Button(this); refresh.setText("সংযোগ পরীক্ষা"); style(refresh,Color.rgb(35,74,160));
-        state.addView(refresh); refresh.setOnClickListener(v -> checkServer()); content.addView(state);
+        // Voice area
+        LinearLayout voice=new LinearLayout(this); voice.setOrientation(LinearLayout.VERTICAL);
+        voice.setGravity(Gravity.CENTER); voice.setPadding(0,dp(10),0,dp(10));
+        TextView wave=text("〰  〰  〰  〰  〰",27,Color.rgb(50,185,255),true); wave.setGravity(Gravity.CENTER);
+        voice.addView(wave);
+        TextView mic=text("🎙",48,Color.WHITE,true); mic.setGravity(Gravity.CENTER);
+        GradientDrawable micBg=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{Color.rgb(0,150,255),Color.rgb(32,30,190)});
+        micBg.setShape(GradientDrawable.OVAL); micBg.setStroke(dp(4),Color.rgb(80,220,255));
+        mic.setBackground(micBg); mic.setElevation(dp(8));
+        voice.addView(mic,new LinearLayout.LayoutParams(dp(108),dp(108)));
+        TextView say=text("🎙  কথা বলুন...",19,Color.WHITE,true); say.setGravity(Gravity.CENTER);
+        say.setPadding(dp(25),dp(8),dp(25),dp(8)); say.setBackground(panel(Color.rgb(7,32,130),Color.rgb(0,190,255),28));
+        LinearLayout.LayoutParams sayp=new LinearLayout.LayoutParams(-2,-2); sayp.setMargins(0,dp(6),0,0); voice.addView(say,sayp);
+        mic.setOnClickListener(v->listen()); say.setOnClickListener(v->listen());
+        content.addView(voice);
 
-        TextView qtitle = text("আপনি কী করতে চান?",16,Color.WHITE,true);
-        qtitle.setPadding(dp(5),dp(8),0,dp(8)); content.addView(qtitle);
-        LinearLayout quick = new LinearLayout(this);
-        Button chatAction = new Button(this); chatAction.setText("💬  চ্যাট করুন"); style(chatAction,Color.rgb(12,104,210));
-        Button voiceAction = new Button(this); voiceAction.setText("🎙  কথা বলুন"); style(voiceAction,Color.rgb(110,35,190));
-        quick.addView(chatAction,new LinearLayout.LayoutParams(0,dp(52),1));
-        LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(0,dp(52),1); vp.setMargins(dp(8),0,0,0);
-        quick.addView(voiceAction,vp); chatAction.setOnClickListener(v -> input.requestFocus());
-        voiceAction.setOnClickListener(v -> listen()); content.addView(quick);
-
-        TextView ct = text("কথোপকথন",16,Color.WHITE,true); ct.setPadding(dp(5),dp(14),0,dp(8)); content.addView(ct);
-        chat = text("",15,Color.rgb(240,244,255),false); chat.setPadding(dp(14),dp(14),dp(14),dp(14));
-        chat.setTextIsSelectable(true); chat.setBackground(panel(Color.rgb(17,25,62),Color.rgb(55,85,160),20));
-        scroll = new ScrollView(this); scroll.setFillViewport(true); scroll.addView(chat);
-        content.addView(scroll,new LinearLayout.LayoutParams(-1,dp(190)));
-
-        LinearLayout nav = new LinearLayout(this); nav.setGravity(Gravity.CENTER); nav.setPadding(0,dp(10),0,dp(2));
-        String[] tabs = {"⌂\\nহোম","◷\\nইতিহাস","★\\nপ্রিমিয়াম","文\\nভাষা","ⓘ\\nতথ্য"};
-        for(String tab:tabs){ TextView item=text(tab,11,Color.rgb(195,208,255),true); item.setGravity(Gravity.CENTER);
-            nav.addView(item,new LinearLayout.LayoutParams(0,dp(44),1)); }
-        content.addView(nav); page.addView(content); root.addView(page,new LinearLayout.LayoutParams(-1,0,1));
-
-        LinearLayout composer = new LinearLayout(this); composer.setGravity(Gravity.CENTER_VERTICAL);
-        composer.setPadding(dp(4),dp(5),dp(4),dp(5)); composer.setBackground(panel(Color.rgb(20,29,72),Color.rgb(55,115,220),22));
-        composer.setElevation(dp(8));
-        input = new EditText(this); input.setSingleLine(false); input.setMinLines(1); input.setMaxLines(3);
-        input.setTextSize(15); input.setTextColor(Color.WHITE); input.setHintTextColor(Color.rgb(160,175,215));
-        input.setHint("এখানে বাংলায় লিখুন..."); input.setPadding(dp(12),dp(8),dp(8),dp(8));
+        // Message composer
+        LinearLayout composer=new LinearLayout(this); composer.setGravity(Gravity.CENTER_VERTICAL);
+        composer.setPadding(dp(7),dp(5),dp(7),dp(5));
+        composer.setBackground(panel(Color.rgb(226,232,255),Color.rgb(40,155,255),28));
+        TextView bubble=text("●",22,Color.rgb(0,75,210),true); bubble.setGravity(Gravity.CENTER);
+        composer.addView(bubble,new LinearLayout.LayoutParams(dp(42),dp(48)));
+        input=new EditText(this); input.setSingleLine(false); input.setMinLines(1); input.setMaxLines(2);
+        input.setTextSize(16); input.setTextColor(Color.rgb(10,20,75)); input.setHintTextColor(Color.rgb(70,80,135));
+        input.setHint("এখানে লিখুন..."); input.setPadding(dp(8),dp(8),dp(6),dp(8));
         input.setBackgroundColor(Color.TRANSPARENT); input.setImeOptions(EditorInfo.IME_ACTION_SEND);
         composer.addView(input,new LinearLayout.LayoutParams(0,-2,1));
-        sendButton = new Button(this); sendButton.setText("➤"); style(sendButton,Color.rgb(0,125,235));
-        composer.addView(sendButton,new LinearLayout.LayoutParams(dp(50),dp(48)));
-        micButton = new Button(this); micButton.setText("🎙"); style(micButton,Color.rgb(125,35,205));
-        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(dp(50),dp(48)); mp.setMargins(dp(5),0,0,0);
-        composer.addView(micButton,mp); root.addView(composer);
+        sendButton=new Button(this); sendButton.setText("➤ পাঠান"); sendButton.setTextSize(15); sendButton.setTextColor(Color.WHITE); sendButton.setAllCaps(false);
+        sendButton.setBackground(panel(Color.rgb(0,105,235),Color.rgb(70,200,255),25));
+        composer.addView(sendButton,new LinearLayout.LayoutParams(dp(105),dp(48)));
+        content.addView(composer);
 
-        sendButton.setOnClickListener(v -> send()); micButton.setOnClickListener(v -> listen());
-        input.setOnEditorActionListener((v,action,event)->{ if(action==EditorInfo.IME_ACTION_SEND){send();return true;} return false; });
+        // Four colorful shortcut tiles
+        LinearLayout row1=new LinearLayout(this); row1.setPadding(0,dp(10),0,dp(3));
+        Button chatAction=new Button(this); chatAction.setText("💬  চ্যাট করুন\n(লিখে বা বলে)"); style(chatAction,Color.rgb(0,95,220));
+        Button voiceAction=new Button(this); voiceAction.setText("〰  ভয়েস চ্যাট\n(কথা বলুন)"); style(voiceAction,Color.rgb(112,0,220));
+        row1.addView(chatAction,new LinearLayout.LayoutParams(0,dp(72),1));
+        LinearLayout.LayoutParams q2=new LinearLayout.LayoutParams(0,dp(72),1); q2.setMargins(dp(7),0,0,0); row1.addView(voiceAction,q2);
+        content.addView(row1);
+        LinearLayout row2=new LinearLayout(this); row2.setPadding(0,dp(3),0,dp(10));
+        Button today=new Button(this); today.setText("▦  আজকের তথ্য\n(তারিখ, দিন ইত্যাদি)"); style(today,Color.rgb(0,155,65));
+        Button learn=new Button(this); learn.setText("💡  জ্ঞান ভান্ডার\n(প্রশ্নের উত্তর)"); style(learn,Color.rgb(225,112,0));
+        row2.addView(today,new LinearLayout.LayoutParams(0,dp(72),1));
+        LinearLayout.LayoutParams q4=new LinearLayout.LayoutParams(0,dp(72),1); q4.setMargins(dp(7),0,0,0); row2.addView(learn,q4);
+        content.addView(row2);
+        chatAction.setOnClickListener(v->input.requestFocus()); voiceAction.setOnClickListener(v->listen());
+        today.setOnClickListener(v->{input.setText("আজকের তারিখ ও দিন কী?");send();});
+        learn.setOnClickListener(v->input.requestFocus());
+
+        page.addView(content); root.addView(page,new LinearLayout.LayoutParams(-1,0,1));
+
+        // Fixed bottom navigation, separate from scrolling content
+        LinearLayout nav=new LinearLayout(this); nav.setGravity(Gravity.CENTER);
+        nav.setPadding(dp(4),dp(4),dp(4),dp(5));
+        nav.setBackground(panel(Color.rgb(5,15,68),Color.rgb(50,100,255),24));
+        String[][] tabs={{"⌂","হোম"},{"◷","ইতিহাস"},{"★","প্রিমিয়াম"},{"◎","ভাষা"},{"ⓘ","তথ্য"}};
+        for(String[] tab:tabs){
+            LinearLayout cell=new LinearLayout(this); cell.setOrientation(LinearLayout.VERTICAL); cell.setGravity(Gravity.CENTER);
+            TextView icon=text(tab[0],24,tab[0].equals("★")?Color.rgb(255,190,35):Color.WHITE,true); icon.setGravity(Gravity.CENTER);
+            TextView label=text(tab[1],12,Color.rgb(225,233,255),true); label.setGravity(Gravity.CENTER);
+            cell.addView(icon); cell.addView(label);
+            nav.addView(cell,new LinearLayout.LayoutParams(0,dp(58),1));
+        }
+        LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(-1,-2); np.setMargins(dp(8),dp(3),dp(8),dp(5));
+        root.addView(nav,np);
+
+        sendButton.setOnClickListener(v->send());
+        input.setOnEditorActionListener((v,action,event)->{if(action==EditorInfo.IME_ACTION_SEND){send();return true;}return false;});
         if(history.length()==0) appendChat("সোনু","নমস্কার! আমি সোনু। বাংলায় লিখুন অথবা মাইক্রোফোনে কথা বলুন।\nপ্রথমে Termux-এ Local AI সার্ভার চালু রাখুন।");
         else renderHistory();
         setContentView(root);
+        status=text("Local AI প্রস্তুত",1,Color.WHITE,false);
     }
 
     private void loadHistory() {
