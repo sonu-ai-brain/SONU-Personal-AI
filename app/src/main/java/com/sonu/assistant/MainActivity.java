@@ -100,7 +100,9 @@ public class MainActivity extends Activity {
         LinearLayout brand=new LinearLayout(this); brand.setOrientation(LinearLayout.VERTICAL); brand.setGravity(Gravity.CENTER);
         TextView logo=text("👑 SONU",34,Color.rgb(255,220,115),true); logo.setGravity(Gravity.CENTER);
         TextView tagline=text("Your Personal AI Assistant",13,Color.WHITE,false); tagline.setGravity(Gravity.CENTER);
-        brand.addView(logo); brand.addView(tagline);
+        status=text("AI Brain সংযোগ পরীক্ষা হচ্ছে...",11,Color.rgb(170,220,255),false);
+        status.setGravity(Gravity.CENTER);
+        brand.addView(logo); brand.addView(tagline); brand.addView(status);
         header.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
         TextView bell=text("♟",22,Color.WHITE,true); bell.setGravity(Gravity.CENTER);
         header.addView(bell,new LinearLayout.LayoutParams(dp(42),dp(48)));
@@ -218,7 +220,6 @@ public class MainActivity extends Activity {
 
         sendButton.setOnClickListener(v->send());
         input.setOnEditorActionListener((v,action,event)->{if(action==EditorInfo.IME_ACTION_SEND){send();return true;}return false;});
-        status=text("Local AI প্রস্তুত",1,Color.WHITE,false);
         setContentView(root);
         if(history.length()==0) appendChat("সোনু","নমস্কার! আমি সোনু। বাংলায় লিখুন অথবা মাইক্রোফোনে কথা বলুন।\\nপ্রথমে Termux-এ Local AI সার্ভার চালু রাখুন।");
         else renderHistory();
@@ -268,25 +269,66 @@ public class MainActivity extends Activity {
     }
 
     private void checkServer() {
-        status.setText("সার্ভারের সঙ্গে সংযোগ পরীক্ষা হচ্ছে...");
+        if (status == null) return;
+        status.setText("AI Brain সংযোগ পরীক্ষা হচ্ছে...");
         new Thread(() -> {
+            String result = null;
             HttpURLConnection connection = null;
-            String result;
-            try {
-                connection = (HttpURLConnection)
-                        new URL("http://127.0.0.1:8080/health").openConnection();
-                connection.setConnectTimeout(3000);
-                connection.setReadTimeout(3000);
-                int code = connection.getResponseCode();
-                result = (code >= 200 && code < 300)
-                        ? "সার্ভার সংযুক্ত • Local AI প্রস্তুত"
-                        : "সার্ভার উত্তর দিয়েছে, HTTP " + code;
-            } catch (Exception e) {
-                result = "সার্ভার সংযুক্ত নয় • Termux-এ llama-server চালু করুন";
-            } finally {
-                if (connection != null) connection.disconnect();
+            String cloud = prefs.getString("cloud_url", "").trim();
+            if (!cloud.isEmpty()) {
+                try {
+                    connection = (HttpURLConnection)
+                            new URL(cloud + "/api/health").openConnection();
+                    connection.setConnectTimeout(7000);
+                    connection.setReadTimeout(7000);
+                    connection.setRequestProperty("x-access-key",
+                            prefs.getString("cloud_access_key", ""));
+                    int code = connection.getResponseCode();
+                    if (code >= 200 && code < 300) {
+                        StringBuilder data = new StringBuilder();
+                        try (BufferedReader reader = new BufferedReader(
+                                new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
+                            String line;
+                            while ((line = reader.readLine()) != null) data.append(line);
+                        }
+                        JSONObject health = new JSONObject(data.toString());
+                        if (health.optBoolean("ok", false) && health.optBoolean("auth", false)
+                                && health.optBoolean("apiKeyConfigured", false)) {
+                            result = "Cloud AI সংযুক্ত • " + health.optString("model", "প্রস্তুত");
+                        } else {
+                            result = "Cloud চলছে, কিন্তু API Key/Access Key সেটিং অসম্পূর্ণ";
+                        }
+                    } else {
+                        result = "Cloud AI HTTP " + code;
+                    }
+                } catch (Exception e) {
+                    result = "Cloud AI সংযোগ হয়নি";
+                } finally {
+                    if (connection != null) connection.disconnect();
+                }
             }
-            final String message = result;
+            if (result == null || !result.startsWith("Cloud AI সংযুক্ত")) {
+                connection = null;
+                try {
+                    connection = (HttpURLConnection)
+                            new URL("http://127.0.0.1:8080/health").openConnection();
+                    connection.setConnectTimeout(3000);
+                    connection.setReadTimeout(3000);
+                    int code = connection.getResponseCode();
+                    if (code >= 200 && code < 300) {
+                        result = cloud.isEmpty() ? "Local AI প্রস্তুত" :
+                                result + " • Local AI-ও প্রস্তুত";
+                    } else if (result == null) {
+                        result = "Local AI HTTP " + code;
+                    }
+                } catch (Exception e) {
+                    if (result == null) result = "Cloud/Local AI সংযুক্ত নয়";
+                    else result += " • Local AI বন্ধ";
+                } finally {
+                    if (connection != null) connection.disconnect();
+                }
+            }
+            final String message = result == null ? "AI Brain-এর সংযোগ পাওয়া যায়নি" : result;
             runOnUiThread(() -> status.setText(message));
         }).start();
     }
@@ -419,6 +461,7 @@ public class MainActivity extends Activity {
                     String key = keyField.getText().toString().trim();
                     prefs.edit().putString("cloud_url", url)
                             .putString("cloud_access_key", key).apply();
+                    checkServer();
                     Toast.makeText(this, url.isEmpty()
                             ? "Cloud বন্ধ রাখা হয়েছে; Local AI ব্যবহার হবে"
                             : "Cloud সেটিংস সংরক্ষিত", Toast.LENGTH_LONG).show();
