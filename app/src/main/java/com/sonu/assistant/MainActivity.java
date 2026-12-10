@@ -3,6 +3,8 @@ package com.sonu.assistant;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.ClipboardManager;
+import android.content.ClipData;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -193,6 +195,22 @@ public class MainActivity extends Activity {
         chat.setPadding(dp(3),dp(6),dp(3),dp(6));
         scroll.addView(chat);
         chatPanel.addView(scroll,new LinearLayout.LayoutParams(-1,dp(112)));
+
+        Button copyAnswerButton = new Button(this);
+        copyAnswerButton.setText("📋  সোনুর শেষ উত্তর কপি করুন");
+        copyAnswerButton.setTextSize(14);
+        copyAnswerButton.setTextColor(Color.WHITE);
+        copyAnswerButton.setAllCaps(false);
+        copyAnswerButton.setBackground(panel(Color.rgb(0,105,175),Color.rgb(70,200,255),20));
+        LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(-1,dp(46));
+        copyParams.setMargins(0,dp(6),0,0);
+        chatPanel.addView(copyAnswerButton,copyParams);
+        copyAnswerButton.setOnClickListener(v -> copyLatestAnswer());
+        chat.setOnLongClickListener(v -> {
+            copyText(chat.getText().toString(), "সম্পূর্ণ কথোপকথন");
+            return true;
+        });
+
         LinearLayout.LayoutParams chatPanelParams = new LinearLayout.LayoutParams(-1,-2);
         chatPanelParams.setMargins(0,dp(8),0,dp(8));
         content.addView(chatPanel,chatPanelParams);
@@ -266,6 +284,34 @@ public class MainActivity extends Activity {
             while (history.length() > MAX_HISTORY) history.remove(0);
             saveHistory();
         } catch (JSONException ignored) { }
+    }
+
+    private void copyLatestAnswer() {
+        for (int i = history.length() - 1; i >= 0; i--) {
+            JSONObject item = history.optJSONObject(i);
+            if (item != null && "assistant".equals(item.optString("role"))) {
+                String answer = item.optString("content", "").trim();
+                if (!answer.isEmpty()) {
+                    copyText(answer, "সোনুর উত্তর");
+                    return;
+                }
+            }
+        }
+        Toast.makeText(this, "এখনও কপি করার মতো উত্তর নেই", Toast.LENGTH_SHORT).show();
+    }
+
+    private void copyText(String value, String label) {
+        if (value == null || value.trim().isEmpty()) {
+            Toast.makeText(this, "কপি করার মতো লেখা নেই", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (clipboard != null) {
+            clipboard.setPrimaryClip(ClipData.newPlainText(label, value));
+            Toast.makeText(this, label + " কপি হয়েছে", Toast.LENGTH_SHORT).show();
+        } else {
+            Toast.makeText(this, "কপি করা যায়নি", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void checkServer() {
