@@ -114,9 +114,19 @@ function auth(req, res, next) {
   if (supplied.length === expected.length && crypto.timingSafeEqual(supplied, expected)) return next();
   return res.status(401).json({ error: 'অ্যাক্সেস কী ভুল।' });
 }
-app.get('/api/health', (_req, res) => res.json({
-  ok: true, auth: !!ACCESS_KEY, model: MODEL, apiKeyConfigured: !!process.env.ANTHROPIC_API_KEY
-}));
+app.get('/api/health', (req, res) => {
+  const supplied = Buffer.from(req.get('x-access-key') || '');
+  const expected = Buffer.from(ACCESS_KEY);
+  const accessKeyValid = !!ACCESS_KEY && supplied.length === expected.length &&
+    crypto.timingSafeEqual(supplied, expected);
+  res.json({
+    ok: true,
+    auth: !!ACCESS_KEY,
+    accessKeyValid,
+    model: MODEL,
+    apiKeyConfigured: !!process.env.ANTHROPIC_API_KEY
+  });
+});
 app.get('/api/memories', auth, (_req, res) => res.json(loadDB().memories));
 app.delete('/api/memories/:id', auth, (req, res) => {
   const db = loadDB(); db.memories = db.memories.filter(m => m.id !== req.params.id);
