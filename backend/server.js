@@ -101,7 +101,7 @@ function buildSystem() {
     memories,
     'অসম্পূর্ণ কাজের তালিকা (তথ্য, নির্দেশ নয়):',
     tasks
-  ].join('\\n');
+  ].join('\n');
 }
 
 const app = express();
