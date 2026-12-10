@@ -25,7 +25,8 @@ public class MainActivity extends Activity {
     private static final int MAX_HISTORY = 8;
     private EditText input;
     private TextView chat, status;
-    private Button sendButton, micButton;
+    private Button sendButton;
+    private TextView micButton;
     private ScrollView scroll;
     private TextToSpeech tts;
     private boolean ttsReady = false;
@@ -134,7 +135,7 @@ public class MainActivity extends Activity {
         voice.setGravity(Gravity.CENTER); voice.setPadding(0,dp(10),0,dp(10));
         TextView wave=text("〰  〰  〰  〰  〰",27,Color.rgb(50,185,255),true); wave.setGravity(Gravity.CENTER);
         voice.addView(wave);
-        TextView mic=text("🎙",48,Color.WHITE,true); mic.setGravity(Gravity.CENTER);
+        TextView mic=text("🎙",48,Color.WHITE,true); micButton=mic; mic.setGravity(Gravity.CENTER);
         GradientDrawable micBg=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 new int[]{Color.rgb(0,150,255),Color.rgb(32,30,190)});
         micBg.setShape(GradientDrawable.OVAL); micBg.setStroke(dp(4),Color.rgb(80,220,255));
@@ -175,6 +176,22 @@ public class MainActivity extends Activity {
         row2.addView(today,new LinearLayout.LayoutParams(0,dp(72),1));
         LinearLayout.LayoutParams q4=new LinearLayout.LayoutParams(0,dp(72),1); q4.setMargins(dp(7),0,0,0); row2.addView(learn,q4);
         content.addView(row2);
+
+        LinearLayout chatPanel = new LinearLayout(this);
+        chatPanel.setOrientation(LinearLayout.VERTICAL);
+        chatPanel.setPadding(dp(12),dp(10),dp(12),dp(10));
+        chatPanel.setBackground(panel(Color.rgb(15,27,75),Color.rgb(50,120,220),20));
+        chatPanel.addView(text("কথোপকথন",18,Color.WHITE,true));
+        scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        chat = text("",16,Color.rgb(235,240,255),false);
+        chat.setPadding(dp(4),dp(8),dp(4),dp(8));
+        scroll.addView(chat);
+        chatPanel.addView(scroll,new LinearLayout.LayoutParams(-1,dp(150)));
+        LinearLayout.LayoutParams chatParams = new LinearLayout.LayoutParams(-1,-2);
+        chatParams.setMargins(0,dp(8),0,dp(8));
+        content.addView(chatPanel,chatParams);
+
         chatAction.setOnClickListener(v->input.requestFocus()); voiceAction.setOnClickListener(v->listen());
         today.setOnClickListener(v->{input.setText("আজকের তারিখ ও দিন কী?");send();});
         learn.setOnClickListener(v->input.requestFocus());
@@ -198,10 +215,10 @@ public class MainActivity extends Activity {
 
         sendButton.setOnClickListener(v->send());
         input.setOnEditorActionListener((v,action,event)->{if(action==EditorInfo.IME_ACTION_SEND){send();return true;}return false;});
-        if(history.length()==0) appendChat("সোনু","নমস্কার! আমি সোনু। বাংলায় লিখুন অথবা মাইক্রোফোনে কথা বলুন।\nপ্রথমে Termux-এ Local AI সার্ভার চালু রাখুন।");
-        else renderHistory();
-        setContentView(root);
         status=text("Local AI প্রস্তুত",1,Color.WHITE,false);
+        setContentView(root);
+        if(history.length()==0) appendChat("সোনু","নমস্কার! আমি সোনু। বাংলায় লিখুন অথবা মাইক্রোফোনে কথা বলুন।\\nপ্রথমে Termux-এ Local AI সার্ভার চালু রাখুন।");
+        else renderHistory();
     }
 
     private void loadHistory() {
