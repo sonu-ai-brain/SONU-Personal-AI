@@ -20,12 +20,15 @@ jobs:
           packages: platform-tools
       - name: Install Android SDK platform and build tools
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
-      - name: Prepare stable signing key
+      - name: Prepare and validate stable signing key
         env:
           SONU_KEYSTORE_BASE64: ${{ secrets.SONU_KEYSTORE_BASE64 }}
+          SONU_KEYSTORE_PASSWORD: ${{ secrets.SONU_KEYSTORE_PASSWORD }}
+          SONU_KEY_ALIAS: ${{ secrets.SONU_KEY_ALIAS }}
         run: |
           test -n "$SONU_KEYSTORE_BASE64"
-          printf '%s' "$SONU_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/sonu-release-key.jks"
+          printf '%s' "$SONU_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$RUNNER_TEMP/sonu-release-key.jks"
+          keytool -list -keystore "$RUNNER_TEMP/sonu-release-key.jks" -storepass "$SONU_KEYSTORE_PASSWORD" -alias "$SONU_KEY_ALIAS" >/dev/null
           echo "SONU_KEYSTORE_FILE=$RUNNER_TEMP/sonu-release-key.jks" >> "$GITHUB_ENV"
       - name: Build signed debug APK
         env:
