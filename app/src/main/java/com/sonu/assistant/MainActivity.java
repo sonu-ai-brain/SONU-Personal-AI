@@ -11,6 +11,9 @@ import android.os.Bundle;
 import android.speech.RecognizerIntent;
 import android.speech.tts.TextToSpeech;
 import android.view.Gravity;
+import android.view.View;
+import android.animation.ObjectAnimator;
+import android.animation.Animator;
 import android.view.inputmethod.EditorInfo;
 import android.widget.*;
 import org.json.*;
@@ -27,6 +30,8 @@ public class MainActivity extends Activity {
     private TextView chat, status;
     private Button sendButton;
     private TextView micButton;
+    private ImageView avatarView;
+    private ObjectAnimator avatarMotion;
     private ScrollView scroll;
     private TextToSpeech tts;
     private boolean ttsReady = false;
@@ -113,9 +118,15 @@ public class MainActivity extends Activity {
         hero.setBackground(panel(Color.rgb(8,20,78),Color.rgb(35,145,255),26));
         hero.setClipToOutline(true);
         ImageView avatar = new ImageView(this);
+        avatarView = avatar;
         avatar.setImageResource(R.drawable.sonu_avatar);
         avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        hero.addView(avatar,new FrameLayout.LayoutParams(-1,dp(330)));
+        avatar.setAdjustViewBounds(false);
+        hero.addView(avatar,new FrameLayout.LayoutParams(-1,dp(300)));
+        avatarMotion = ObjectAnimator.ofFloat(avatar, View.TRANSLATION_Y, 0f, -dp(3), 0f);
+        avatarMotion.setDuration(2600);
+        avatarMotion.setRepeatCount(ObjectAnimator.INFINITE);
+        avatarMotion.start();
         LinearLayout speech = new LinearLayout(this);
         speech.setOrientation(LinearLayout.VERTICAL);
         speech.setGravity(Gravity.CENTER);
@@ -127,7 +138,7 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams speechParams = new FrameLayout.LayoutParams(dp(174),dp(218),Gravity.RIGHT|Gravity.CENTER_VERTICAL);
         speechParams.setMargins(0,0,dp(9),0);
         hero.addView(speech,speechParams);
-        LinearLayout.LayoutParams heroParams = new LinearLayout.LayoutParams(-1,dp(330));
+        LinearLayout.LayoutParams heroParams = new LinearLayout.LayoutParams(-1,dp(300));
         content.addView(hero,heroParams);
 
         // Voice area
@@ -176,21 +187,6 @@ public class MainActivity extends Activity {
         row2.addView(today,new LinearLayout.LayoutParams(0,dp(72),1));
         LinearLayout.LayoutParams q4=new LinearLayout.LayoutParams(0,dp(72),1); q4.setMargins(dp(7),0,0,0); row2.addView(learn,q4);
         content.addView(row2);
-
-        LinearLayout chatPanel = new LinearLayout(this);
-        chatPanel.setOrientation(LinearLayout.VERTICAL);
-        chatPanel.setPadding(dp(12),dp(10),dp(12),dp(10));
-        chatPanel.setBackground(panel(Color.rgb(15,27,75),Color.rgb(50,120,220),20));
-        chatPanel.addView(text("কথোপকথন",18,Color.WHITE,true));
-        scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        chat = text("",16,Color.rgb(235,240,255),false);
-        chat.setPadding(dp(4),dp(8),dp(4),dp(8));
-        scroll.addView(chat);
-        chatPanel.addView(scroll,new LinearLayout.LayoutParams(-1,dp(150)));
-        LinearLayout.LayoutParams chatParams = new LinearLayout.LayoutParams(-1,-2);
-        chatParams.setMargins(0,dp(8),0,dp(8));
-        content.addView(chatPanel,chatParams);
 
         chatAction.setOnClickListener(v->input.requestFocus()); voiceAction.setOnClickListener(v->listen());
         today.setOnClickListener(v->{input.setText("আজকের তারিখ ও দিন কী?");send();});
@@ -376,7 +372,14 @@ public class MainActivity extends Activity {
         if (!answer.startsWith("সার্ভার সংযোগ") &&
                 !answer.startsWith("AI সার্ভার ত্রুটি")) {
             addMessage("assistant", answer);
-            if (ttsReady) tts.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "sonu");
+            if (ttsReady) {
+                if (avatarView != null) {
+                    avatarView.animate().rotation(1.2f).setDuration(220).withEndAction(() ->
+                            avatarView.animate().rotation(-1.2f).setDuration(440).withEndAction(() ->
+                                    avatarView.animate().rotation(0f).setDuration(220).start()).start()).start();
+                }
+                tts.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "sonu");
+            }
         }
     }
 
@@ -456,6 +459,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (avatarMotion != null) avatarMotion.cancel();
         if (tts != null) {
             tts.stop();
             tts.shutdown();
