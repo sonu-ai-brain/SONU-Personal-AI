@@ -188,6 +188,23 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams q4=new LinearLayout.LayoutParams(0,dp(72),1); q4.setMargins(dp(7),0,0,0); row2.addView(learn,q4);
         content.addView(row2);
 
+        // Keep the chat views initialized: appendChat() and renderHistory() require both.
+        LinearLayout chatPanel = new LinearLayout(this);
+        chatPanel.setOrientation(LinearLayout.VERTICAL);
+        chatPanel.setPadding(dp(12),dp(8),dp(12),dp(8));
+        chatPanel.setBackground(panel(Color.rgb(15,27,75),Color.rgb(50,120,220),18));
+        TextView chatHeading = text("কথোপকথন",17,Color.WHITE,true);
+        chatPanel.addView(chatHeading);
+        scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        chat = text("",16,Color.rgb(235,240,255),false);
+        chat.setPadding(dp(3),dp(6),dp(3),dp(6));
+        scroll.addView(chat);
+        chatPanel.addView(scroll,new LinearLayout.LayoutParams(-1,dp(112)));
+        LinearLayout.LayoutParams chatPanelParams = new LinearLayout.LayoutParams(-1,-2);
+        chatPanelParams.setMargins(0,dp(8),0,dp(8));
+        content.addView(chatPanel,chatPanelParams);
+
         chatAction.setOnClickListener(v->input.requestFocus()); voiceAction.setOnClickListener(v->listen());
         today.setOnClickListener(v->{input.setText("আজকের তারিখ ও দিন কী?");send();});
         learn.setOnClickListener(v->input.requestFocus());
