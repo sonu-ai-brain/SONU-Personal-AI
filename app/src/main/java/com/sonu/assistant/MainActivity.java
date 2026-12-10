@@ -239,7 +239,7 @@ public class MainActivity extends Activity {
         sendButton.setOnClickListener(v->send());
         input.setOnEditorActionListener((v,action,event)->{if(action==EditorInfo.IME_ACTION_SEND){send();return true;}return false;});
         setContentView(root);
-        if(history.length()==0) appendChat("সোনু","নমস্কার! আমি সোনু। বাংলায় লিখুন অথবা মাইক্রোফোনে কথা বলুন।\\nপ্রথমে Termux-এ Local AI সার্ভার চালু রাখুন।");
+        if(history.length()==0) appendChat("সোনু","নমস্কার! আমি সোনু। বাংলায় লিখুন অথবা মাইক্রোফোনে কথা বলুন।\nপ্রথমে Termux-এ Local AI সার্ভার চালু রাখুন।");
         else renderHistory();
     }
 
@@ -535,7 +535,7 @@ public class MainActivity extends Activity {
             connection = (HttpURLConnection)
                     new URL(base + "/api/chat").openConnection();
             connection.setRequestMethod("POST");
-            connection.setConnectTimeout(12000);
+            connection.setConnectTimeout(60000);
             connection.setReadTimeout(180000);
             connection.setDoOutput(true);
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
