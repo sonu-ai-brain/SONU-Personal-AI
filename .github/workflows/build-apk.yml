@@ -29,11 +29,18 @@ jobs:
           test -n "$SONU_KEYSTORE_BASE64"
           CLEAN_KEY="$(printf '%s' "$SONU_KEYSTORE_BASE64" | tr -cd 'A-Za-z0-9+/=')"
           test -n "$CLEAN_KEY"
-          if [ $((${#CLEAN_KEY} % 4)) -ne 0 ]; then
-            echo "Signing key secret has an invalid Base64 length after cleanup."
+          REMAINDER=$((${#CLEAN_KEY} % 4))
+          echo "Signing key Base64 length remainder: $REMAINDER (0=complete, 2/3=padding may be restored)."
+          if [ "$REMAINDER" -eq 1 ]; then
+            echo "Signing key secret is truncated or corrupted; its Base64 data cannot be repaired by padding."
             exit 1
+          elif [ "$REMAINDER" -eq 2 ]; then
+            CLEAN_KEY="${CLEAN_KEY}=="
+          elif [ "$REMAINDER" -eq 3 ]; then
+            CLEAN_KEY="${CLEAN_KEY}="
           fi
           printf '%s' "$CLEAN_KEY" | base64 --decode > "$RUNNER_TEMP/sonu-release-key.jks"
+          test -s "$RUNNER_TEMP/sonu-release-key.jks"
           keytool -list -keystore "$RUNNER_TEMP/sonu-release-key.jks" -storepass "$SONU_KEYSTORE_PASSWORD" -alias "$SONU_KEY_ALIAS" >/dev/null
           echo "SONU_KEYSTORE_FILE=$RUNNER_TEMP/sonu-release-key.jks" >> "$GITHUB_ENV"
       - name: Build signed debug APK
