@@ -459,6 +459,12 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean isSonuIdentityQuestion(String question) {
+        if (question == null) return false;
+        String q = question.replaceAll("[\\p{Punct}\\s]+", " ").trim();
+        return q.matches("(?s).*(তোমার নাম|আপনার নাম|তুমি কে|আপনি কে|কে তুমি|কে আপনি|নিজের পরিচয়|তোমার পরিচয়|আপনার পরিচয়).*");
+    }
+
     private void send() {
         if (busy) return;
         String question = input.getText().toString().trim();
@@ -480,7 +486,9 @@ public class MainActivity extends Activity {
         }
 
         new Thread(() -> {
-            String answer = askCloudOrLocal(requestHistory);
+            String answer = isSonuIdentityQuestion(question)
+                    ? "আমার নাম সোনু। আমি আপনার ব্যক্তিগত বাংলা AI সহকারী।"
+                    : askCloudOrLocal(requestHistory);
             runOnUiThread(() -> finishReply(answer));
         }).start();
     }
