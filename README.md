@@ -12,7 +12,7 @@
 - Termux llama.cpp OpenAI-compatible endpoint সমর্থন
 
 ## Cloud Backend (Render)
-ZIP থেকে নেওয়া Node.js backend-এ Claude chat, server-side tool calling, memory ও task API আছে।
+এই রিপোর রুটে থাকা Node.js backend-এ (`server.js`, `package.json`, `public/`) Claude chat, server-side tool calling, memory ও task API আছে।
 
 1. Render-এ New + → Blueprint নির্বাচন করে এই GitHub repository সংযুক্ত করুন।
 2. Render `render.yaml` পড়ে `sonu-ai-backend` web service তৈরি করবে।

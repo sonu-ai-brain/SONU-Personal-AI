@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>আমার অ্যাসিস্ট্যান্ট</title>
+<meta name="theme-color" content="#4f46e5">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.svg">
+<style>
+:root{--bg:#f7f7fb;--card:#fff;--text:#1b1b25;--muted:#6b6b80;--accent:#4f46e5;--user:#4f46e5;--userText:#fff;--bot:#fff;--line:#e5e5ef}
+@media (prefers-color-scheme:dark){:root{--bg:#0f0f16;--card:#181824;--text:#ececf5;--muted:#9a9ab0;--accent:#818cf8;--user:#4f46e5;--userText:#fff;--bot:#1f1f2e;--line:#2a2a3d}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Noto Sans Bengali","Segoe UI",sans-serif;display:flex;flex-direction:column;font-size:16px}
+header{display:flex;align-items:center;gap:8px;padding:10px 14px;padding-top:max(10px,env(safe-area-inset-top));background:var(--card);border-bottom:1px solid var(--line)}
+header h1{font-size:17px;margin:0;flex:1}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+.ib{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-size:20px}
+.ib:active{background:var(--line)}
+.ib.on{background:var(--accent);color:#fff}
+#chat{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px;scroll-behavior:smooth}
+.m{max-width:86%;padding:10px 14px;border-radius:18px;line-height:1.55;word-wrap:break-word;white-space:pre-wrap}
+.m.u{align-self:flex-end;background:var(--user);color:var(--userText);border-bottom-right-radius:6px}
+.m.a{align-self:flex-start;background:var(--bot);border:1px solid var(--line);border-bottom-left-radius:6px}
+.m.a.err{border-color:#e11d48;color:#e11d48}
+.tool{align-self:flex-start;font-size:13px;color:var(--muted);padding:0 6px}
+.empty{margin:auto;text-align:center;color:var(--muted);padding:20px}
+.empty b{display:block;font-size:20px;color:var(--text);margin-bottom:6px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:14px}
+.chip{padding:8px 12px;border:1px solid var(--line);border-radius:999px;background:var(--card);font-size:14px}
+form{display:flex;gap:8px;align-items:flex-end;padding:10px 12px;padding-bottom:max(10px,env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line)}
+textarea{flex:1;resize:none;max-height:120px;border:1px solid var(--line);background:var(--bg);color:var(--text);border-radius:20px;padding:10px 14px;font:inherit;outline:none}
+textarea:focus{border-color:var(--accent)}
+.send{background:var(--accent);color:#fff}
+.send:disabled{opacity:.5}
+.panel{position:fixed;inset:0;background:var(--bg);display:none;flex-direction:column;z-index:10}
+.panel.open{display:flex}
+.panel .body{flex:1;overflow:auto;padding:14px}
+.item{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-bottom:8px}
+.item span{flex:1}
+.item.done span{text-decoration:line-through;color:var(--muted)}
+.tabs{display:flex;gap:6px;padding:8px 14px}
+.tab{padding:8px 14px;border-radius:999px;border:1px solid var(--line)}
+.tab.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.note{color:var(--muted);font-size:13px;margin:8px 0}
+.login{position:fixed;inset:0;background:var(--bg);display:none;place-items:center;z-index:20;padding:20px}
+.login.open{display:grid}
+.login div{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px;width:min(360px,100%)}
+.login input{width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--text);font:inherit;margin:10px 0}
+.login button{width:100%;padding:12px;border-radius:12px;background:var(--accent);color:#fff}
+</style>
+</head>
+<body>
+<header>
+  <h1>🤖 আমার অ্যাসিস্ট্যান্ট</h1>
+  <button class="ib" id="speakBtn" title="উত্তর পড়ে শোনাও">🔊</button>
+  <button class="ib" id="panelBtn" title="মেমোরি ও টাস্ক">🧠</button>
+  <button class="ib" id="clearBtn" title="নতুন চ্যাট">🗑️</button>
+</header>
+
+<div id="chat"></div>
+
+<form id="form">
+  <button type="button" class="ib" id="micBtn" title="কথা বলুন">🎤</button>
+  <textarea id="input" rows="1" placeholder="কিছু জিজ্ঞাসা করুন..."></textarea>
+  <button type="submit" class="ib send" id="sendBtn" title="পাঠান">➤</button>
+</form>
+
+<div class="panel" id="panel">
+  <header>
+    <h1>মেমোরি ও টাস্ক</h1>
+    <button class="ib" id="closePanel">✕</button>
+  </header>
+  <div class="tabs">
+    <button class="tab on" data-t="mem">🧠 মেমোরি</button>
+    <button class="tab" data-t="task">✅ টাস্ক</button>
+  </div>
+  <div class="body" id="panelBody"></div>
+</div>
+
+<div class="login" id="login">
+  <div>
+    <b>অ্যাক্সেস কী দিন</b>
+    <input id="keyInput" type="password" placeholder="অ্যাক্সেস কী" autocomplete="current-password">
+    <button id="keyBtn">ঢুকুন</button>
+  </div>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const chat = $('#chat'), input = $('#input'), sendBtn = $('#sendBtn');
+let history = [];
+try { history = JSON.parse(localStorage.getItem('hist') || '[]'); } catch {}
+let busy = false;
+let speakOn = localStorage.getItem('speak') === '1';
+let accessKey = localStorage.getItem('key') || '';
+
+const hdr = () => ({ 'Content-Type': 'application/json', 'x-access-key': accessKey });
+const saveHist = () => { try { localStorage.setItem('hist', JSON.stringify(history.slice(-40))); } catch {} };
+
+function el(cls, text) { const d = document.createElement('div'); d.className = cls; d.textContent = text || ''; return d; }
+function scrollDown() { chat.scrollTop = chat.scrollHeight; }
+
+function renderEmpty() {
+  chat.innerHTML = '';
+  const e = el('empty');
+  e.innerHTML = '<b>নমস্কার! 👋</b>আমি আপনার ব্যক্তিগত অ্যাসিস্ট্যান্ট।<div class="chips"></div>';
+  ['আজ কত তারিখ?', 'আমার নাম মনে রেখো', 'কাল সকালে মিটিং আছে, টাস্কে যোগ করো', 'আমার টাস্কগুলো দেখাও'].forEach((t) => {
+    const c = document.createElement('button'); c.className = 'chip'; c.textContent = t;
+    c.onclick = () => { input.value = t; send(); };
+    e.querySelector('.chips').appendChild(c);
+  });
+  chat.appendChild(e);
+}
+function renderAll() {
+  if (!history.length) return renderEmpty();
+  chat.innerHTML = '';
+  history.forEach((m) => chat.appendChild(el('m ' + (m.role === 'user' ? 'u' : 'a'), m.content)));
+  scrollDown();
+}
+
+function speak(text) {
+  if (!speakOn || !('speechSynthesis' in window) || !text) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  const lang = /[ঀ-৿]/.test(text) ? 'bn-IN' : /[ऀ-ॿ]/.test(text) ? 'hi-IN' : 'en-IN';
+  u.lang = lang;
+  speechSynthesis.speak(u);
+}
+
+async function send() {
+  const text = input.value.trim();
+  if (!text || busy) return;
+  busy = true; sendBtn.disabled = true;
+  input.value = ''; input.style.height = 'auto';
+  if (!history.length) chat.innerHTML = '';
+  history.push({ role: 'user', content: text });
+  chat.appendChild(el('m u', text));
+  const bubble = el('m a', '…');
+  chat.appendChild(bubble); scrollDown();
+  let full = '', failed = false;
+  try {
+    const r = await fetch('/api/chat', { method: 'POST', headers: hdr(), body: JSON.stringify({ messages: history }) });
+    if (r.status === 401) { history.pop(); saveHist(); bubble.remove(); showLogin(); throw new Error('AUTH'); }
+    if (!r.ok || !r.body) throw new Error('সার্ভারে সংযোগ হয়নি।');
+    const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n\n')) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 2);
+        if (!line.startsWith('data:')) continue;
+        let ev; try { ev = JSON.parse(line.slice(5)); } catch { continue; }
+        if (ev.type === 'text') { full += ev.text; bubble.textContent = full; scrollDown(); }
+        else if (ev.type === 'tool') {
+          const names = { remember: '🧠 মনে রাখছি…', forget: '🧠 ভুলে যাচ্ছি…', add_task: '✅ টাস্ক যোগ করছি…', list_tasks: '📋 টাস্ক দেখছি…', complete_task: '✅ টাস্ক সম্পন্ন করছি…', get_datetime: '🕒 সময় দেখছি…' };
+          chat.insertBefore(el('tool', names[ev.name] || '⚙️ কাজ করছি…'), bubble); scrollDown();
+        }
+        else if (ev.type === 'error') { failed = true; bubble.classList.add('err'); bubble.textContent = ev.message; }
+      }
+    }
+  } catch (e) {
+    if (e.message !== 'AUTH') { failed = true; bubble.classList.add('err'); bubble.textContent = e.message || 'ইন্টারনেট সংযোগ যাচাই করুন।'; }
+    else { busy = false; sendBtn.disabled = false; return; }
+  }
+  if (!failed && full) { history.push({ role: 'assistant', content: full }); speak(full); }
+  else if (!failed && !full) bubble.textContent = '(কোনো উত্তর আসেনি)';
+  else history.pop(); // failed: remove user msg so retry stays clean
+  saveHist();
+  busy = false; sendBtn.disabled = false; input.focus();
+}
+
+$('#form').addEventListener('submit', (e) => { e.preventDefault(); send(); });
+input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 120) + 'px'; });
+input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); send(); } });
+
+$('#clearBtn').onclick = () => { if (confirm('চ্যাট মুছে নতুন করে শুরু করবেন? (মেমোরি মুছবে না)')) { history = []; saveHist(); renderAll(); } };
+
+// Speaker toggle
+const speakBtn = $('#speakBtn');
+const paintSpeak = () => { speakBtn.classList.toggle('on', speakOn); speakBtn.textContent = speakOn ? '🔊' : '🔇'; };
+speakBtn.onclick = () => { speakOn = !speakOn; localStorage.setItem('speak', speakOn ? '1' : '0'); if (!speakOn) speechSynthesis.cancel(); paintSpeak(); };
+paintSpeak();
+
+// Voice input
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const micBtn = $('#micBtn');
+if (!SR) { micBtn.style.display = 'none'; }
+else {
+  let rec = null, listening = false;
+  micBtn.onclick = () => {
+    if (listening) { rec.stop(); return; }
+    rec = new SR(); rec.lang = localStorage.getItem('lang') || 'bn-IN'; rec.interimResults = true; rec.continuous = false;
+    rec.onstart = () => { listening = true; micBtn.classList.add('on'); speechSynthesis.cancel(); };
+    rec.onresult = (e) => { input.value = Array.from(e.results).map((r) => r[0].transcript).join(' '); input.dispatchEvent(new Event('input')); };
+    rec.onerror = () => {};
+    rec.onend = () => { listening = false; micBtn.classList.remove('on'); if (input.value.trim()) send(); };
+    rec.start();
+  };
+  micBtn.oncontextmenu = (e) => { e.preventDefault(); const l = prompt('ভয়েস ভাষা কোড (bn-IN, en-IN, hi-IN):', rec?.lang || 'bn-IN'); if (l) localStorage.setItem('lang', l); };
+}
+
+// Memory / tasks panel
+const panel = $('#panel'), body = $('#panelBody'); let tab = 'mem';
+async function api(path, opt = {}) { const r = await fetch(path, { ...opt, headers: hdr() }); if (r.status === 401) { showLogin(); throw new Error('AUTH'); } return r.json(); }
+async function loadPanel() {
+  body.innerHTML = '';
+  try {
+    if (tab === 'mem') {
+      const list = await api('/api/memories');
+      body.appendChild(el('note', 'অ্যাসিস্ট্যান্ট আপনার সম্পর্কে যা মনে রেখেছে। যেকোনোটি মুছে দিতে পারেন।'));
+      if (!list.length) body.appendChild(el('note', 'এখনও কিছু মনে রাখা হয়নি। চ্যাটে বলুন, যেমন "আমি নিরামিষ খাই, মনে রেখো"।'));
+      list.forEach((m) => {
+        const d = el('item'); d.appendChild(Object.assign(document.createElement('span'), { textContent: m.fact }));
+        const b = Object.assign(document.createElement('button'), { textContent: '🗑️', className: 'ib' });
+        b.onclick = async () => { await api('/api/memories/' + m.id, { method: 'DELETE' }); loadPanel(); };
+        d.appendChild(b); body.appendChild(d);
+      });
+    } else {
+      const list = await api('/api/tasks');
+      if (!list.length) body.appendChild(el('note', 'কোনো টাস্ক নেই। চ্যাটে বলুন, যেমন "কাল বিকেল ৫টায় ডাক্তারের কাছে যেতে হবে"।'));
+      list.forEach((t) => {
+        const d = el('item' + (t.done ? ' done' : ''));
+        const cb = Object.assign(document.createElement('input'), { type: 'checkbox', checked: t.done });
+        cb.onchange = async () => { await api('/api/tasks/' + t.id + '/toggle', { method: 'POST' }); loadPanel(); };
+        const s = document.createElement('span'); s.textContent = t.title + (t.due ? ' — ' + t.due : '');
+        const b = Object.assign(document.createElement('button'), { textContent: '🗑️', className: 'ib' });
+        b.onclick = async () => { await api('/api/tasks/' + t.id, { method: 'DELETE' }); loadPanel(); };
+        d.append(cb, s, b); body.appendChild(d);
+      });
+    }
+  } catch (e) { if (e.message !== 'AUTH') body.appendChild(el('note', 'লোড করা যায়নি।')); }
+}
+$('#panelBtn').onclick = () => { panel.classList.add('open'); loadPanel(); };
+$('#closePanel').onclick = () => panel.classList.remove('open');
+document.querySelectorAll('.tab').forEach((b) => b.onclick = () => {
+  document.querySelectorAll('.tab').forEach((x) => x.classList.remove('on')); b.classList.add('on'); tab = b.dataset.t; loadPanel();
+});
+
+// Login
+function showLogin() { $('#login').classList.add('open'); $('#keyInput').focus(); }
+$('#keyBtn').onclick = () => { accessKey = $('#keyInput').value; localStorage.setItem('key', accessKey); $('#login').classList.remove('open'); $('#keyInput').value = ''; };
+$('#keyInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#keyBtn').click(); });
+fetch('/api/health').then((r) => r.json()).then((h) => { if (h.auth && !accessKey) showLogin(); }).catch(() => {});
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+renderAll();
+</script>
+</body>
+</html>

@@ -133,7 +133,7 @@ public class MainActivity extends Activity {
         speech.setGravity(Gravity.CENTER);
         speech.setPadding(dp(10),dp(12),dp(8),dp(12));
         speech.setBackground(panel(Color.rgb(239,242,255),Color.rgb(40,160,255),24));
-        TextView greeting = text("নমস্কার! আমি সোনু!\\nআমি আপনার ব্যক্তিগত সহকারী।\\nকী জানতে চান? 😊",17,Color.rgb(8,15,65),true);
+        TextView greeting = text("নমস্কার! আমি সোনু!\nআমি আপনার ব্যক্তিগত সহকারী।\nকী জানতে চান? 😊",17,Color.rgb(8,15,65),true);
         greeting.setLineSpacing(dp(4),1f);
         speech.addView(greeting);
         FrameLayout.LayoutParams speechParams = new FrameLayout.LayoutParams(dp(174),dp(218),Gravity.RIGHT|Gravity.CENTER_VERTICAL);
@@ -231,7 +231,7 @@ public class MainActivity extends Activity {
         input.setOnEditorActionListener((v,action,event)->{if(action==EditorInfo.IME_ACTION_SEND){send();return true;}return false;});
         status=text("Local AI প্রস্তুত",1,Color.WHITE,false);
         setContentView(root);
-        if(history.length()==0) appendChat("সোনু","নমস্কার! আমি সোনু। বাংলায় লিখুন অথবা মাইক্রোফোনে কথা বলুন।\\nপ্রথমে Termux-এ Local AI সার্ভার চালু রাখুন।");
+        if(history.length()==0) appendChat("সোনু","নমস্কার! আমি সোনু। বাংলায় লিখুন অথবা মাইক্রোফোনে কথা বলুন।\nপ্রথমে Termux-এ Local AI সার্ভার চালু রাখুন।");
         else renderHistory();
     }
 
@@ -457,7 +457,7 @@ public class MainActivity extends Activity {
             connection = (HttpURLConnection)
                     new URL(base + "/api/chat").openConnection();
             connection.setRequestMethod("POST");
-            connection.setConnectTimeout(12000);
+            connection.setConnectTimeout(60000);
             connection.setReadTimeout(180000);
             connection.setDoOutput(true);
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
