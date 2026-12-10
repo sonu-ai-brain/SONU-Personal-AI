@@ -107,21 +107,27 @@ public class MainActivity extends Activity {
         LinearLayout content=new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(12),dp(8),dp(12),dp(12));
 
-        // Main portrait and welcome bubble
-        LinearLayout hero=new LinearLayout(this); hero.setGravity(Gravity.CENTER_VERTICAL);
-        hero.setBackground(panel(Color.rgb(13,25,94),Color.rgb(45,135,255),25));
-        hero.setPadding(dp(7),dp(7),dp(7),dp(7));
-        ImageView avatar=new ImageView(this); avatar.setImageResource(R.drawable.sonu_avatar);
+        // Full-width portrait hero with floating welcome bubble (reference layout)
+        FrameLayout hero = new FrameLayout(this);
+        hero.setBackground(panel(Color.rgb(8,20,78),Color.rgb(35,145,255),26));
+        hero.setClipToOutline(true);
+        ImageView avatar = new ImageView(this);
+        avatar.setImageResource(R.drawable.sonu_avatar);
         avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        avatar.setBackground(panel(Color.rgb(20,50,135),Color.rgb(100,190,255),20)); avatar.setClipToOutline(true);
-        hero.addView(avatar,new LinearLayout.LayoutParams(0,dp(310),1.12f));
-        LinearLayout speech=new LinearLayout(this); speech.setOrientation(LinearLayout.VERTICAL);
-        speech.setGravity(Gravity.CENTER); speech.setPadding(dp(10),dp(12),dp(8),dp(12));
-        speech.setBackground(panel(Color.rgb(238,241,255),Color.rgb(55,150,255),24));
-        TextView greeting=text("নমস্কার! আমি সোনু!\nআমি আপনার ব্যক্তিগত সহকারী। কী জানতে চান? 😊",18,Color.rgb(8,15,65),true);
-        greeting.setLineSpacing(dp(5),1f); speech.addView(greeting);
-        LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(0,dp(245),0.95f); sp.setMargins(dp(6),0,0,0);
-        hero.addView(speech,sp); content.addView(hero);
+        hero.addView(avatar,new FrameLayout.LayoutParams(-1,dp(330)));
+        LinearLayout speech = new LinearLayout(this);
+        speech.setOrientation(LinearLayout.VERTICAL);
+        speech.setGravity(Gravity.CENTER);
+        speech.setPadding(dp(10),dp(12),dp(8),dp(12));
+        speech.setBackground(panel(Color.rgb(239,242,255),Color.rgb(40,160,255),24));
+        TextView greeting = text("নমস্কার! আমি সোনু!\\nআমি আপনার ব্যক্তিগত সহকারী।\\nকী জানতে চান? 😊",17,Color.rgb(8,15,65),true);
+        greeting.setLineSpacing(dp(4),1f);
+        speech.addView(greeting);
+        FrameLayout.LayoutParams speechParams = new FrameLayout.LayoutParams(dp(174),dp(218),Gravity.RIGHT|Gravity.CENTER_VERTICAL);
+        speechParams.setMargins(0,0,dp(9),0);
+        hero.addView(speech,speechParams);
+        LinearLayout.LayoutParams heroParams = new LinearLayout.LayoutParams(-1,dp(330));
+        content.addView(hero,heroParams);
 
         // Voice area
         LinearLayout voice=new LinearLayout(this); voice.setOrientation(LinearLayout.VERTICAL);
