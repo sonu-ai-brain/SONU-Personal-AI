@@ -187,8 +187,19 @@ public class MainActivity extends Activity {
         chatPanel.setOrientation(LinearLayout.VERTICAL);
         chatPanel.setPadding(dp(12),dp(8),dp(12),dp(8));
         chatPanel.setBackground(panel(Color.rgb(15,27,75),Color.rgb(50,120,220),18));
+        LinearLayout chatTitleRow = new LinearLayout(this);
+        chatTitleRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView chatHeading = text("কথোপকথন",17,Color.WHITE,true);
-        chatPanel.addView(chatHeading);
+        chatTitleRow.addView(chatHeading,new LinearLayout.LayoutParams(0,-2,1));
+        Button newChatButton = new Button(this);
+        newChatButton.setText("＋ নতুন চ্যাট");
+        newChatButton.setTextSize(12);
+        newChatButton.setTextColor(Color.WHITE);
+        newChatButton.setAllCaps(false);
+        newChatButton.setBackground(panel(Color.rgb(0,105,175),Color.rgb(70,200,255),18));
+        chatTitleRow.addView(newChatButton,new LinearLayout.LayoutParams(-2,dp(40)));
+        newChatButton.setOnClickListener(v -> resetConversation());
+        chatPanel.addView(chatTitleRow);
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         chat = text("",16,Color.rgb(235,240,255),false);
@@ -255,6 +266,24 @@ public class MainActivity extends Activity {
 
     private void saveHistory() {
         prefs.edit().putString("history", history.toString()).apply();
+    }
+
+    private void resetConversation() {
+        if (busy) {
+            Toast.makeText(this, "উত্তর তৈরি হচ্ছে—শেষ হলে নতুন চ্যাট শুরু করুন", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("নতুন কথোপকথন")
+                .setMessage("পুরোনো কথোপকথন মুছে নতুন করে শুরু করবেন? Cloud URL ও Access Key অক্ষত থাকবে।")
+                .setNegativeButton("না", null)
+                .setPositiveButton("হ্যাঁ, শুরু করুন", (dialog, which) -> {
+                    while (history.length() > 0) history.remove(0);
+                    saveHistory();
+                    chat.setText("");
+                    appendChat("সোনু", "নমস্কার! আমি সোনু। নতুন কথোপকথন শুরু হয়েছে। কীভাবে সাহায্য করতে পারি?");
+                })
+                .show();
     }
 
     private void renderHistory() {
@@ -517,14 +546,16 @@ public class MainActivity extends Activity {
     }
 
     private String askCloudOrLocal(JSONArray conversation) {
-        String cloud = askCloud(conversation);
-        if (cloud != null && !cloud.startsWith("__CLOUD_FAIL__")) return cloud;
-        String local = askLocal(conversation);
-        if (cloud != null && local.startsWith("সার্ভার সংযোগ হচ্ছে না")) {
-            return local + "\nCloud-ও সংযুক্ত হয়নি: " +
-                    cloud.substring("__CLOUD_FAIL__".length());
+        String base = prefs.getString("cloud_url", "").trim();
+        if (!base.isEmpty()) {
+            String cloud = askCloud(conversation);
+            if (cloud != null && !cloud.startsWith("__CLOUD_FAIL__")) return cloud;
+            String reason = cloud == null ? "Cloud থেকে উত্তর পাওয়া যায়নি।"
+                    : cloud.substring("__CLOUD_FAIL__".length());
+            return "AI সার্ভার ত্রুটি: " + reason
+                    + "\nCloud সংযোগ ঠিক করুন; আপাতত Local AI-তে নীরবে চলে যাচ্ছি না।";
         }
-        return local;
+        return askLocal(conversation);
     }
 
     private String askCloud(JSONArray conversation) {
