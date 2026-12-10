@@ -15,13 +15,22 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
       - name: Install Android SDK platform and build tools
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
-      - name: Build debug APK
+      - name: Prepare stable signing key
+        env:
+          SONU_KEYSTORE_BASE64: ${{ secrets.SONU_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$SONU_KEYSTORE_BASE64"
+          printf '%s' "$SONU_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/sonu-release-key.jks"
+          echo "SONU_KEYSTORE_FILE=$RUNNER_TEMP/sonu-release-key.jks" >> "$GITHUB_ENV"
+      - name: Build signed debug APK
+        env:
+          SONU_KEYSTORE_PASSWORD: ${{ secrets.SONU_KEYSTORE_PASSWORD }}
+          SONU_KEY_ALIAS: ${{ secrets.SONU_KEY_ALIAS }}
         run: gradle --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
         with:
