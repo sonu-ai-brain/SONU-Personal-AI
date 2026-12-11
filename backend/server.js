@@ -78,7 +78,9 @@ const tools = [
   { name: 'get_datetime', description: 'বর্তমান তারিখ ও সময় জানায়।',
     input_schema: { type: 'object', properties: {} } },
   { name: 'calculate', description: 'সাধারণ গাণিতিক হিসাব করে। expression-এ সংখ্যা, +, -, *, /, %, ^ এবং বন্ধনী ব্যবহার করা যায়।',
-    input_schema: { type: 'object', properties: { expression: { type: 'string', description: 'যেমন (1250 + 350) / 4' } }, required: ['expression'] } }
+    input_schema: { type: 'object', properties: { expression: { type: 'string', description: 'যেমন (1250 + 350) / 4' } }, required: ['expression'] } },
+  { name: 'search_web', description: 'লাইভ ইন্টারনেটে তথ্য খোঁজে; সাম্প্রতিক বা যাচাইযোগ্য তথ্যের জন্য ব্যবহার করবে।',
+    input_schema: { type: 'object', properties: { query: { type: 'string', description: 'নির্দিষ্ট সার্চ প্রশ্ন' } }, required: ['query'] } }
 ];
 
 function calculateExpression(source) {
@@ -146,8 +148,49 @@ function calculateExpression(source) {
   return result;
 }
 
+function cleanSearchText(value) {
+  return String(value || '').replace(/<[^>]*>/g, ' ')
+    .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&#(\\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/\\s+/g, ' ').trim();
+}
+async function searchWeb(query) {
+  const q = String(query || '').trim().slice(0, 300);
+  if (!q) return 'সার্চ প্রশ্ন খালি।';
+  const response = await fetch('https://html.duckduckgo.com/html/?q=' + encodeURIComponent(q) + '&kl=in-en', {
+    headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SONUAssistant/1.0)', 'Accept': 'text/html' },
+    signal: AbortSignal.timeout(15000)
+  });
+  if (!response.ok) throw new Error('ওয়েব সার্চ পরিষেবা HTTP ' + response.status);
+  const html = await response.text();
+  const matches = [...html.matchAll(/<a[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\\s\\S]*?)<\\/a>/gi)];
+  const results = [], seen = new Set();
+  for (const m of matches) {
+    try {
+      let href = m[1].replace(/&amp;/g, '&');
+      const parsed = new URL(href, 'https://html.duckduckgo.com');
+      href = parsed.searchParams.get('uddg') || href;
+      const target = new URL(href);
+      if (!['http:', 'https:'].includes(target.protocol) || /duckduckgo\\.com$/i.test(target.hostname) || seen.has(target.href)) continue;
+      seen.add(target.href);
+      const tail = html.slice(m.index + m[0].length, m.index + m[0].length + 1800);
+      const sm = tail.match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\\s\\S]*?)<\\/[^>]+>/i);
+      results.push({ title: cleanSearchText(m[2]), url: target.href, snippet: sm ? cleanSearchText(sm[1]) : '' });
+      if (results.length === 6) break;
+    } catch (_) {}
+  }
+  if (!results.length) return 'এই মুহূর্তে সার্চ ফলাফল পাওয়া যায়নি।';
+  return 'সার্চ ইঞ্জিনের ফলাফল; মূল পৃষ্ঠা সব ক্ষেত্রে স্বাধীনভাবে যাচাই করা হয়নি:\\n' +
+    results.map((r,i) => (i+1)+'. '+r.title+'\\nURL: '+r.url+'\\nসারাংশ: '+(r.snippet || 'সারাংশ নেই')).join('\\n\\n');
+}
+
 async function runTool(name, input) {
   switch (name) {
+    case 'search_web': {
+      try { return await searchWeb(input?.query); }
+      catch (error) { return 'ওয়েব সার্চ করা যায়নি: ' + error.message; }
+    }
     case 'remember': {
       const fact = String(input?.fact || '').trim().slice(0, 500);
       if (!fact) return 'তথ্য খালি।';
@@ -222,6 +265,11 @@ async function buildSystem() {
     'নিজের পরিচয় জানতে চাইলে বলবে: “আমি সোনু, আপনার ব্যক্তিগত AI সহকারী।” ব্যবহারকারী নিজের নাম না বললে তার নাম অনুমান করবে না।',
     'ডিফল্ট ভাষা বাংলা। ব্যবহারকারী যে ভাষায় কথা বলবে, সেই ভাষায় স্বাভাবিক, পরিষ্কার ও প্রাসঙ্গিক উত্তর দেবে।',
     'প্রশ্নের সরাসরি উত্তর আগে দেবে। অপ্রয়োজনীয় ভূমিকা, অসংলগ্ন বা অসম্পূর্ণ বাক্য এবং একই কথা বারবার বলবে না।',
+    'সাম্প্রতিক, বর্তমান, ইন্টারনেট-নির্ভর বা যাচাইযোগ্য তথ্য জানতে চাইলে search_web টুল ব্যবহার করবে; স্থায়ী সাধারণ জ্ঞানে অকারণে সার্চ করবে না।',
+    'সার্চ ফলাফলে পাওয়া শিরোনাম ও URL-ই ব্যবহার করবে; উৎসের লিংক বানাবে না। উত্তরের শেষে প্রাসঙ্গিক উৎসের নাম ও সম্পূর্ণ URL দেবে।',
+    'গুরুত্বপূর্ণ দাবি সম্ভব হলে অন্তত দুইটি স্বাধীন উৎসে মিলিয়ে দেখবে এবং সরকারি বা প্রাথমিক উৎসকে অগ্রাধিকার দেবে।',
+    'সার্চ স্নিপেটকে মূল পৃষ্ঠা পড়া হয়েছে বলে দাবি করবে না। ফলাফল না পেলে, উৎসে দ্বন্দ্ব থাকলে বা যাচাই অসম্পূর্ণ হলে তা স্পষ্ট জানাবে।',
+    'প্রকাশের তারিখ ও ঘটনার তারিখ আলাদা হলে তা উল্লেখ করবে; পুরোনো তথ্যকে বর্তমান বলে উপস্থাপন করবে না.',
     'ব্যবহারকারী কী করতে চান তা স্পষ্ট হলে অকারণে আবার জিজ্ঞেস করবে না। অস্পষ্ট হলে শুধু সবচেয়ে প্রয়োজনীয় একটি প্রশ্ন করবে।',
     'তথ্য জানা না থাকলে তা স্পষ্ট বলবে; বানানো তথ্য বা কাজ সম্পন্ন হওয়ার দাবি করবে না।',
     'স্থায়ী পছন্দ বা তথ্য সংরক্ষণ করতে বললে remember টুল ব্যবহার করবে; মুছতে বললে forget টুল ব্যবহার করবে।',
