@@ -335,6 +335,7 @@ function extractSearchResults(html, provider, query) {
 }
 
 async function searchWithProvider(provider, query) {
+  const startedAt = Date.now();
   const endpoints = provider === 'DuckDuckGo'
     ? [
         'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query) + '&kl=in-en',
@@ -353,15 +354,21 @@ async function searchWithProvider(provider, query) {
       if (!/text\/html|application\/xhtml\+xml/i.test(contentType)) throw new Error('অপ্রত্যাশিত Content-Type: ' + contentType);
       const html = await readLimitedBody(response, 1200000);
       const results = extractSearchResults(html, provider, query);
-      if (results.length) return results;
+      if (results.length) {
+        console.log('[SONU-SEARCH] provider_success', JSON.stringify({ provider, host: new URL(endpoint).hostname, status: response.status, results: results.length, ms: Date.now() - startedAt }));
+        return results;
+      }
       const pageTitle = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [,''])[1];
       const markers = ['b_algo','result__a','result-link','captcha','verify you are human'].filter(x => html.toLowerCase().includes(x));
       throw new Error('HTML এসেছে (' + html.length + ' bytes), কিন্তু ফলাফল পার্স হয়নি; title=' + cleanSearchText(pageTitle).slice(0,100) + '; markers=' + markers.join(','));
     } catch (error) {
       const cause = error?.cause;
-      failures.push(String(error?.message || 'fetch failed') + (cause?.code ? ' [cause=' + cause.code + ']' : '') + (cause?.message ? ' [' + String(cause.message).slice(0,120) + ']' : ''));
+      const message = String(error?.message || 'fetch failed');
+      console.warn('[SONU-SEARCH] provider_attempt_failed', JSON.stringify({ provider, host: new URL(endpoint).hostname, error: message.slice(0, 180), cause: cause?.code || null, ms: Date.now() - startedAt }));
+      failures.push(message + (cause?.code ? ' [cause=' + cause.code + ']' : '') + (cause?.message ? ' [' + String(cause.message).slice(0,120) + ']' : ''));
     }
   }
+  console.error('[SONU-SEARCH] provider_failed', JSON.stringify({ provider, ms: Date.now() - startedAt, attempts: failures.length }));
   throw new Error(failures.join(' || '));
 }
 
@@ -370,8 +377,11 @@ async function searchWeb(queriesInput) {
     .map(q => String(q || '').trim().slice(0, 300)).filter(Boolean).slice(0, 4);
 
   if (queries.length < 2) {
+    console.warn('[SONU-SEARCH] rejected_invalid_query_count', JSON.stringify({ count: queries.length }));
     return 'যাচাইয়ের জন্য অন্তত দুটি আলাদা সার্চ প্রশ্ন প্রয়োজন।';
   }
+  const searchStartedAt = Date.now();
+  console.log('[SONU-SEARCH] started', JSON.stringify({ queries: queries.length, providers: ['DuckDuckGo', 'Bing'], jobs: queries.length * 2 }));
 
   const collected = new Map();
   const searchErrors = [];
@@ -444,6 +454,7 @@ async function searchWeb(queriesInput) {
   }
 
   const candidates = [...collected.values()];
+  console.log('[SONU-SEARCH] discovery_complete', JSON.stringify({ duckduckgo: providerStats.DuckDuckGo, bing: providerStats.Bing, uniqueResults: candidates.length, errors: searchErrors.length, ms: Date.now() - searchStartedAt }));
   if (!candidates.length) {
     return [
       'কোনো সার্চ ফলাফল পাওয়া যায়নি।',
@@ -481,6 +492,9 @@ async function searchWeb(queriesInput) {
   });
 
   const readable = pages.filter(p => p.read && p.text && p.text.length > 100);
+  pageOutcomes.forEach((outcome, index) => {
+    if (outcome.status === 'rejected') console.warn('[SONU-SEARCH] page_read_failed', JSON.stringify({ domain: selected[index]?.domain || 'unknown', error: String(outcome.reason?.message || outcome.reason || 'unknown').slice(0, 160) }));
+  });
   const domains = [...new Set(readable.map(p => p.domain))];
   const evidence = pages.map((p, i) => [
     (i + 1) + '. ' + (p.pageTitle || p.title),
@@ -495,6 +509,7 @@ async function searchWeb(queriesInput) {
     'সার্চ স্নিপেট: ' + (p.snippet || 'নেই')
   ].filter(Boolean).join('\n')).join('\n\n');
 
+  console.log('[SONU-SEARCH] completed', JSON.stringify({ uniqueResults: candidates.length, pagesAttempted: pages.length, readablePages: readable.length, independentDomains: domains.length, ms: Date.now() - searchStartedAt }));
   return [
     'সমন্বিত ওয়েব গবেষণার প্রমাণ (DuckDuckGo + Bing সমান্তরাল সার্চ):',
     'ব্যবহৃত সার্চ প্রশ্ন: ' + queries.join(' || '),
@@ -512,8 +527,13 @@ async function searchWeb(queriesInput) {
 async function runTool(name, input) {
   switch (name) {
     case 'search_web': {
+      const count = Array.isArray(input?.queries) ? input.queries.length : 0;
+      console.log('[SONU-SEARCH] tool_called', JSON.stringify({ queryCount: count }));
       try { return await searchWeb(input?.queries); }
-      catch (error) { return 'ওয়েব সার্চ করা যায়নি: ' + error.message; }
+      catch (error) {
+        console.error('[SONU-SEARCH] tool_failed', JSON.stringify({ error: String(error?.message || error).slice(0, 200) }));
+        return 'ওয়েব সার্চ করা যায়নি: ' + error.message;
+      }
     }
     case 'remember': {
       const fact = String(input?.fact || '').trim().slice(0, 500);
@@ -701,6 +721,9 @@ function cleanMessages(arr) {
   return out;
 }
 app.post('/api/chat', auth, async (req, res) => {
+  const requestId = crypto.randomUUID();
+  const requestStartedAt = Date.now();
+  console.log('[SONU-CHAT] request_received', JSON.stringify({ requestId, path: '/api/chat' }));
   const msgs = cleanMessages(req.body?.messages);
   if (!msgs.length) return res.status(400).json({ error: 'কোনো বার্তা পাওয়া যায়নি।' });
   const gemini = getClient();
@@ -740,6 +763,7 @@ app.post('/api/chat', auth, async (req, res) => {
       const candidate = response.candidates?.[0];
       const parts = candidate?.content?.parts || [];
       const calls = parts.filter(p => p.functionCall?.name);
+      if (calls.length) console.log('[SONU-CHAT] function_calls', JSON.stringify({ requestId, round: round + 1, tools: calls.map(p => p.functionCall.name) }));
       if (!calls.length) {
         const answer = response.text || parts.filter(p => p.text).map(p => p.text).join('');
         if (answer) send({ type: 'text', text: answer });
@@ -777,5 +801,6 @@ app.post('/api/chat', auth, async (req, res) => {
     send({ type: 'error', message });
   }
   if (!res.writableEnded) res.end();
+  console.log('[SONU-CHAT] request_finished', JSON.stringify({ requestId, disconnected, ms: Date.now() - requestStartedAt }));
 });
 app.listen(PORT, () => console.log('SONU AI Brain চলছে, port ' + PORT + ', model ' + MODEL));
