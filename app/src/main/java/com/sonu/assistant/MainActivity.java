@@ -13,6 +13,9 @@ import android.os.Bundle;
 import android.os.Build;
 import android.speech.RecognizerIntent;
 import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.animation.ObjectAnimator;
@@ -40,6 +43,9 @@ public class MainActivity extends Activity {
     private TextToSpeech tts;
     private boolean ttsReady = false;
     private boolean busy = false;
+    private boolean handsFree = false;
+    private TextView handsFreeButton;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final JSONArray history = new JSONArray();
     private SharedPreferences prefs;
 
@@ -59,6 +65,23 @@ public class MainActivity extends Activity {
                 }
                 ttsReady = language != TextToSpeech.LANG_MISSING_DATA &&
                         language != TextToSpeech.LANG_NOT_SUPPORTED;
+                tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                    @Override public void onStart(String utteranceId) { }
+                    @Override public void onDone(String utteranceId) {
+                        if ("sonu".equals(utteranceId)) {
+                            mainHandler.post(() -> {
+                                if (handsFree && !busy) mainHandler.postDelayed(() -> {
+                                    if (handsFree && !busy) listen();
+                                }, 700);
+                            });
+                        }
+                    }
+                    @Override public void onError(String utteranceId) {
+                        if ("sonu".equals(utteranceId) && handsFree) {
+                            mainHandler.postDelayed(() -> { if (handsFree && !busy) listen(); }, 1000);
+                        }
+                    }
+                });
             }
         });
         checkServer();
@@ -159,6 +182,14 @@ public class MainActivity extends Activity {
         say.setPadding(dp(25),dp(8),dp(25),dp(8)); say.setBackground(panel(Color.rgb(7,32,130),Color.rgb(0,190,255),28));
         LinearLayout.LayoutParams sayp=new LinearLayout.LayoutParams(-2,-2); sayp.setMargins(0,dp(6),0,0); voice.addView(say,sayp);
         mic.setOnClickListener(v->listen()); say.setOnClickListener(v->listen());
+        handsFreeButton=text("♾  হ্যান্ডস-ফ্রি চালু করুন",15,Color.WHITE,true);
+        handsFreeButton.setGravity(Gravity.CENTER);
+        handsFreeButton.setPadding(dp(20),dp(10),dp(20),dp(10));
+        handsFreeButton.setBackground(panel(Color.rgb(0,105,145),Color.rgb(0,210,255),24));
+        LinearLayout.LayoutParams handsFreeParams=new LinearLayout.LayoutParams(-2,-2);
+        handsFreeParams.setMargins(0,dp(8),0,0);
+        voice.addView(handsFreeButton,handsFreeParams);
+        handsFreeButton.setOnClickListener(v -> toggleHandsFree());
         content.addView(voice);
 
         // Message composer
@@ -430,8 +461,25 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void updateHandsFreeButton() {
+        if (handsFreeButton != null) handsFreeButton.setText(handsFree
+                ? "■  হ্যান্ডস-ফ্রি বন্ধ করুন" : "♾  হ্যান্ডস-ফ্রি চালু করুন");
+    }
+
+    private void toggleHandsFree() {
+        handsFree = !handsFree;
+        updateHandsFreeButton();
+        if (handsFree) {
+            Toast.makeText(this, "হ্যান্ডস-ফ্রি চালু। কথা বলুন; বন্ধ করতে বোতাম চাপুন বা ‘হ্যান্ডস-ফ্রি বন্ধ’ বলুন।", Toast.LENGTH_LONG).show();
+            listen();
+        } else {
+            mainHandler.removeCallbacksAndMessages(null);
+            Toast.makeText(this, "হ্যান্ডস-ফ্রি বন্ধ হয়েছে", Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private void listen() {
-        if (busy) return;
+        if (busy || !handsFree && isFinishing()) return;
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, VOICE);
@@ -474,9 +522,26 @@ public class MainActivity extends Activity {
             ArrayList<String> results =
                     data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
             if (results != null && !results.isEmpty()) {
-                input.setText(results.get(0));
+                String spoken = results.get(0).trim();
+                String lower = spoken.toLowerCase(new Locale("bn", "IN"));
+                if (handsFree && (lower.contains("হ্যান্ডস ফ্রি বন্ধ") ||
+                        lower.contains("হ্যান্ডস-ফ্রি বন্ধ") || lower.equals("বন্ধ করো") ||
+                        lower.equals("থামো"))) {
+                    handsFree = false;
+                    updateHandsFreeButton();
+                    Toast.makeText(this, "হ্যান্ডস-ফ্রি বন্ধ হয়েছে", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                input.setText(spoken);
                 send();
+            } else if (handsFree) {
+                handsFree = false;
+                updateHandsFreeButton();
             }
+        } else if (requestCode == VOICE && handsFree) {
+            // Back/cancel from the speech screen stops the listening loop.
+            handsFree = false;
+            updateHandsFreeButton();
         }
     }
 
@@ -538,6 +603,8 @@ public class MainActivity extends Activity {
                                     avatarView.animate().rotation(0f).setDuration(220).start()).start()).start();
                 }
                 tts.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "sonu");
+            } else if (handsFree) {
+                mainHandler.postDelayed(() -> { if (handsFree && !busy) listen(); }, 900);
             }
         }
     }
@@ -743,6 +810,8 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        handsFree = false;
+        mainHandler.removeCallbacksAndMessages(null);
         if (avatarMotion != null) avatarMotion.cancel();
         if (tts != null) {
             tts.stop();
