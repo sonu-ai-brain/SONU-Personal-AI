@@ -572,7 +572,7 @@ async function buildMultilingualStudyQueries(gemini, prompt, requestId) {
       ...planned
     ])].filter(Boolean).slice(0, 4);
     if (merged.length < 2) throw new Error('Planner returned fewer than two usable queries');
-    console.log('[SONU-SEARCH] multilingual_query_plan', JSON.stringify({ requestId, count: merged.length }));
+    console.log('[SONU-SEARCH] multilingual_query_plan', JSON.stringify({ requestId, count: merged.length, queries: merged }));
     return merged;
   } catch (error) {
     console.warn('[SONU-SEARCH] multilingual_query_plan_fallback', JSON.stringify({
@@ -798,12 +798,6 @@ async function searchWeb(queriesInput, userPrompt = '') {
       priority: studySourcePriority(item.domain), providers: item.providers || []
     }))));
   }
-  if (studyIntent) {
-    console.log('[SONU-SEARCH] candidate_sources', JSON.stringify(candidates.slice(0, 30).map(item => ({
-      domain: item.domain, title: String(item.title || '').slice(0, 160),
-      priority: studySourcePriority(item.domain), providers: item.providers || []
-    }))));
-  }
   candidates.sort((a, b) => {
     const authority = studyIntent ? studySourcePriority(b.domain) - studySourcePriority(a.domain) : 0;
     if (authority) return authority;
@@ -822,12 +816,6 @@ async function searchWeb(queriesInput, userPrompt = '') {
     if (selected.length >= 14) break;
   }
 
-  if (studyIntent) {
-    console.log('[SONU-SEARCH] selected_sources', JSON.stringify(selected.map(item => ({
-      domain: item.domain, title: String(item.title || '').slice(0, 160),
-      priority: studySourcePriority(item.domain), providers: item.providers || []
-    }))));
-  }
   if (studyIntent) {
     console.log('[SONU-SEARCH] selected_sources', JSON.stringify(selected.map(item => ({
       domain: item.domain, title: String(item.title || '').slice(0, 160),
