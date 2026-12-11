@@ -1,0 +1,114 @@
+package com.sonu.assistant;
+
+import android.app.AlarmManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.os.Build;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+import java.util.TimeZone;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+public final class ReminderScheduler {
+    private ReminderScheduler() {}
+
+    public static void sync(Context context) {
+        Context app = context.getApplicationContext();
+        new Thread(() -> {
+            HttpURLConnection connection = null;
+            try {
+                SharedPreferences prefs = app.getSharedPreferences("sonu_chat", Context.MODE_PRIVATE);
+                String base = prefs.getString("cloud_url", "").trim();
+                if (base.isEmpty()) return;
+                while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
+                connection = (HttpURLConnection) new URL(base + "/api/tasks").openConnection();
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(20000);
+                connection.setRequestProperty("x-access-key", prefs.getString("cloud_access_key", ""));
+                int code = connection.getResponseCode();
+                if (code < 200 || code >= 300) return;
+                StringBuilder body = new StringBuilder();
+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                        connection.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) body.append(line);
+                }
+                JSONArray tasks = new JSONArray(body.toString());
+                AlarmManager alarms = (AlarmManager) app.getSystemService(Context.ALARM_SERVICE);
+                if (alarms == null) return;
+
+                java.util.Set<String> oldIds = prefs.getStringSet("scheduled_task_reminders",
+                        java.util.Collections.emptySet());
+                for (String oldId : oldIds) cancel(app, alarms, oldId);
+                java.util.Set<String> newIds = new java.util.HashSet<>();
+                long now = System.currentTimeMillis();
+                for (int i = 0; i < tasks.length(); i++) {
+                    JSONObject task = tasks.optJSONObject(i);
+                    if (task == null || task.optBoolean("done", false)) continue;
+                    String id = task.optString("id", "");
+                    String title = task.optString("title", "আপনার একটি কাজ");
+                    long when = parseDue(task.optString("due", ""));
+                    if (id.isEmpty() || when <= now) continue;
+                    schedule(app, alarms, id, title, when);
+                    newIds.add(id);
+                }
+                prefs.edit().putStringSet("scheduled_task_reminders", newIds).apply();
+            } catch (Exception ignored) {
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        }).start();
+    }
+
+    private static long parseDue(String value) {
+        if (value == null || value.trim().isEmpty()) return -1;
+        String[] patterns = {
+                "yyyy-MM-dd HH:mm:ss",
+                "yyyy-MM-dd'T'HH:mm:ss",
+                "yyyy-MM-dd'T'HH:mm:ss.SSSX",
+                "yyyy-MM-dd'T'HH:mm:ssX"
+        };
+        for (String pattern : patterns) {
+            try {
+                SimpleDateFormat format = new SimpleDateFormat(pattern, Locale.US);
+                format.setLenient(false);
+                if (pattern.endsWith("X")) format.setTimeZone(TimeZone.getTimeZone("UTC"));
+                Date date = format.parse(value.trim());
+                if (date != null) return date.getTime();
+            } catch (Exception ignored) {}
+        }
+        return -1;
+    }
+
+    private static void schedule(Context context, AlarmManager alarms, String id,
+                                 String title, long when) {
+        Intent intent = new Intent(context, ReminderReceiver.class);
+        intent.setAction("com.sonu.assistant.REMINDER." + id);
+        intent.putExtra("task_id", id);
+        intent.putExtra("task_title", title);
+        PendingIntent pending = PendingIntent.getBroadcast(context, id.hashCode(), intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, when, pending);
+        } else {
+            alarms.set(AlarmManager.RTC_WAKEUP, when, pending);
+        }
+    }
+
+    private static void cancel(Context context, AlarmManager alarms, String id) {
+        Intent intent = new Intent(context, ReminderReceiver.class);
+        intent.setAction("com.sonu.assistant.REMINDER." + id);
+        PendingIntent pending = PendingIntent.getBroadcast(context, id.hashCode(), intent,
+                PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+        if (pending != null) alarms.cancel(pending);
+    }
+}
