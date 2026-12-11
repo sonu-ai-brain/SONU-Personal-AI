@@ -176,7 +176,7 @@ app.post('/api/chat', auth, async (req, res) => {
     'X-Accel-Buffering': 'no'
   });
   res.flushHeaders?.();
-  const send = event => { if (!res.writableEnded) res.write('data: ' + JSON.stringify(event) + '\\n\\n'); };
+  const send = event => { if (!res.writableEnded) res.write('data: ' + JSON.stringify(event) + '\n\n'); };
   let disconnected = false;
   res.on('close', () => { disconnected = true; });
   try {
