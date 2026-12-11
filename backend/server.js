@@ -545,12 +545,11 @@ function buildStudyQueries(prompt) {
   const text = String(prompt || '').trim();
   if (/কর্মশিক্ষা|কর্ম শিক্ষা|work education|work education teacher|কর্মশিক্ষার শিক্ষক/i.test(text)) {
     return [
-      'পশ্চিমবঙ্গ কর্মশিক্ষা শিক্ষক প্রশিক্ষণ B.Ed syllabus teaching methodology',
-      'site:banglarshiksha.wb.gov.in OR site:wbbse.wb.gov.in কর্মশিক্ষা "Work Education" syllabus',
-      'site:wbhed.gov.in "Work & Vocational Education" B.Ed curriculum West Bengal',
-      'site:scertwb.org OR site:ncert.nic.in "Work Education" SUPW teacher education'
-    ];
-  }
+      'site:wbhed.gov.in "Work & Vocational Education" "West Bengal" B.Ed',
+      '"Work Education" WBBSE "Exposure Stage" "Involvement Stage"',
+      'site:banglarshiksha.wb.gov.in "Art and Work Education" OR "Work Education"',
+      'site:scertwb.org "Work Education" OR SUPW OR "Work Experience"'
+    ];  }
   const quoted = [...text.matchAll(/[“"‘']([^”"’']{2,100})[”"’']/g)].map(m => m[1].trim()).filter(Boolean);
   const title = quoted[0] || '';
   const literature = /সাহিত্য|সাহিত্যিক|কবিতা|কবির|ছোটগল্প|গল্প|উপন্যাস|নাটক|প্রবন্ধ|লেখক|কবি|রবীন্দ্র|নজরুল|literature|short story|novel|poem|poetry|author|writer/i.test(text);
@@ -626,9 +625,14 @@ function isRelevantStudyItem(item, prompt, page = null) {
   const matches = anchors.filter(x => evidence.includes(x));
   if (titleMatch) return true;
   if (/কর্মশিক্ষা|কর্ম শিক্ষা|work education/i.test(String(prompt || ''))) {
-    // This is deliberately a permissive discovery screen, not source approval.
-    // Gemini still has to read and semantically verify each original page.
-    return /কর্ম|শিক্ষা|শিক্ষক|শিক্ষণ|প্রশিক্ষণ|পাঠ্যক্রম|সিলেবাস|বৃত্তিমূলক|ব্যবহারিক|কারিগরি|উৎপাদনশীল|কর্মভিত্তিক|শিল্পকলা|হস্তশিল্প|work|vocational|education|teacher|teaching|training|curriculum|syllabus|pedagogy|supw|productive|craft|skill|experience|wbuttepa|ncte|ncert|scert|wbbse|school|b\.ed/i.test(titleText);
+    // Require subject-specific evidence in the search title/snippet.
+    // Generic matches such as "work from home" or "work in physics" are not enough.
+    const specificWorkEducation = /কর্মশিক্ষা|কর্ম শিক্ষা|কর্ম ও বৃত্তিমূলক শিক্ষা|work education|work & vocational education|work and vocational education|vocational education|socially useful productive work|\\bsupw\\b|work experience education|karmashiksha|art and work education|exposure stage|involvement stage/i;
+    if (!specificWorkEducation.test(titleText)) return false;
+    const host = String(item.domain || '').toLowerCase().replace(/^www\\./, '');
+    const credibleDomain = /(^|\\.)gov\\.in$|(^|\\.)gov\\.bd$|(^|\\.)ac\\.in$|(^|\\.)edu$|(^|\\.)edu\\.in$/.test(host) ||
+      ['scertwb.org','ncert.nic.in','ncte.gov.in','wbbse.wb.gov.in','banglarshiksha.wb.gov.in','wbhed.gov.in'].includes(host);
+    return credibleDomain || /wbbse|scert|ncert|ncte|wbhed|banglarshiksha/i.test(titleText);
   }
   return matches.length >= 1;
 }
