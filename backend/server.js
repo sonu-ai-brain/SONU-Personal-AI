@@ -368,42 +368,94 @@ async function searchWithProvider(provider, query) {
 async function searchWeb(queriesInput) {
   const queries = (Array.isArray(queriesInput) ? queriesInput : [queriesInput])
     .map(q => String(q || '').trim().slice(0, 300)).filter(Boolean).slice(0, 4);
-  if (queries.length < 2) return 'যাচাইয়ের জন্য অন্তত দুটি আলাদা সার্চ প্রশ্ন প্রয়োজন।';
-  const collected = new Map(), searchErrors = [], providerStats = {
+
+  if (queries.length < 2) {
+    return 'যাচাইয়ের জন্য অন্তত দুটি আলাদা সার্চ প্রশ্ন প্রয়োজন।';
+  }
+
+  const collected = new Map();
+  const searchErrors = [];
+  const providerStats = {
     DuckDuckGo: { attempts: 0, successes: 0, results: 0 },
     Bing: { attempts: 0, successes: 0, results: 0 }
   };
+
+  // সব প্রশ্ন দুই সার্চ ইঞ্জিনে একসঙ্গে পাঠানো হয়।
+  // একটি provider ব্যর্থ হলেও অন্য provider-এর ফলাফল হারায় না।
+  const jobs = [];
   for (const query of queries) {
-    let querySucceeded = false;
     for (const provider of ['DuckDuckGo', 'Bing']) {
       providerStats[provider].attempts++;
-      try {
-        const results = await searchWithProvider(provider, query);
-        providerStats[provider].successes++;
-        providerStats[provider].results += results.length;
-        querySucceeded = true;
-        for (const item of results) {
-          const existing = collected.get(item.url);
-          if (existing) {
-            if (!existing.foundBy.includes(query)) existing.foundBy.push(query);
-            if (!existing.providers.includes(provider)) existing.providers.push(provider);
-          } else collected.set(item.url, item);
-        }
-        if (results.length >= 5) break;
-      } catch (error) {
-        searchErrors.push(provider + ' [' + query + ']: ' + String(error.message || 'সার্চ ব্যর্থ'));
+      jobs.push({ query, provider });
+    }
+  }
+
+  const outcomes = await Promise.allSettled(
+    jobs.map(job => searchWithProvider(job.provider, job.query))
+  );
+
+  outcomes.forEach((outcome, index) => {
+    const { query, provider } = jobs[index];
+
+    if (outcome.status === 'rejected') {
+      const reason = outcome.reason;
+      searchErrors.push(
+        provider + ' [' + query + ']: ' +
+        String(reason?.message || reason || 'সার্চ ব্যর্থ')
+      );
+      return;
+    }
+
+    const results = Array.isArray(outcome.value) ? outcome.value : [];
+    providerStats[provider].successes++;
+    providerStats[provider].results += results.length;
+
+    for (const item of results) {
+      if (!item?.url) continue;
+      const existing = collected.get(item.url);
+
+      if (existing) {
+        if (!existing.foundBy.includes(query)) existing.foundBy.push(query);
+        if (!existing.providers.includes(provider)) existing.providers.push(provider);
+      } else {
+        collected.set(item.url, {
+          ...item,
+          foundBy: Array.isArray(item.foundBy) ? [...item.foundBy] : [query],
+          providers: Array.isArray(item.providers) ? [...item.providers] : [provider]
+        });
       }
     }
-    if (!querySucceeded) searchErrors.push('এই প্রশ্নের জন্য কোনো সার্চ উৎস কাজ করেনি: ' + query);
+  });
+
+  const successfulQueries = new Set();
+  for (const outcome of outcomes) {
+    if (outcome.status === 'fulfilled' && Array.isArray(outcome.value) && outcome.value.length) {
+      // Query success is calculated below from collected evidence.
+    }
   }
+
+  for (const item of collected.values()) {
+    for (const query of item.foundBy) successfulQueries.add(query);
+  }
+  for (const query of queries) {
+    if (!successfulQueries.has(query)) {
+      searchErrors.push('এই প্রশ্নের জন্য কোনো ফলাফল পাওয়া যায়নি: ' + query);
+    }
+  }
+
   const candidates = [...collected.values()];
-  if (!candidates.length) return [
-    'কোনো সার্চ ফলাফল পাওয়া যায়নি।',
-    'DuckDuckGo: ' + JSON.stringify(providerStats.DuckDuckGo),
-    'Bing: ' + JSON.stringify(providerStats.Bing),
-    'ত্রুটি: ' + (searchErrors.join(' | ') || 'অজানা')
-  ].join('\n');
-  const selected = [], domainCounts = new Map();
+  if (!candidates.length) {
+    return [
+      'কোনো সার্চ ফলাফল পাওয়া যায়নি।',
+      'DuckDuckGo: ' + JSON.stringify(providerStats.DuckDuckGo),
+      'Bing: ' + JSON.stringify(providerStats.Bing),
+      'ত্রুটি: ' + (searchErrors.join(' | ') || 'কোনো ফলাফল ফেরত আসেনি')
+    ].join('\n');
+  }
+
+  // একই ডোমেইনের ফলাফল সীমিত রেখে বিভিন্ন উৎসকে অগ্রাধিকার।
+  const selected = [];
+  const domainCounts = new Map();
   for (const item of candidates) {
     const count = domainCounts.get(item.domain) || 0;
     if (count >= 2) continue;
@@ -411,10 +463,23 @@ async function searchWeb(queriesInput) {
     domainCounts.set(item.domain, count + 1);
     if (selected.length >= 10) break;
   }
-  const pages = await Promise.all(selected.map(async item => {
-    try { return { ...item, ...await fetchOriginalPage(item.url), read: true }; }
-    catch (error) { return { ...item, read: false, readError: String(error.message || 'পড়া যায়নি') }; }
-  }));
+
+  // মূল পৃষ্ঠা পড়া সমান্তরালে হয়; একটি পৃষ্ঠা ব্যর্থ হলে অন্যগুলো চলবে।
+  const pageOutcomes = await Promise.allSettled(
+    selected.map(item => fetchOriginalPage(item.url))
+  );
+  const pages = pageOutcomes.map((outcome, index) => {
+    const item = selected[index];
+    if (outcome.status === 'fulfilled') {
+      return { ...item, ...outcome.value, read: true };
+    }
+    return {
+      ...item,
+      read: false,
+      readError: String(outcome.reason?.message || outcome.reason || 'পড়তে সমস্যা হয়েছে')
+    };
+  });
+
   const readable = pages.filter(p => p.read && p.text && p.text.length > 100);
   const domains = [...new Set(readable.map(p => p.domain))];
   const evidence = pages.map((p, i) => [
@@ -429,8 +494,9 @@ async function searchWeb(queriesInput) {
     p.read ? 'মূল পৃষ্ঠার লেখা: ' + (p.text || 'পাঠযোগ্য লেখা পাওয়া যায়নি') : 'পড়ার সমস্যা: ' + p.readError,
     'সার্চ স্নিপেট: ' + (p.snippet || 'নেই')
   ].filter(Boolean).join('\n')).join('\n\n');
+
   return [
-    'সমন্বিত ওয়েব গবেষণার প্রমাণ (DuckDuckGo + Bing fallback):',
+    'সমন্বিত ওয়েব গবেষণার প্রমাণ (DuckDuckGo + Bing সমান্তরাল সার্চ):',
     'ব্যবহৃত সার্চ প্রশ্ন: ' + queries.join(' || '),
     'DuckDuckGo: ' + JSON.stringify(providerStats.DuckDuckGo),
     'Bing: ' + JSON.stringify(providerStats.Bing),
