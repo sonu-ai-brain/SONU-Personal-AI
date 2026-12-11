@@ -270,47 +270,151 @@ async function fetchOriginalPage(rawUrl) {
   }
   throw new Error('মূল পৃষ্ঠা খোলা যায়নি।');
 }
-async function searchWeb(queriesInput) {
-  const queries = (Array.isArray(queriesInput) ? queriesInput : [queriesInput]).map(q => String(q || '').trim().slice(0, 300)).filter(Boolean).slice(0, 4);
-  if (queries.length < 2) return 'যাচাইয়ের জন্য অন্তত দুটি আলাদা সার্চ প্রশ্ন প্রয়োজন।';
-  const collected = new Map(), searchErrors = [];
-  for (const query of queries) {
+function extractSearchResults(html, provider, query) {
+  const found = [];
+  const add = (rawHref, rawTitle, rawSnippet = '') => {
     try {
-      const response = await fetch('https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query) + '&kl=in-en', { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SONUAssistant/1.0)', 'Accept': 'text/html' }, signal: AbortSignal.timeout(15000) });
-      if (!response.ok) throw new Error('HTTP ' + response.status);
-      const html = await readLimitedBody(response, 1200000);
-      const matches = [...html.matchAll(/<a[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
-      for (const m of matches) {
-        try {
-          let href = m[1].replace(/&amp;/g, '&');
-          const parsed = new URL(href, 'https://html.duckduckgo.com'); href = parsed.searchParams.get('uddg') || href;
-          const target = new URL(href);
-          if (target.protocol !== 'https:' || !target.hostname || /(^|\.)duckduckgo\.com$/i.test(target.hostname)) continue;
-          const domain = target.hostname.toLowerCase().replace(/^www\./, ''), key = target.href;
-          if (collected.has(key)) continue;
-          const tail = html.slice(m.index + m[0].length, m.index + m[0].length + 1800);
-          const sm = tail.match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/[^>]+>/i);
-          collected.set(key, { title: cleanSearchText(m[2]), url: key, domain, snippet: sm ? cleanSearchText(sm[1]) : '', foundBy: [query] });
-        } catch (_) {}
+      const href = String(rawHref || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"');
+      const target = new URL(href, provider === 'DuckDuckGo' ? 'https://html.duckduckgo.com' : 'https://www.bing.com');
+      if (target.protocol !== 'https:' || !target.hostname ||
+          /(^|\.)duckduckgo\.com$/i.test(target.hostname) ||
+          /(^|\.)bing\.com$/i.test(target.hostname)) return;
+      const unwrapped = target.searchParams.get('uddg');
+      const finalTarget = unwrapped ? new URL(unwrapped) : target;
+      if (finalTarget.protocol !== 'https:' || !finalTarget.hostname ||
+          /(^|\.)duckduckgo\.com$/i.test(finalTarget.hostname) ||
+          /(^|\.)bing\.com$/i.test(finalTarget.hostname)) return;
+      found.push({
+        title: cleanSearchText(rawTitle),
+        url: finalTarget.href,
+        domain: finalTarget.hostname.toLowerCase().replace(/^www\./, ''),
+        snippet: cleanSearchText(rawSnippet).slice(0, 700),
+        foundBy: [query],
+        providers: [provider]
+      });
+    } catch (_) {}
+  };
+  if (provider === 'DuckDuckGo') {
+    for (const block of html.matchAll(/<div\b[^>]*class=["'][^"']*result\b[^"']*["'][^>]*>([\s\S]*?)<\/div>\s*(?=<div\b|$)/gi)) {
+      const anchor = block[1].match(/<a\b([^>]*)>([\s\S]*?)<\/a>/i);
+      if (!anchor) continue;
+      const cls = anchor[1].match(/\bclass=["']([^"']*)["']/i);
+      const href = anchor[1].match(/\bhref=["']([^"']+)["']/i);
+      if (!href || (cls && !/result__a/.test(cls[1]))) continue;
+      const sn = block[1].match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/[^>]+>/i);
+      add(href[1], anchor[2], sn?.[1] || '');
+    }
+    if (!found.length) {
+      for (const anchor of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+        const cls = anchor[1].match(/\bclass=["']([^"']*)["']/i);
+        const href = anchor[1].match(/\bhref=["']([^"']+)["']/i);
+        if (href && cls && /result__a/.test(cls[1])) add(href[1], anchor[2]);
       }
-    } catch (error) { searchErrors.push(query + ': ' + String(error.message || 'সার্চ ব্যর্থ')); }
+    }
+  } else {
+    for (const block of html.matchAll(/<li\b[^>]*class=["'][^"']*b_algo[^"']*["'][^>]*>([\s\S]*?)<\/li>/gi)) {
+      const anchor = block[1].match(/<h2\b[^>]*>\s*<a\b([^>]*)>([\s\S]*?)<\/a>/i);
+      if (!anchor) continue;
+      const href = anchor[1].match(/\bhref=["']([^"']+)["']/i);
+      if (!href) continue;
+      const sn = block[1].match(/<p\b[^>]*>([\s\S]*?)<\/p>/i);
+      add(href[1], anchor[2], sn?.[1] || '');
+    }
+  }
+  return found;
+}
+
+async function searchWithProvider(provider, query) {
+  const endpoint = provider === 'DuckDuckGo'
+    ? 'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query) + '&kl=in-en'
+    : 'https://www.bing.com/search?q=' + encodeURIComponent(query) + '&setlang=en-IN';
+  const response = await fetch(endpoint, {
+    headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SONUAssistant/1.0)', 'Accept': 'text/html' },
+    signal: AbortSignal.timeout(15000)
+  });
+  if (!response.ok) throw new Error('HTTP ' + response.status);
+  const html = await readLimitedBody(response, 1200000);
+  const results = extractSearchResults(html, provider, query);
+  if (!results.length) throw new Error('সার্চ পৃষ্ঠা এসেছে, কিন্তু ফলাফল পার্স করা যায়নি');
+  return results;
+}
+
+async function searchWeb(queriesInput) {
+  const queries = (Array.isArray(queriesInput) ? queriesInput : [queriesInput])
+    .map(q => String(q || '').trim().slice(0, 300)).filter(Boolean).slice(0, 4);
+  if (queries.length < 2) return 'যাচাইয়ের জন্য অন্তত দুটি আলাদা সার্চ প্রশ্ন প্রয়োজন।';
+  const collected = new Map(), searchErrors = [], providerStats = {
+    DuckDuckGo: { attempts: 0, successes: 0, results: 0 },
+    Bing: { attempts: 0, successes: 0, results: 0 }
+  };
+  for (const query of queries) {
+    let querySucceeded = false;
+    for (const provider of ['DuckDuckGo', 'Bing']) {
+      providerStats[provider].attempts++;
+      try {
+        const results = await searchWithProvider(provider, query);
+        providerStats[provider].successes++;
+        providerStats[provider].results += results.length;
+        querySucceeded = true;
+        for (const item of results) {
+          const existing = collected.get(item.url);
+          if (existing) {
+            if (!existing.foundBy.includes(query)) existing.foundBy.push(query);
+            if (!existing.providers.includes(provider)) existing.providers.push(provider);
+          } else collected.set(item.url, item);
+        }
+        if (results.length >= 5) break;
+      } catch (error) {
+        searchErrors.push(provider + ' [' + query + ']: ' + String(error.message || 'সার্চ ব্যর্থ'));
+      }
+    }
+    if (!querySucceeded) searchErrors.push('এই প্রশ্নের জন্য কোনো সার্চ উৎস কাজ করেনি: ' + query);
   }
   const candidates = [...collected.values()];
-  if (!candidates.length) return 'কোনো সার্চ ফলাফল পাওয়া যায়নি। ' + searchErrors.join('; ');
+  if (!candidates.length) return [
+    'কোনো সার্চ ফলাফল পাওয়া যায়নি।',
+    'DuckDuckGo: ' + JSON.stringify(providerStats.DuckDuckGo),
+    'Bing: ' + JSON.stringify(providerStats.Bing),
+    'ত্রুটি: ' + (searchErrors.join(' | ') || 'অজানা')
+  ].join('\n');
   const selected = [], domainCounts = new Map();
-  for (const item of candidates) { const count = domainCounts.get(item.domain) || 0; if (count >= 2) continue; selected.push(item); domainCounts.set(item.domain, count + 1); if (selected.length >= 10) break; }
-  const pages = await Promise.all(selected.map(async item => { try { return { ...item, ...await fetchOriginalPage(item.url), read: true }; } catch (error) { return { ...item, read: false, readError: String(error.message || 'পড়া যায়নি') }; } }));
-  const readable = pages.filter(p => p.read && p.text && p.text.length > 100), domains = [...new Set(readable.map(p => p.domain))];
+  for (const item of candidates) {
+    const count = domainCounts.get(item.domain) || 0;
+    if (count >= 2) continue;
+    selected.push(item);
+    domainCounts.set(item.domain, count + 1);
+    if (selected.length >= 10) break;
+  }
+  const pages = await Promise.all(selected.map(async item => {
+    try { return { ...item, ...await fetchOriginalPage(item.url), read: true }; }
+    catch (error) { return { ...item, read: false, readError: String(error.message || 'পড়া যায়নি') }; }
+  }));
+  const readable = pages.filter(p => p.read && p.text && p.text.length > 100);
+  const domains = [...new Set(readable.map(p => p.domain))];
   const evidence = pages.map((p, i) => [
-    (i + 1) + '. ' + (p.pageTitle || p.title), 'ডোমেইন: ' + p.domain, 'URL: ' + (p.finalUrl || p.url),
-    'যে প্রশ্নে পাওয়া: ' + p.foundBy.join(' | '), 'প্রকাশের তারিখ: ' + (p.publishedAt || 'পৃষ্ঠা থেকে শনাক্ত করা যায়নি'),
-    'মূল পৃষ্ঠা পড়া: ' + (p.read ? 'হ্যাঁ' : 'না'), p.description ? 'বর্ণনা: ' + p.description : '',
-    p.read ? 'মূল পৃষ্ঠার লেখা: ' + (p.text || 'পাঠযোগ্য লেখা পাওয়া যায়নি') : 'পড়ার সমস্যা: ' + p.readError, 'সার্চ স্নিপেট: ' + (p.snippet || 'নেই')
-  ].filter(Boolean).join('\\n')).join('\\n\\n');
-  return ['সমন্বিত ওয়েব গবেষণার প্রমাণ (DuckDuckGo):', 'ব্যবহৃত সার্চ প্রশ্ন: ' + queries.join(' || '),
-    'ইউনিক ফলাফল: ' + candidates.length + '; মূল পৃষ্ঠা পড়ার চেষ্টা: ' + pages.length + '; পাঠযোগ্য মূল পৃষ্ঠা: ' + readable.length + '; স্বাধীন পাঠযোগ্য ডোমেইন: ' + domains.length + ' (' + domains.join(', ') + ').',
+    (i + 1) + '. ' + (p.pageTitle || p.title),
+    'ডোমেইন: ' + p.domain,
+    'URL: ' + (p.finalUrl || p.url),
+    'যে প্রশ্নে পাওয়া: ' + p.foundBy.join(' | '),
+    'সার্চ উৎস: ' + p.providers.join(', '),
+    'প্রকাশের তারিখ: ' + (p.publishedAt || 'পৃষ্ঠা থেকে শনাক্ত করা যায়নি'),
+    'মূল পৃষ্ঠা পড়া: ' + (p.read ? 'হ্যাঁ' : 'না'),
+    p.description ? 'বর্ণনা: ' + p.description : '',
+    p.read ? 'মূল পৃষ্ঠার লেখা: ' + (p.text || 'পাঠযোগ্য লেখা পাওয়া যায়নি') : 'পড়ার সমস্যা: ' + p.readError,
+    'সার্চ স্নিপেট: ' + (p.snippet || 'নেই')
+  ].filter(Boolean).join('\n')).join('\n\n');
+  return [
+    'সমন্বিত ওয়েব গবেষণার প্রমাণ (DuckDuckGo + Bing fallback):',
+    'ব্যবহৃত সার্চ প্রশ্ন: ' + queries.join(' || '),
+    'DuckDuckGo: ' + JSON.stringify(providerStats.DuckDuckGo),
+    'Bing: ' + JSON.stringify(providerStats.Bing),
+    'ইউনিক ফলাফল: ' + candidates.length + '; মূল পৃষ্ঠা পড়ার চেষ্টা: ' + pages.length +
+      '; পাঠযোগ্য মূল পৃষ্ঠা: ' + readable.length + '; স্বাধীন পাঠযোগ্য ডোমেইন: ' +
+      domains.length + ' (' + domains.join(', ') + ').',
     'সার্চ সমস্যা: ' + (searchErrors.join(' | ') || 'কোনোটি নেই'),
-    'একই প্রকাশকের একাধিক URL স্বাধীন উৎস নয়; একই প্রেস বিজ্ঞপ্তি কপি করা সংবাদমাধ্যমও স্বাধীন প্রমাণ নয়। প্রাথমিক নথি, প্রত্যক্ষ ডেটা ও স্বাধীন প্রতিবেদনকে দাবির ধরন অনুযায়ী বিচার করবে। পৃষ্ঠা না পড়লে স্নিপেটকে যাচাইকৃত প্রমাণ বলবে।', evidence].join('\\n\\n');
+    'একই প্রকাশকের একাধিক URL স্বাধীন উৎস নয়; একই প্রেস বিজ্ঞপ্তি কপি করা সংবাদমাধ্যমও স্বাধীন প্রমাণ নয়। প্রাথমিক নথি, প্রত্যক্ষ ডেটা ও স্বাধীন প্রতিবেদনকে দাবির ধরন অনুযায়ী বিচার করবে। পৃষ্ঠা না পড়লে স্নিপেটকে যাচাইকৃত প্রমাণ বলবে না।',
+    evidence
+  ].join('\n\n');
 }
 
 async function runTool(name, input) {
