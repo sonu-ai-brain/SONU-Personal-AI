@@ -76,8 +76,75 @@ const tools = [
   { name: 'complete_task', description: 'নির্দিষ্ট কাজ সম্পন্ন হিসেবে চিহ্নিত করে।',
     input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
   { name: 'get_datetime', description: 'বর্তমান তারিখ ও সময় জানায়।',
-    input_schema: { type: 'object', properties: {} } }
+    input_schema: { type: 'object', properties: {} } },
+  { name: 'calculate', description: 'সাধারণ গাণিতিক হিসাব করে। expression-এ সংখ্যা, +, -, *, /, %, ^ এবং বন্ধনী ব্যবহার করা যায়।',
+    input_schema: { type: 'object', properties: { expression: { type: 'string', description: 'যেমন (1250 + 350) / 4' } }, required: ['expression'] } }
 ];
+
+function calculateExpression(source) {
+  const expression = String(source || '').trim();
+  if (!expression || expression.length > 200) throw new Error('হিসাবটি খালি বা অতিরিক্ত বড়।');
+  const tokens = [];
+  const tokenPattern = /\\s*(?:(\\d+(?:\\.\\d*)?|\\.\\d+)|([()+\\-*/%^]))/gy;
+  let position = 0;
+  while (position < expression.length) {
+    tokenPattern.lastIndex = position;
+    const match = tokenPattern.exec(expression);
+    if (!match) throw new Error('হিসাবে অবৈধ চিহ্ন আছে।');
+    tokens.push(match[1] !== undefined ? Number(match[1]) : match[2]);
+    position = tokenPattern.lastIndex;
+    if (tokens.length > 100) throw new Error('হিসাবটি অতিরিক্ত জটিল।');
+  }
+  let index = 0;
+  const peek = () => tokens[index];
+  const take = () => tokens[index++];
+  const primary = () => {
+    const token = take();
+    if (token === '(') {
+      const value = additive();
+      if (take() !== ')') throw new Error('বন্ধনী ঠিক নেই।');
+      return value;
+    }
+    if (typeof token !== 'number' || !Number.isFinite(token)) throw new Error('সংখ্যা ঠিকভাবে লিখুন।');
+    return token;
+  };
+  const power = () => {
+    const base = primary();
+    if (peek() === '^') {
+      take();
+      return base ** unary();
+    }
+    return base;
+  };
+  const unary = () => {
+    if (peek() === '+') { take(); return unary(); }
+    if (peek() === '-') { take(); return -unary(); }
+    return power();
+  };
+  const multiplicative = () => {
+    let value = unary();
+    while (['*', '/', '%'].includes(peek())) {
+      const op = take();
+      const right = unary();
+      if ((op === '/' || op === '%') && right === 0) throw new Error('শূন্য দিয়ে ভাগ করা যায় না।');
+      value = op === '*' ? value * right : op === '/' ? value / right : value % right;
+    }
+    return value;
+  };
+  const additive = () => {
+    let value = multiplicative();
+    while (peek() === '+' || peek() === '-') {
+      const op = take();
+      const right = multiplicative();
+      value = op === '+' ? value + right : value - right;
+    }
+    return value;
+  };
+  const result = additive();
+  if (index !== tokens.length) throw new Error('হিসাবের গঠন ঠিক নেই।');
+  if (!Number.isFinite(result) || Math.abs(result) > 1e15) throw new Error('হিসাবের ফল গ্রহণযোগ্য সীমার বাইরে।');
+  return result;
+}
 
 async function runTool(name, input) {
   switch (name) {
@@ -131,6 +198,14 @@ async function runTool(name, input) {
         select: 'id'
       }, { done: true });
       return rows.length ? 'কাজ সম্পন্ন হয়েছে।' : 'এই কাজটি পাওয়া যায়নি।';
+    }
+    case 'calculate': {
+      try {
+        const result = calculateExpression(input?.expression);
+        return 'হিসাবের ফল: ' + result.toLocaleString('bn-BD', { maximumFractionDigits: 10 });
+      } catch (error) {
+        return 'হিসাব করা যায়নি: ' + error.message;
+      }
     }
     case 'get_datetime': return nowStr() + ' (' + TZ + ')';
     default: return 'অজানা টুল।';
