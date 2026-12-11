@@ -397,7 +397,24 @@ async function searchWithProvider(provider, query) {
   throw new Error(failures.join(' || '));
 }
 
-async function searchWeb(queriesInput) {
+function isRelevantToUserTopic(item, userPrompt, page = null) {
+  const prompt = String(userPrompt || '').toLowerCase();
+  const evidence = [item.title, item.snippet, page?.pageTitle, page?.description, page?.text]
+    .filter(Boolean).join(' ').toLowerCase();
+  const techIntent = /প্রযুক্তি|technology|tech news|tech\b|artificial intelligence|\bai\b|সাইবার|software|গ্যাজেট|ডিজিটাল/i.test(prompt);
+  if (techIntent) {
+    // A broad technology-news request must not accept unrelated utility/time pages.
+    const techPattern = /\b(technology|technologies|tech|artificial intelligence|\bai\b|machine learning|software|hardware|cybersecurity|cyber|semiconductor|chip|smartphone|robotics|robot|gadget|google|microsoft|apple|openai|nvidia|meta|qualcomm|samsung|isro|space|satellite|startup|digital|internet|browser|app|android|iphone|processor|cloud|data centre|data center)\b|প্রযুক্তি|কৃত্রিম বুদ্ধিমত্তা|সাইবার|সফটওয়্যার|হার্ডওয়্যার|মোবাইল|ইন্টারনেট|ডিজিটাল|চিপ|স্যাটেলাইট|রোবট/i;
+    return techPattern.test(evidence);
+  }
+  const stop = new Set(['today','latest','news','current','recent','update','updates','about','from','with','the','and','for','into','what','when','where','how','why','please','tell','show','find','search','live','নিয়ে','বিষয়ে','বিষয়ক','আজকের','সর্বশেষ','খবর','সংবাদ','জানাও','করো','দাও','কী','কি','কোন','একটি','এবং','থেকে','জন্য','সম্পর্কে']);
+  const terms = [...new Set((prompt.match(/[a-z0-9]{3,}|[\u0980-\u09ff]{3,}/gi) || [])
+    .map(x => x.toLowerCase()).filter(x => !stop.has(x)))];
+  if (!terms.length) return true;
+  return terms.some(term => evidence.includes(term));
+}
+
+async function searchWeb(queriesInput, userPrompt = '') {
   const queries = (Array.isArray(queriesInput) ? queriesInput : [queriesInput])
     .map(q => String(q || '').trim().slice(0, 300)).filter(Boolean).slice(0, 4);
 
@@ -478,11 +495,13 @@ async function searchWeb(queriesInput) {
     }
   }
 
-  const candidates = [...collected.values()];
-  console.log('[SONU-SEARCH] discovery_complete', JSON.stringify({ duckduckgo: providerStats.DuckDuckGo, bing: providerStats.Bing, uniqueResults: candidates.length, errors: searchErrors.length, ms: Date.now() - searchStartedAt }));
+  const rawCandidates = [...collected.values()];
+  const candidates = rawCandidates.filter(item => isRelevantToUserTopic(item, userPrompt));
+  const rejectedByTopic = rawCandidates.length - candidates.length;
+  console.log('[SONU-SEARCH] discovery_complete', JSON.stringify({ duckduckgo: providerStats.DuckDuckGo, bing: providerStats.Bing, rawResults: rawCandidates.length, relevantResults: candidates.length, rejectedByTopic, errors: searchErrors.length, ms: Date.now() - searchStartedAt }));
   if (!candidates.length) {
     return [
-      'কোনো সার্চ ফলাফল পাওয়া যায়নি।',
+      'কোনো বিষয়-প্রাসঙ্গিক সার্চ ফলাফল পাওয়া যায়নি; ভুল বিষয়ের পৃষ্ঠা প্রমাণ হিসেবে ব্যবহার করা হয়নি।',
       'DuckDuckGo: ' + JSON.stringify(providerStats.DuckDuckGo),
       'Bing: ' + JSON.stringify(providerStats.Bing),
       'ত্রুটি: ' + (searchErrors.join(' | ') || 'কোনো ফলাফল ফেরত আসেনি')
@@ -517,11 +536,13 @@ async function searchWeb(queriesInput) {
   });
 
   const readable = pages.filter(p => p.read && p.text && p.text.length > 100);
+  const relevantReadable = readable.filter(page => isRelevantToUserTopic(page, userPrompt, page));
+  const irrelevantReadable = readable.length - relevantReadable.length;
   pageOutcomes.forEach((outcome, index) => {
     if (outcome.status === 'rejected') console.warn('[SONU-SEARCH] page_read_failed', JSON.stringify({ domain: selected[index]?.domain || 'unknown', error: String(outcome.reason?.message || outcome.reason || 'unknown').slice(0, 160) }));
   });
-  const domains = [...new Set(readable.map(p => p.domain))];
-  const evidence = pages.map((p, i) => [
+  const domains = [...new Set(relevantReadable.map(p => p.domain))];
+  const evidence = pages.filter(p => !p.read || !p.text || p.text.length <= 100 || isRelevantToUserTopic(p, userPrompt, p)).map((p, i) => [
     (i + 1) + '. ' + (p.pageTitle || p.title),
     'ডোমেইন: ' + p.domain,
     'URL: ' + (p.finalUrl || p.url),
@@ -534,14 +555,14 @@ async function searchWeb(queriesInput) {
     'সার্চ স্নিপেট: ' + (p.snippet || 'নেই')
   ].filter(Boolean).join('\n')).join('\n\n');
 
-  console.log('[SONU-SEARCH] completed', JSON.stringify({ uniqueResults: candidates.length, pagesAttempted: pages.length, readablePages: readable.length, independentDomains: domains.length, ms: Date.now() - searchStartedAt }));
+  console.log('[SONU-SEARCH] completed', JSON.stringify({ rawResults: rawCandidates.length, relevantResults: candidates.length, rejectedByTopic, pagesAttempted: pages.length, readablePages: readable.length, irrelevantReadablePages: irrelevantReadable, relevantReadablePages: relevantReadable.length, independentDomains: domains.length, ms: Date.now() - searchStartedAt }));
   return [
     'সমন্বিত ওয়েব গবেষণার প্রমাণ (DuckDuckGo + Bing সমান্তরাল সার্চ):',
     'ব্যবহৃত সার্চ প্রশ্ন: ' + queries.join(' || '),
     'DuckDuckGo: ' + JSON.stringify(providerStats.DuckDuckGo),
     'Bing: ' + JSON.stringify(providerStats.Bing),
-    'ইউনিক ফলাফল: ' + candidates.length + '; মূল পৃষ্ঠা পড়ার চেষ্টা: ' + pages.length +
-      '; পাঠযোগ্য মূল পৃষ্ঠা: ' + readable.length + '; স্বাধীন পাঠযোগ্য ডোমেইন: ' +
+    'সার্চ ফলাফল: ' + rawCandidates.length + '; বিষয়-প্রাসঙ্গিক ফলাফল: ' + candidates.length + '; মূল পৃষ্ঠা পড়ার চেষ্টা: ' + pages.length +
+      '; পাঠযোগ্য মূল পৃষ্ঠা: ' + relevantReadable.length + '; স্বাধীন প্রাসঙ্গিক ডোমেইন: ' +
       domains.length + ' (' + domains.join(', ') + ').',
     'সার্চ সমস্যা: ' + (searchErrors.join(' | ') || 'কোনোটি নেই'),
     'একই প্রকাশকের একাধিক URL স্বাধীন উৎস নয়; একই প্রেস বিজ্ঞপ্তি কপি করা সংবাদমাধ্যমও স্বাধীন প্রমাণ নয়। প্রাথমিক নথি, প্রত্যক্ষ ডেটা ও স্বাধীন প্রতিবেদনকে দাবির ধরন অনুযায়ী বিচার করবে। পৃষ্ঠা না পড়লে স্নিপেটকে যাচাইকৃত প্রমাণ বলবে না।',
