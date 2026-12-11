@@ -81,8 +81,8 @@ const tools = [
     input_schema: { type: 'object', properties: {} } },
   { name: 'calculate', description: 'সাধারণ গাণিতিক হিসাব করে। expression-এ সংখ্যা, +, -, *, /, %, ^ এবং বন্ধনী ব্যবহার করা যায়।',
     input_schema: { type: 'object', properties: { expression: { type: 'string', description: 'যেমন (1250 + 350) / 4' } }, required: ['expression'] } },
-  { name: 'search_web', description: 'লাইভ ইন্টারনেটে তথ্য খোঁজে এবং মূল ওয়েবপেজ নিরাপদে খুলে শিরোনাম, প্রকাশের তারিখ ও প্রাসঙ্গিক লেখা সংগ্রহ করে। সাম্প্রতিক বা যাচাইযোগ্য তথ্যের জন্য ব্যবহার করবে।',
-    input_schema: { type: 'object', properties: { query: { type: 'string', description: 'নির্দিষ্ট সার্চ প্রশ্ন' } }, required: ['query'] } }
+  { name: 'search_web', description: 'একটি বিষয়ে একাধিক আলাদা সার্চ প্রশ্ন চালিয়ে বিভিন্ন উৎস সংগ্রহ করে এবং মূল ওয়েবপেজ পড়ে প্রমাণ একত্র করে। গুরুত্বপূর্ণ বা নির্ভুল তথ্যের জন্য ব্যবহার করবে.',
+    input_schema: { type: 'object', properties: { queries: { type: 'array', items: { type: 'string' }, minItems: 2, maxItems: 4, description: 'একই বিষয় যাচাইয়ের জন্য 2-4টি ভিন্ন সার্চ প্রশ্ন' } }, required: ['queries'] } }
 ];
 
 function calculateExpression(source) {
@@ -270,62 +270,53 @@ async function fetchOriginalPage(rawUrl) {
   }
   throw new Error('মূল পৃষ্ঠা খোলা যায়নি।');
 }
-async function searchWeb(query) {
-  const q = String(query || '').trim().slice(0, 300);
-  if (!q) return 'সার্চ প্রশ্ন খালি।';
-  const response = await fetch('https://html.duckduckgo.com/html/?q=' + encodeURIComponent(q) + '&kl=in-en', {
-    headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SONUAssistant/1.0)', 'Accept': 'text/html' },
-    signal: AbortSignal.timeout(15000)
-  });
-  if (!response.ok) throw new Error('ওয়েব সার্চ পরিষেবা HTTP ' + response.status);
-  const html = await readLimitedBody(response, 1200000);
-  const matches = [...html.matchAll(/<a[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
-  const results = [], seen = new Set(), domains = new Set();
-  for (const m of matches) {
+async function searchWeb(queriesInput) {
+  const queries = (Array.isArray(queriesInput) ? queriesInput : [queriesInput]).map(q => String(q || '').trim().slice(0, 300)).filter(Boolean).slice(0, 4);
+  if (queries.length < 2) return 'যাচাইয়ের জন্য অন্তত দুটি আলাদা সার্চ প্রশ্ন প্রয়োজন।';
+  const collected = new Map(), searchErrors = [];
+  for (const query of queries) {
     try {
-      let href = m[1].replace(/&amp;/g, '&');
-      const parsed = new URL(href, 'https://html.duckduckgo.com');
-      href = parsed.searchParams.get('uddg') || href;
-      const target = new URL(href);
-      if (target.protocol !== 'https:' || !target.hostname || /(^|\.)duckduckgo\.com$/i.test(target.hostname)) continue;
-      const key = target.href, domain = target.hostname.toLowerCase().replace(/^www\./, '');
-      if (seen.has(key) || domains.has(domain)) continue;
-      seen.add(key); domains.add(domain);
-      const tail = html.slice(m.index + m[0].length, m.index + m[0].length + 1800);
-      const sm = tail.match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/[^>]+>/i);
-      results.push({ title: cleanSearchText(m[2]), url: key, domain, snippet: sm ? cleanSearchText(sm[1]) : '' });
-      if (results.length === 6) break;
-    } catch (_) {}
+      const response = await fetch('https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query) + '&kl=in-en', { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SONUAssistant/1.0)', 'Accept': 'text/html' }, signal: AbortSignal.timeout(15000) });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const html = await readLimitedBody(response, 1200000);
+      const matches = [...html.matchAll(/<a[^>]*class=[\"'][^\"']*result__a[^\"']*[\"'][^>]*href=[\"']([^\"']+)[\"'][^>]*>([\\s\\S]*?)<\\/a>/gi)];
+      for (const m of matches) {
+        try {
+          let href = m[1].replace(/&amp;/g, '&');
+          const parsed = new URL(href, 'https://html.duckduckgo.com'); href = parsed.searchParams.get('uddg') || href;
+          const target = new URL(href);
+          if (target.protocol !== 'https:' || !target.hostname || /(^|\\.)duckduckgo\\.com$/i.test(target.hostname)) continue;
+          const domain = target.hostname.toLowerCase().replace(/^www\\./, ''), key = target.href;
+          if (collected.has(key)) continue;
+          const tail = html.slice(m.index + m[0].length, m.index + m[0].length + 1800);
+          const sm = tail.match(/class=[\"'][^\"']*result__snippet[^\"']*[\"'][^>]*>([\\s\\S]*?)<\\/[^>]+>/i);
+          collected.set(key, { title: cleanSearchText(m[2]), url: key, domain, snippet: sm ? cleanSearchText(sm[1]) : '', foundBy: [query] });
+        } catch (_) {}
+      }
+    } catch (error) { searchErrors.push(query + ': ' + String(error.message || 'সার্চ ব্যর্থ')); }
   }
-  if (!results.length) return 'এই মুহূর্তে সার্চ ফলাফল পাওয়া যায়নি।';
-  const pages = await Promise.all(results.slice(0, 4).map(async result => {
-    try { return { ...result, ...await fetchOriginalPage(result.url), read: true }; }
-    catch (error) { return { ...result, read: false, readError: String(error.message || 'পড়া যায়নি') }; }
-  }));
-  const readable = pages.filter(p => p.read);
-  const independentDomains = new Set(readable.map(p => p.domain));
+  const candidates = [...collected.values()];
+  if (!candidates.length) return 'কোনো সার্চ ফলাফল পাওয়া যায়নি। ' + searchErrors.join('; ');
+  const selected = [], domainCounts = new Map();
+  for (const item of candidates) { const count = domainCounts.get(item.domain) || 0; if (count >= 2) continue; selected.push(item); domainCounts.set(item.domain, count + 1); if (selected.length >= 10) break; }
+  const pages = await Promise.all(selected.map(async item => { try { return { ...item, ...await fetchOriginalPage(item.url), read: true }; } catch (error) { return { ...item, read: false, readError: String(error.message || 'পড়া যায়নি') }; } }));
+  const readable = pages.filter(p => p.read && p.text && p.text.length > 100), domains = [...new Set(readable.map(p => p.domain))];
   const evidence = pages.map((p, i) => [
-    (i + 1) + '. ' + (p.pageTitle || p.title),
-    'ডোমেইন: ' + p.domain,
-    'URL: ' + (p.finalUrl || p.url),
-    'প্রকাশের তারিখ: ' + (p.publishedAt || 'পৃষ্ঠা থেকে শনাক্ত করা যায়নি'),
-    'মূল পৃষ্ঠা পড়া: ' + (p.read ? 'হ্যাঁ' : 'না'),
-    p.description ? 'বর্ণনা: ' + p.description : '',
-    p.read ? 'মূল পৃষ্ঠার লেখা: ' + (p.text || 'পাঠযোগ্য মূল লেখা পাওয়া যায়নি') : 'পড়ার সমস্যা: ' + p.readError,
-    'সার্চ স্নিপেট: ' + (p.snippet || 'নেই')
-  ].filter(Boolean).join('\n')).join('\n\n');
-  return [
-    'ওয়েব সার্চের প্রমাণ-তথ্য (সার্চ ইঞ্জিন: DuckDuckGo):',
-    'পাওয়া ফলাফল: ' + pages.length + '; সফলভাবে মূল পৃষ্ঠা পড়া হয়েছে: ' + readable.length + '; আলাদা পড়া-যাওয়া ডোমেইন: ' + independentDomains.size + '.',
-    'গুরুত্বপূর্ণ: প্রকাশের তারিখ পৃষ্ঠা থেকে পাওয়া না গেলে অনুমান করবে না। সার্চ স্নিপেটকে মূল পৃষ্ঠার প্রমাণ বলবে না। একই ডোমেইনের একাধিক পৃষ্ঠা স্বাধীন সূত্র নয়। পৃষ্ঠা না পড়া গেলে সেটিকে যাচাইকৃত দাবি হিসেবে ব্যবহার করবে না।',
-    evidence
-  ].join('\n\n');
+    (i + 1) + '. ' + (p.pageTitle || p.title), 'ডোমেইন: ' + p.domain, 'URL: ' + (p.finalUrl || p.url),
+    'যে প্রশ্নে পাওয়া: ' + p.foundBy.join(' | '), 'প্রকাশের তারিখ: ' + (p.publishedAt || 'পৃষ্ঠা থেকে শনাক্ত করা যায়নি'),
+    'মূল পৃষ্ঠা পড়া: ' + (p.read ? 'হ্যাঁ' : 'না'), p.description ? 'বর্ণনা: ' + p.description : '',
+    p.read ? 'মূল পৃষ্ঠার লেখা: ' + (p.text || 'পাঠযোগ্য লেখা পাওয়া যায়নি') : 'পড়ার সমস্যা: ' + p.readError, 'সার্চ স্নিপেট: ' + (p.snippet || 'নেই')
+  ].filter(Boolean).join('\\n')).join('\\n\\n');
+  return ['সমন্বিত ওয়েব গবেষণার প্রমাণ (DuckDuckGo):', 'ব্যবহৃত সার্চ প্রশ্ন: ' + queries.join(' || '),
+    'ইউনিক ফলাফল: ' + candidates.length + '; মূল পৃষ্ঠা পড়ার চেষ্টা: ' + pages.length + '; পাঠযোগ্য মূল পৃষ্ঠা: ' + readable.length + '; স্বাধীন পাঠযোগ্য ডোমেইন: ' + domains.length + ' (' + domains.join(', ') + ').',
+    'সার্চ সমস্যা: ' + (searchErrors.join(' | ') || 'কোনোটি নেই'),
+    'একই প্রকাশকের একাধিক URL স্বাধীন উৎস নয়; একই প্রেস বিজ্ঞপ্তি কপি করা সংবাদমাধ্যমও স্বাধীন প্রমাণ নয়। প্রাথমিক নথি, প্রত্যক্ষ ডেটা ও স্বাধীন প্রতিবেদনকে দাবির ধরন অনুযায়ী বিচার করবে। পৃষ্ঠা না পড়লে স্নিপেটকে যাচাইকৃত প্রমাণ বলবে।', evidence].join('\\n\\n');
 }
 
 async function runTool(name, input) {
   switch (name) {
     case 'search_web': {
-      try { return await searchWeb(input?.query); }
+      try { return await searchWeb(input?.queries); }
       catch (error) { return 'ওয়েব সার্চ করা যায়নি: ' + error.message; }
     }
     case 'remember': {
@@ -402,6 +393,12 @@ async function buildSystem() {
     'নিজের পরিচয় জানতে চাইলে বলবে: “আমি সোনু, আপনার ব্যক্তিগত AI সহকারী।” ব্যবহারকারী নিজের নাম না বললে তার নাম অনুমান করবে না।',
     'ডিফল্ট ভাষা বাংলা। ব্যবহারকারী যে ভাষায় কথা বলবে, সেই ভাষায় স্বাভাবিক, পরিষ্কার ও প্রাসঙ্গিক উত্তর দেবে।',
     'প্রশ্নের সরাসরি উত্তর আগে দেবে। অপ্রয়োজনীয় ভূমিকা, অসংলগ্ন বা অসম্পূর্ণ বাক্য এবং একই কথা বারবার বলবে না।',
+    'গুরুত্বপূর্ণ প্রশ্নে 3-4টি ভিন্ন সার্চ প্রশ্ন দেবে: সরকারি/মূল উৎস, স্বাধীন নির্ভরযোগ্য প্রতিবেদন, দাবির বিপরীত প্রমাণ বা সংশোধন, এবং সর্বশেষ অবস্থা.',
+    'সব পাওয়া প্রাসঙ্গিক উৎস একত্রে বিচার করবে, কিন্তু সংগৃহীত ফলাফলকে সমগ্র ইন্টারনেট বলে দাবি করবে না। একই প্রকাশকের কপি করা প্রতিবেদনকে একাধিক স্বাধীন প্রমাণ ধরবে না.',
+    'প্রতিটি দাবির পক্ষে ও বিপক্ষে প্রমাণ দেখবে; উৎসের প্রাথমিকতা, স্বাধীনতা, তারিখ, পদ্ধতি ও কর্তৃত্ব বিচার করবে। সরকারি ঘোষণা সরকারি অবস্থান; স্বাধীন প্রমাণ ছাড়া স্বয়ংক্রিয়ভাবে চূড়ান্ত সত্য নয়.',
+    'প্রতিটি গুরুত্বপূর্ণ দাবিকে প্রমাণে সমর্থিত, প্রমাণে খণ্ডিত, অথবা এখনো অনির্ধারিত হিসেবে শ্রেণিবদ্ধ করবে। অনিশ্চিত অংশকে নিশ্চিত সত্য বলে উপস্থাপন করবে না.',
+    'প্রকাশের তারিখ ও ঘটনার তারিখ আলাদা করবে; পরিকল্পনা, পরীক্ষা, লক্ষ্য, সফলতা ও ব্যর্থতা গুলিয়ে ফেলবে। বিরোধ থাকলে তার সম্ভাব্য কারণ ব্যাখ্যা করবে.',
+    'উত্তরে যাচাইকৃত সিদ্ধান্ত আগে দেবে; প্রতিটি দাবির পাশে সূত্রের নাম, প্রকাশের তারিখ (পাওয়া গেলে), মূল URL ও প্রমাণের ধরন দেবে। কতটি মূল পৃষ্ঠা ও স্বাধীন ডোমেইন পড়া গেছে তা জানাবে.'
     'সাম্প্রতিক, বর্তমান, ইন্টারনেট-নির্ভর, গুরুত্বপূর্ণ, বিতর্কিত বা নির্ভুল তথ্য জানতে চাইলে search_web টুল ব্যবহার করবে; স্থায়ী সাধারণ জ্ঞানে অকারণে সার্চ করবে না.',
     'গুরুত্বপূর্ণ প্রশ্নে একই বিষয়ের জন্য 3-4টি ভিন্ন সার্চ করবে: (১) সরকারি/মূল/প্রাথমিক উৎস, (২) স্বাধীন নির্ভরযোগ্য সংবাদ বা বিশেষজ্ঞ উৎস, (৩) দাবির বিপরীত প্রমাণ/সংশোধন/ব্যর্থতা, (৪) সর্বশেষ অবস্থা। সার্চ একমুখী করবে না.',
     'সব পাওয়া প্রাসঙ্গিক উৎস একত্রে বিচার করবে; তবে ইন্টারনেটের সব পৃষ্ঠা পাওয়া সম্ভব নয়। সংগৃহীত ফলাফলকে সমগ্র ইন্টারনেট বলে দাবি করবে না; কতটি মূল পৃষ্ঠা ও স্বাধীন ডোমেইন পড়া গেছে তা বিবেচনা করবে.',
