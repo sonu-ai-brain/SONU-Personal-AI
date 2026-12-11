@@ -750,7 +750,10 @@ public class MainActivity extends Activity {
             if ("youtube".equals(target)) { label = "YouTube"; packageName = "com.google.android.youtube"; }
             else if ("facebook".equals(target)) { label = "Facebook"; packageName = "com.facebook.katana"; }
             else if ("instagram".equals(target)) { label = "Instagram"; packageName = "com.instagram.android"; }
-            else if ("whatsapp".equals(target)) { label = "WhatsApp"; packageName = "com.whatsapp"; }
+            else if ("whatsapp".equals(target)) {
+                label = "WhatsApp";
+                packageName = "com.whatsapp";
+            }
             else if ("gmail".equals(target)) { label = "Gmail"; packageName = "com.google.android.gm"; }
             else if ("maps".equals(target)) { label = "Google Maps"; packageName = "com.google.android.apps.maps"; }
             else if ("calculator".equals(target)) {
