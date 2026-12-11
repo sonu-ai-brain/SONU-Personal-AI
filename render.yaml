@@ -8,11 +8,17 @@ services:
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
-      - key: ANTHROPIC_API_KEY
+      - key: GEMINI_API_KEY
         sync: false
       - key: ACCESS_KEY
         generateValue: true
-      - key: CLAUDE_MODEL
-        value: claude-sonnet-5-5
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: SUPABASE_URL
+        value: https://czhkkfrhkdjxdvxfycef.supabase.co
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: SONU_OWNER_ID
+        value: sonu-owner-v1
       - key: TZ_NAME
         value: Asia/Kolkata
