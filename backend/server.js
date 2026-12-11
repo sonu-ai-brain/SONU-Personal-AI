@@ -301,12 +301,27 @@ async function fetchPageWithFallback(rawUrl) {
     };
   }
 }
+function unwrapSearchRedirect(rawHref) {
+  let target = new URL(String(rawHref || ''), 'https://www.bing.com');
+  for (let hop = 0; hop < 3; hop++) {
+    const host = target.hostname.toLowerCase().replace(/^www\\./, '');
+    if (host !== 'translate.google.com' && host !== 'translate.googleusercontent.com') break;
+    const wrapped = target.searchParams.get('u') || target.searchParams.get('url');
+    if (!wrapped) break;
+    let decoded = wrapped;
+    try { decoded = decodeURIComponent(wrapped); } catch (_) {}
+    const next = new URL(decoded, target);
+    if (!['https:', 'http:'].includes(next.protocol)) break;
+    target = next;
+  }
+  return target;
+}
 function extractSearchResults(html, provider, query) {
   const found = [];
   const add = (rawHref, rawTitle, rawSnippet = '') => {
     try {
       let href = String(rawHref || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
-      let target = new URL(href, 'https://www.bing.com');
+      let target = unwrapSearchRedirect(href);
       if (!['https:', 'http:'].includes(target.protocol) || !target.hostname) return;
 
       // Unwrap common Bing redirect URLs, including its base64url "u=a1..." form.
@@ -409,7 +424,7 @@ async function searchWithProvider(provider, query) {
     if (data.error) throw new Error('SerpApi: ' + String(data.error).slice(0, 180));
     const results = (data.organic_results || []).map(item => {
       try {
-        const url = new URL(item.link);
+        const url = unwrapSearchRedirect(item.link);
         if (url.protocol !== 'https:' || !item.title) return null;
         return {
           title: cleanSearchText(item.title).slice(0, 300),
@@ -529,8 +544,9 @@ function buildStudyQueries(prompt) {
   if (/কর্মশিক্ষা|কর্ম শিক্ষা|work education|work education teacher|কর্মশিক্ষার শিক্ষক/i.test(text)) {
     return [
       'পশ্চিমবঙ্গ কর্মশিক্ষা শিক্ষক প্রশিক্ষণ B.Ed syllabus teaching methodology',
-      'পশ্চিমবঙ্গ কর্মশিক্ষা WBBSE syllabus exposure stage involvement stage',
-      'West Bengal Work Education teacher training aims methods SUPW work unit management official'
+      'site:banglarshiksha.wb.gov.in OR site:wbbse.wb.gov.in কর্মশিক্ষা "Work Education" syllabus',
+      'site:wbhed.gov.in "Work & Vocational Education" B.Ed curriculum West Bengal',
+      'site:scertwb.org OR site:ncert.nic.in "Work Education" SUPW teacher education'
     ];
   }
   const quoted = [...text.matchAll(/[“"‘']([^”"’']{2,100})[”"’']/g)].map(m => m[1].trim()).filter(Boolean);
@@ -586,6 +602,9 @@ function studyAnchorTerms(prompt) {
   const text = String(prompt || '').toLowerCase();
   const quoted = [...text.matchAll(/[“"‘']([^”"’']{2,100})[”"’']/g)].map(m => m[1].toLowerCase().trim());
   const stop = new Set(['রবীন্দ্রনাথের','ঠাকুরের','গল্পের','গল্পটি','ছোটগল্পটি','মূল','বক্তব্য','প্রধান','চরিত্র','শিক্ষণীয়','শিক্ষণীয়','দিক','ব্যাখ্যা','করো','দাও','করে','নিচে','হলো','হয়েছে','কী','কি','এবং','জন্য','সম্পর্কে','the','and','for','with','what','how','explain','give','main','story','education','reliable','source','sources']);
+  if (/কর্মশিক্ষা|কর্ম শিক্ষা|work education/i.test(text)) {
+    return ['কর্মশিক্ষা','কর্ম শিক্ষা','work education','work and vocational education','socially useful productive work','supw','work experience','teacher education','শিক্ষক প্রশিক্ষণ','wbbse','scert','exposure stage','involvement stage'];
+  }
   const terms = [...new Set((text.match(/[a-z0-9]{3,}|[\u0980-\u09ff]{3,}/gi) || []).map(x => x.toLowerCase()).filter(x => !stop.has(x)))];
   const anchors = [...new Set([...quoted, ...terms])];
   if (/কাবুলিওয়ালা|কাবুলিওয়ালা|kabuliwala/i.test(text)) anchors.push('kabuliwala', 'kabuli wallah', 'কাবুলিওয়ালা', 'কাবুলিওয়ালা', 'rabindranath tagore', 'রবীন্দ্রনাথ ঠাকুর');
@@ -659,9 +678,11 @@ function studySourcePriority(domain) {
   if (host === 'banglarshiksha.wb.gov.in' || host === 'wbbse.wb.gov.in' ||
       host === 'wbbpe.wb.gov.in' || host === 'wbhed.gov.in' ||
       host === 'scertwb.org' || host.endsWith('.scertwb.org') ||
-      host.endsWith('ncert.nic.in') || host.endsWith('ncert.gov.in') ||
-      host.endsWith('ncte.gov.in') || host.endsWith('sahitya-akademi.gov.in') ||
-      host.endsWith('banglapedia.org')) return 10;
+      host === 'ncert.nic.in' || host.endsWith('.ncert.nic.in') ||
+      host === 'ncert.gov.in' || host.endsWith('.ncert.gov.in') ||
+      host === 'ncte.gov.in' || host.endsWith('.ncte.gov.in') ||
+      host === 'sahitya-akademi.gov.in' || host.endsWith('.sahitya-akademi.gov.in') ||
+      host === 'banglapedia.org' || host.endsWith('.banglapedia.org')) return 10;
   if (host === 'bn.wikisource.org' || host.endsWith('.wikisource.org')) return 9;
   if (host.endsWith('education.gov.in') || host.endsWith('.gov.in') ||
       host.endsWith('.ac.in') || host.endsWith('.edu')) return 8;
