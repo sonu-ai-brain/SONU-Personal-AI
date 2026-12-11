@@ -654,24 +654,53 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    // Safe, user-confirmed Android app launching. No sensitive permissions required.
+    // Safe, user-confirmed app launching and web searches.
     private boolean handleDeviceCommand(String question) {
-        String q = question.toLowerCase(Locale.ROOT).replaceAll("[?!।]+$", "").trim();
+        String q = question.toLowerCase(Locale.ROOT).trim();
+        boolean wantsSearch = q.matches(".*(সার্চ|খুঁজে দাও|খুঁজে দেখ|search).*");
         String target = null;
-        if (q.matches(".*(ইউটিউব|youtube).*(খোলো|চালু করো|open).*") ||
-                q.matches("(খোলো|চালু করো|open).* (ইউটিউব|youtube).*")) target = "youtube";
-        else if (q.matches(".*(ক্যালকুলেটর|calculator).*(খোলো|চালু করো|open).*") ||
-                q.matches("(খোলো|চালু করো|open).* (ক্যালকুলেটর|calculator).*")) target = "calculator";
-        else if (q.matches(".*(সেটিংস|settings).*(খোলো|চালু করো|open).*") ||
-                q.matches("(খোলো|চালু করো|open).* (সেটিংস|settings).*")) target = "settings";
-        else if (q.matches(".*(ব্রাউজার|browser|ক্রোম|chrome).*(খোলো|চালু করো|open).*") ||
-                q.matches("(খোলো|চালু করো|open).* (ব্রাউজার|browser|ক্রোম|chrome).*")) target = "browser";
+        if (q.contains("ইউটিউব") || q.contains("youtube")) target = "youtube";
+        else if (q.contains("ফেসবুক") || q.contains("facebook")) target = "facebook";
+        else if (q.contains("ইনস্টাগ্রাম") || q.contains("instagram")) target = "instagram";
+        else if (q.contains("হোয়াটসঅ্যাপ") || q.contains("হোয়াটসঅ্যাপ") || q.contains("whatsapp")) target = "whatsapp";
+        else if (q.contains("জিমেইল") || q.contains("gmail")) target = "gmail";
+        else if (q.contains("ম্যাপ") || q.contains("maps") || q.contains("গুগল ম্যাপ")) target = "maps";
+        else if (q.contains("ক্যালকুলেটর") || q.contains("calculator")) target = "calculator";
+        else if (q.contains("সেটিংস") || q.contains("settings")) target = "settings";
+        else if (q.contains("ব্রাউজার") || q.contains("browser") || q.contains("ক্রোম") || q.contains("chrome") || q.contains("গুগল") || q.contains("google")) target = "browser";
         if (target == null) return false;
 
         final String selected = target;
+        final boolean search = wantsSearch;
         String label = selected.equals("youtube") ? "YouTube" :
+                selected.equals("facebook") ? "Facebook" :
+                selected.equals("instagram") ? "Instagram" :
+                selected.equals("whatsapp") ? "WhatsApp" :
+                selected.equals("gmail") ? "Gmail" :
+                selected.equals("maps") ? "Google Maps" :
                 selected.equals("calculator") ? "ক্যালকুলেটর" :
-                selected.equals("settings") ? "ফোনের Settings" : "ওয়েব ব্রাউজার";
+                selected.equals("settings") ? "ফোনের Settings" : "Browser / Google";
+        String query = q;
+        query = query.replaceAll("(ইউটিউব|youtube|ফেসবুক|facebook|ইনস্টাগ্রাম|instagram|হোয়াটসঅ্যাপ|হোয়াটসঅ্যাপ|whatsapp|জিমেইল|gmail|গুগল ম্যাপ|ম্যাপ|maps|ক্যালকুলেটর|calculator|সেটিংস|settings|ব্রাউজার|browser|ক্রোম|chrome|গুগল|google)", " ");
+        query = query.replaceAll("(এ|তে|তে গিয়ে|এ গিয়ে|এর মধ্যে|এর ভিতরে|এতে)", " ");
+        query = query.replaceAll("(সার্চ করো|সার্চ করুন|সার্চ|খুঁজে দাও|খুঁজে দেখো|খুঁজে দেখ|search for|search|দেখাও|করো|করুন)", " ");
+        query = query.replaceAll("^[\\s,ঃ:।-]+|[\\s,ঃ:।-]+$", "").replaceAll("\\s+", " ").trim();
+        final String searchQuery = query;
+
+        if (search && !searchQuery.isEmpty() &&
+                (selected.equals("youtube") || selected.equals("facebook") || selected.equals("browser"))) {
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("সার্চ করার অনুমতি")
+                    .setMessage("সোনু কি " + label + "-এ এই বিষয়টি সার্চ করবে?\n\n" + searchQuery)
+                    .setNegativeButton("না", (dialog, which) -> {
+                        appendChat("সোনু", "ঠিক আছে, সার্চ করা হয়নি।");
+                        addMessage("assistant", "ঠিক আছে, সার্চ করা হয়নি।");
+                    })
+                    .setPositiveButton("হ্যাঁ, সার্চ করো", (dialog, which) -> launchSearch(selected, searchQuery))
+                    .show();
+            return true;
+        }
+
         input.setText("");
         addMessage("user", question);
         appendChat("আপনি", question);
@@ -687,38 +716,62 @@ public class MainActivity extends Activity {
         return true;
     }
 
+    private void launchSearch(String target, String query) {
+        String encoded = Uri.encode(query);
+        String url = target.equals("youtube")
+                ? "https://www.youtube.com/results?search_query=" + encoded
+                : target.equals("facebook")
+                ? "https://www.facebook.com/search/top?q=" + encoded
+                : "https://www.google.com/search?q=" + encoded;
+        openWebUrl(url, target.equals("youtube") ? "YouTube" : target.equals("facebook") ? "Facebook" : "Google");
+    }
+
+    private void openWebUrl(String url, String label) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            if (intent.resolveActivity(getPackageManager()) == null) {
+                appendChat("সোনু", "কোনো উপযুক্ত ব্রাউজার পাওয়া যায়নি।");
+                return;
+            }
+            startActivity(intent);
+            String answer = label + "-এর সার্চ ফলাফল খোলা হচ্ছে।";
+            appendChat("সোনু", answer);
+            addMessage("assistant", answer);
+        } catch (Exception e) {
+            appendChat("সোনু", "দুঃখিত, সার্চ ফলাফল খোলা যায়নি।");
+        }
+    }
+
     private void launchSafeApp(String target) {
         Intent intent = null;
         String label;
         try {
-            if ("youtube".equals(target)) {
-                label = "YouTube";
-                PackageManager pm = getPackageManager();
-                intent = pm.getLaunchIntentForPackage("com.google.android.youtube");
-                if (intent == null) {
-                    intent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com"));
-                }
-            } else if ("calculator".equals(target)) {
+            String packageName = null;
+            if ("youtube".equals(target)) { label = "YouTube"; packageName = "com.google.android.youtube"; }
+            else if ("facebook".equals(target)) { label = "Facebook"; packageName = "com.facebook.katana"; }
+            else if ("instagram".equals(target)) { label = "Instagram"; packageName = "com.instagram.android"; }
+            else if ("whatsapp".equals(target)) { label = "WhatsApp"; packageName = "com.whatsapp"; }
+            else if ("gmail".equals(target)) { label = "Gmail"; packageName = "com.google.android.gm"; }
+            else if ("maps".equals(target)) { label = "Google Maps"; packageName = "com.google.android.apps.maps"; }
+            else if ("calculator".equals(target)) {
                 label = "ক্যালকুলেটর";
                 intent = new Intent(Intent.ACTION_MAIN);
                 intent.addCategory(Intent.CATEGORY_APP_CALCULATOR);
             } else if ("settings".equals(target)) {
                 label = "ফোনের Settings";
                 intent = new Intent(android.provider.Settings.ACTION_SETTINGS);
-            } else {
-                label = "ওয়েব ব্রাউজার";
-                intent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com"));
-            }
-            if (intent.resolveActivity(getPackageManager()) == null) {
-                appendChat("সোনু", label + " খোলার উপযুক্ত অ্যাপ পাওয়া যায়নি।");
-                addMessage("assistant", label + " খোলার উপযুক্ত অ্যাপ পাওয়া যায়নি।");
+            } else { label = "ওয়েব ব্রাউজার"; intent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com")); }
+
+            if (packageName != null) intent = getPackageManager().getLaunchIntentForPackage(packageName);
+            if (intent == null || intent.resolveActivity(getPackageManager()) == null) {
+                appendChat("সোনু", label + " অ্যাপটি ফোনে পাওয়া যায়নি।");
+                addMessage("assistant", label + " অ্যাপটি ফোনে পাওয়া যায়নি।");
                 return;
             }
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(intent);
             String answer = label + " খোলা হচ্ছে।";
+            appendChat("সোনু", answer);
             addMessage("assistant", answer);
-            Toast.makeText(this, answer, Toast.LENGTH_SHORT).show();
         } catch (Exception e) {
             String answer = "দুঃখিত, অ্যাপটি খোলা যায়নি।";
             appendChat("সোনু", answer);
