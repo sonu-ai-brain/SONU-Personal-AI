@@ -541,18 +541,25 @@ async function searchWeb(queriesInput, userPrompt = '') {
     if (outcome.status === 'rejected') console.warn('[SONU-SEARCH] page_read_failed', JSON.stringify({ domain: selected[index]?.domain || 'unknown', error: String(outcome.reason?.message || outcome.reason || 'unknown').slice(0, 160) }));
   });
   const domains = [...new Set(relevantReadable.map(p => p.domain))];
-  const evidence = pages.filter(p => !p.read || !p.text || p.text.length <= 100 || isRelevantToUserTopic(p, userPrompt, p)).map((p, i) => [
+  // Only text extracted from successfully opened, topic-relevant original pages is evidence.
+  // Search snippets and unreadable URLs are discovery metadata, never factual evidence.
+  const evidence = relevantReadable.map((p, i) => [
     (i + 1) + '. ' + (p.pageTitle || p.title),
-    'ডোমেইন: ' + p.domain,
-    'URL: ' + (p.finalUrl || p.url),
+    'প্রকৃত প্রকাশক ডোমেইন: ' + p.domain,
+    'মূল URL: ' + (p.finalUrl || p.url),
     'যে প্রশ্নে পাওয়া: ' + p.foundBy.join(' | '),
-    'সার্চ উৎস: ' + p.providers.join(', '),
-    'প্রকাশের তারিখ: ' + (p.publishedAt || 'পৃষ্ঠা থেকে শনাক্ত করা যায়নি'),
-    'মূল পৃষ্ঠা পড়া: ' + (p.read ? 'হ্যাঁ' : 'না'),
-    p.description ? 'বর্ণনা: ' + p.description : '',
-    p.read ? 'মূল পৃষ্ঠার লেখা: ' + (p.text || 'পাঠযোগ্য লেখা পাওয়া যায়নি') : 'পড়ার সমস্যা: ' + p.readError,
-    'সার্চ স্নিপেট: ' + (p.snippet || 'নেই')
+    'সার্চ আবিষ্কারের উৎস: ' + p.providers.join(', '),
+    'প্রকাশের তারিখ: ' + (p.publishedAt || 'মূল পৃষ্ঠা থেকে শনাক্ত করা যায়নি'),
+    p.description ? 'মূল পৃষ্ঠার বর্ণনা: ' + p.description : '',
+    'পাঠযোগ্য মূল পৃষ্ঠার লেখা: ' + p.text
   ].filter(Boolean).join('\n')).join('\n\n');
+  const unreadableSources = pages.filter(p => !p.read || !p.text || p.text.length <= 100).map((p, i) => [
+    (i + 1) + '. ' + p.title,
+    'সম্ভাব্য প্রকাশক: ' + p.domain,
+    'লিংক: ' + p.url,
+    'অবস্থা: মূল পৃষ্ঠা পড়া যায়নি; এটি কোনো দাবির প্রমাণ নয়.',
+    'কারণ: ' + (p.readError || 'পাঠযোগ্য মূল লেখা পাওয়া যায়নি')
+  ].join('\n')).join('\n\n');
 
   console.log('[SONU-SEARCH] completed', JSON.stringify({ rawResults: rawCandidates.length, relevantResults: candidates.length, rejectedByTopic, pagesAttempted: pages.length, readablePages: readable.length, irrelevantReadablePages: irrelevantReadable, relevantReadablePages: relevantReadable.length, independentDomains: domains.length, ms: Date.now() - searchStartedAt }));
   return [
@@ -564,8 +571,13 @@ async function searchWeb(queriesInput, userPrompt = '') {
       '; পাঠযোগ্য মূল পৃষ্ঠা: ' + relevantReadable.length + '; স্বাধীন প্রাসঙ্গিক ডোমেইন: ' +
       domains.length + ' (' + domains.join(', ') + ').',
     'সার্চ সমস্যা: ' + (searchErrors.join(' | ') || 'কোনোটি নেই'),
-    'একই প্রকাশকের একাধিক URL স্বাধীন উৎস নয়; একই প্রেস বিজ্ঞপ্তি কপি করা সংবাদমাধ্যমও স্বাধীন প্রমাণ নয়। প্রাথমিক নথি, প্রত্যক্ষ ডেটা ও স্বাধীন প্রতিবেদনকে দাবির ধরন অনুযায়ী বিচার করবে। পৃষ্ঠা না পড়লে স্নিপেটকে যাচাইকৃত প্রমাণ বলবে না।',
-    evidence
+    'শুধু নিচের পাঠযোগ্য, বিষয়-প্রাসঙ্গিক মূল পৃষ্ঠার লেখা প্রমাণ হিসেবে ব্যবহার করা যাবে। সার্চ স্নিপেট এই ফলাফলে বাদ দেওয়া হয়েছে; unreadable লিংক কোনো দাবির প্রমাণ নয়।',
+    'একই প্রকাশকের একাধিক URL স্বাধীন উৎস নয়; একই প্রেস বিজ্ঞপ্তি কপি করা সংবাদমাধ্যমও স্বাধীন প্রমাণ নয়। প্রাথমিক নথি, প্রত্যক্ষ ডেটা ও স্বাধীন প্রতিবেদনকে দাবির ধরন অনুযায়ী বিচার করবে।',
+    'দুইটি স্বাধীন প্রাসঙ্গিক ডোমেইনের পাঠযোগ্য মূল পৃষ্ঠা না থাকলে গুরুত্বপূর্ণ বা বিতর্কিত দাবিকে নিশ্চিত বলে ঘোষণা করবে না; প্রমাণ অপর্যাপ্ত বলে জানাবে।',
+    'পাঠযোগ্য মূল পৃষ্ঠার প্রমাণ:',
+    evidence || 'কোনো পাঠযোগ্য বিষয়-প্রাসঙ্গিক মূল পৃষ্ঠার প্রমাণ পাওয়া যায়নি।',
+    'শুধু আবিষ্কৃত কিন্তু যাচাই করা যায়নি এমন লিংক (প্রমাণ নয়):',
+    unreadableSources || 'এমন লিংক নেই.'
   ].join('\n\n');
 }
 
