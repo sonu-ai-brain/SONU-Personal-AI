@@ -549,7 +549,8 @@ function buildStudyQueries(prompt) {
       '"Work Education" WBBSE "Exposure Stage" "Involvement Stage"',
       'site:banglarshiksha.wb.gov.in "Art and Work Education" OR "Work Education"',
       'site:scertwb.org "Work Education" OR SUPW OR "Work Experience"'
-    ];  }
+    ];
+  }
   const quoted = [...text.matchAll(/[“"‘']([^”"’']{2,100})[”"’']/g)].map(m => m[1].trim()).filter(Boolean);
   const title = quoted[0] || '';
   const literature = /সাহিত্য|সাহিত্যিক|কবিতা|কবির|ছোটগল্প|গল্প|উপন্যাস|নাটক|প্রবন্ধ|লেখক|কবি|রবীন্দ্র|নজরুল|literature|short story|novel|poem|poetry|author|writer/i.test(text);
