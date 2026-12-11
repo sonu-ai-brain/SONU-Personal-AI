@@ -710,8 +710,9 @@ async function searchWeb(queriesInput, userPrompt = '') {
   // Preserve readable pages in every language. Semantic relevance is assessed by
   // Gemini from original page text, not Bengali/English token matching.
   // These are readable candidates only; semantic relevance is decided by Gemini.
+  // These are readable candidates, not yet semantically verified sources.
+  // Gemini performs the final meaning/relevance review during answer synthesis.
   const relevantReadable = readable;
-  const irrelevantReadable = 0;
   pageOutcomes.forEach((outcome, index) => {
     if (outcome.status === 'rejected') console.warn('[SONU-SEARCH] page_read_failed', JSON.stringify({ domain: selected[index]?.domain || 'unknown', error: String(outcome.reason?.message || outcome.reason || 'unknown').slice(0, 160) }));
   });
@@ -736,14 +737,14 @@ async function searchWeb(queriesInput, userPrompt = '') {
     'কারণ: ' + (p.readError || 'পাঠযোগ্য মূল লেখা পাওয়া যায়নি')
   ].join('\n')).join('\n\n');
 
-  console.log('[SONU-SEARCH] completed', JSON.stringify({ rawResults: rawCandidates.length, relevantResults: candidates.length, rejectedByTopic, pagesAttempted: pages.length, readablePages: readable.length, irrelevantReadablePages: irrelevantReadable, relevantReadablePages: relevantReadable.length, independentDomains: domains.length, ms: Date.now() - searchStartedAt }));
+  console.log('[SONU-SEARCH] completed', JSON.stringify({ rawResults: rawCandidates.length, topicFilteredCandidates: candidates.length, rejectedByTopic, pagesAttempted: pages.length, readableCandidates: readable.length, semanticReview: 'pending_gemini', candidateDomains: domains.length, ms: Date.now() - searchStartedAt }));
   return [
     'সমন্বিত ওয়েব গবেষণার প্রমাণ (একাধিক সার্চ উৎস):',
     'ব্যবহৃত সার্চ প্রশ্ন: ' + queries.join(' || '),
     'সার্চ ইঞ্জিনের পরিসংখ্যান: ' + JSON.stringify(providerStats),
     'সার্চ ফলাফল: ' + rawCandidates.length + '; বাছাই করা প্রার্থী: ' + candidates.length + '; মূল পৃষ্ঠা পড়ার চেষ্টা: ' + pages.length +
-      '; পাঠযোগ্য প্রার্থী পৃষ্ঠা: ' + relevantReadable.length + '; পাঠযোগ্য প্রার্থী ডোমেইন: ' +
-      domains.length + ' (' + domains.join(', ') + '). প্রাসঙ্গিকতা এখনো মডেলকে অর্থ অনুযায়ী যাচাই করতে হবে.',
+      '; পাঠযোগ্য প্রার্থী পৃষ্ঠা: ' + relevantReadable.length + '; সম্ভাব্য ডোমেইন: ' +
+      domains.length + ' (' + domains.join(', ') + '). এগুলো এখনো যাচাইকৃত উৎস নয়; Gemini-কে প্রতিটি পৃষ্ঠার বক্তব্য ও প্রশ্নের অর্থগত সম্পর্ক যাচাই করতে হবে.',
     'সার্চ সমস্যা: ' + (searchErrors.join(' | ') || 'কোনোটি নেই'),
     'নিচের পাঠযোগ্য মূল পৃষ্ঠাগুলো কেবল প্রার্থী উৎস; সবগুলো যে প্রশ্নের সঙ্গে প্রাসঙ্গিক, তা ধরে নেবে না। প্রতিটি পৃষ্ঠার ভাষা ও বক্তব্য বুঝে প্রশ্নের সঙ্গে অর্থগত সম্পর্ক যাচাই করবে; অপ্রাসঙ্গিক পৃষ্ঠা বাদ দেবে। সার্চ স্নিপেট ও unreadable লিংক কোনো দাবির প্রমাণ নয়।',
     'একই প্রকাশকের একাধিক URL স্বাধীন উৎস নয়; একই প্রেস বিজ্ঞপ্তি কপি করা সংবাদমাধ্যমও স্বাধীন প্রমাণ নয়। প্রাথমিক নথি, প্রত্যক্ষ ডেটা ও স্বাধীন প্রতিবেদনকে দাবির ধরন অনুযায়ী বিচার করবে।',
