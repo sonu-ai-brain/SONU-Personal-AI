@@ -526,6 +526,13 @@ function isStudyIntent(prompt) {
 }
 function buildStudyQueries(prompt) {
   const text = String(prompt || '').trim();
+  if (/কর্মশিক্ষা|কর্ম শিক্ষা|work education|work education teacher|কর্মশিক্ষার শিক্ষক/i.test(text)) {
+    return [
+      'পশ্চিমবঙ্গ কর্মশিক্ষা শিক্ষক প্রশিক্ষণ B.Ed syllabus teaching methodology',
+      'পশ্চিমবঙ্গ কর্মশিক্ষা WBBSE syllabus exposure stage involvement stage',
+      'West Bengal Work Education teacher training aims methods SUPW work unit management official'
+    ];
+  }
   const quoted = [...text.matchAll(/[“"‘']([^”"’']{2,100})[”"’']/g)].map(m => m[1].trim()).filter(Boolean);
   const title = quoted[0] || '';
   const literature = /সাহিত্য|সাহিত্যিক|কবিতা|কবির|ছোটগল্প|গল্প|উপন্যাস|নাটক|প্রবন্ধ|লেখক|কবি|রবীন্দ্র|নজরুল|literature|short story|novel|poem|poetry|author|writer/i.test(text);
@@ -558,7 +565,12 @@ async function buildMultilingualStudyQueries(gemini, prompt, requestId) {
     const planned = Array.isArray(parsed.queries)
       ? parsed.queries.map(q => String(q || '').trim().slice(0, 300)).filter(Boolean)
       : [];
-    const merged = [...new Set([String(prompt || '').trim().slice(0, 300), ...planned])].filter(Boolean).slice(0, 4);
+    // Preserve state-specific curriculum queries alongside Gemini's multilingual plan.
+    const merged = [...new Set([
+      String(prompt || '').trim().slice(0, 300),
+      ...fallback,
+      ...planned
+    ])].filter(Boolean).slice(0, 4);
     if (merged.length < 2) throw new Error('Planner returned fewer than two usable queries');
     console.log('[SONU-SEARCH] multilingual_query_plan', JSON.stringify({ requestId, count: merged.length }));
     return merged;
@@ -645,8 +657,14 @@ async function reviewReadablePagesWithGemini(pages, prompt, requestId) {
 function studySourcePriority(domain) {
   const host = String(domain || '').toLowerCase().replace(/^www\./, '');
   if (host === 'bn.wikisource.org' || host.endsWith('.wikisource.org')) return 10;
-  if (host.endsWith('ncert.nic.in') || host.endsWith('ncert.gov.in') || host.endsWith('sahitya-akademi.gov.in') || host.endsWith('banglapedia.org')) return 9;
-  if (host.endsWith('education.gov.in') || host.endsWith('.gov.in') || host.endsWith('.ac.in') || host.endsWith('.edu')) return 8;
+  if (host === 'banglarshiksha.wb.gov.in' || host === 'wbbse.wb.gov.in' ||
+      host === 'wbbpe.wb.gov.in' || host === 'wbhed.gov.in' ||
+      host === 'scertwb.org' || host.endsWith('.scertwb.org') ||
+      host.endsWith('ncert.nic.in') || host.endsWith('ncert.gov.in') ||
+      host.endsWith('ncte.gov.in') || host.endsWith('sahitya-akademi.gov.in') ||
+      host.endsWith('banglapedia.org')) return 10;
+  if (host.endsWith('education.gov.in') || host.endsWith('.gov.in') ||
+      host.endsWith('.ac.in') || host.endsWith('.edu')) return 8;
   return 1;
 }
 const BLOCKED_STUDY_DOMAINS = [
@@ -774,6 +792,12 @@ async function searchWeb(queriesInput, userPrompt = '') {
       remaining: candidates.length
     }));
   }
+  if (studyIntent) {
+    console.log('[SONU-SEARCH] candidate_sources', JSON.stringify(candidates.slice(0, 30).map(item => ({
+      domain: item.domain, title: String(item.title || '').slice(0, 160),
+      priority: studySourcePriority(item.domain), providers: item.providers || []
+    }))));
+  }
   candidates.sort((a, b) => {
     const authority = studyIntent ? studySourcePriority(b.domain) - studySourcePriority(a.domain) : 0;
     if (authority) return authority;
@@ -792,6 +816,12 @@ async function searchWeb(queriesInput, userPrompt = '') {
     if (selected.length >= 14) break;
   }
 
+  if (studyIntent) {
+    console.log('[SONU-SEARCH] selected_sources', JSON.stringify(selected.map(item => ({
+      domain: item.domain, title: String(item.title || '').slice(0, 160),
+      priority: studySourcePriority(item.domain), providers: item.providers || []
+    }))));
+  }
   // মূল পৃষ্ঠা পড়া সমান্তরালে হয়; একটি পৃষ্ঠা ব্যর্থ হলে অন্যগুলো চলবে।
   const pageOutcomes = await Promise.allSettled(
     selected.map(item => fetchPageWithFallback(item.url))
