@@ -322,7 +322,8 @@ function extractSearchResults(html, provider, query) {
     try {
       let href = String(rawHref || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
       let target = unwrapSearchRedirect(href);
-      if (!['https:', 'http:'].includes(target.protocol) || !target.hostname) return;
+      if (!['https:', 'http:'].includes(target.protocol) || !target.hostname ||
+          /(^|\\.)translate\\.google(?:usercontent)?\\.com$/i.test(target.hostname)) return;
 
       // Unwrap common Bing redirect URLs, including its base64url "u=a1..." form.
       if (/(^|\.)bing\.com$/i.test(target.hostname)) {
@@ -425,7 +426,8 @@ async function searchWithProvider(provider, query) {
     const results = (data.organic_results || []).map(item => {
       try {
         const url = unwrapSearchRedirect(item.link);
-        if (url.protocol !== 'https:' || !item.title) return null;
+        if (url.protocol !== 'https:' || !item.title ||
+            /(^|\\.)translate\\.google(?:usercontent)?\\.com$/i.test(url.hostname)) return null;
         return {
           title: cleanSearchText(item.title).slice(0, 300),
           url: url.href,
@@ -582,11 +584,14 @@ async function buildMultilingualStudyQueries(gemini, prompt, requestId) {
       ? parsed.queries.map(q => String(q || '').trim().slice(0, 300)).filter(Boolean)
       : [];
     // Preserve state-specific curriculum queries alongside Gemini's multilingual plan.
-    const merged = [...new Set([
-      String(prompt || '').trim().slice(0, 300),
-      ...fallback,
-      ...planned
-    ])].filter(Boolean).slice(0, 4);
+    const workEducation = /কর্মশিক্ষা|কর্ম শিক্ষা|work education/i.test(String(prompt || ''));
+    // For West Bengal Work Education, preserve all four carefully targeted
+    // regional/official queries instead of allowing the original prompt to
+    // consume one slot and silently dropping the SCERT/NCERT query.
+    const merged = [...new Set(workEducation
+      ? [...fallback, ...planned]
+      : [String(prompt || '').trim().slice(0, 300), ...fallback, ...planned]
+    )].filter(Boolean).slice(0, 4);
     if (merged.length < 2) throw new Error('Planner returned fewer than two usable queries');
     console.log('[SONU-SEARCH] multilingual_query_plan', JSON.stringify({ requestId, count: merged.length, queries: merged }));
     return merged;
@@ -603,7 +608,7 @@ function studyAnchorTerms(prompt) {
   const quoted = [...text.matchAll(/[“"‘']([^”"’']{2,100})[”"’']/g)].map(m => m[1].toLowerCase().trim());
   const stop = new Set(['রবীন্দ্রনাথের','ঠাকুরের','গল্পের','গল্পটি','ছোটগল্পটি','মূল','বক্তব্য','প্রধান','চরিত্র','শিক্ষণীয়','শিক্ষণীয়','দিক','ব্যাখ্যা','করো','দাও','করে','নিচে','হলো','হয়েছে','কী','কি','এবং','জন্য','সম্পর্কে','the','and','for','with','what','how','explain','give','main','story','education','reliable','source','sources']);
   if (/কর্মশিক্ষা|কর্ম শিক্ষা|work education/i.test(text)) {
-    return ['কর্মশিক্ষা','কর্ম শিক্ষা','work education','work and vocational education','socially useful productive work','supw','work experience','teacher education','শিক্ষক প্রশিক্ষণ','wbbse','scert','exposure stage','involvement stage'];
+    return ['কর্মশিক্ষা','কর্ম শিক্ষা','work education','work and vocational education','socially useful productive work','supw','work experience','teacher education','শিক্ষক প্রশিক্ষণ','wbbse','scert','exposure stage','involvement stage','বৃত্তিমূলক শিক্ষা','ব্যবহারিক শিক্ষা'];
   }
   const terms = [...new Set((text.match(/[a-z0-9]{3,}|[\u0980-\u09ff]{3,}/gi) || []).map(x => x.toLowerCase()).filter(x => !stop.has(x)))];
   const anchors = [...new Set([...quoted, ...terms])];
@@ -620,6 +625,11 @@ function isRelevantStudyItem(item, prompt, page = null) {
   const titleMatch = anchors.some(x => x.length > 5 && titleText.includes(x));
   const matches = anchors.filter(x => evidence.includes(x));
   if (titleMatch) return true;
+  if (/কর্মশিক্ষা|কর্ম শিক্ষা|work education/i.test(String(prompt || ''))) {
+    // This is deliberately a permissive discovery screen, not source approval.
+    // Gemini still has to read and semantically verify each original page.
+    return /কর্ম|শিক্ষা|শিক্ষক|শিক্ষণ|প্রশিক্ষণ|পাঠ্যক্রম|সিলেবাস|বৃত্তিমূলক|ব্যবহারিক|কারিগরি|উৎপাদনশীল|কর্মভিত্তিক|শিল্পকলা|হস্তশিল্প|work|vocational|education|teacher|teaching|training|curriculum|syllabus|pedagogy|supw|productive|craft|skill|experience|wbuttepa|ncte|ncert|scert|wbbse|school|b\\.ed/i.test(titleText);
+  }
   return matches.length >= 1;
 }
 async function reviewReadablePagesWithGemini(pages, prompt, requestId) {
@@ -702,8 +712,9 @@ async function searchWeb(queriesInput, userPrompt = '') {
   const queries = (Array.isArray(queriesInput) ? queriesInput : [queriesInput])
     .map(q => String(q || '').trim().slice(0, 300)).filter(Boolean).slice(0, 4);
   const studyIntent = isStudyIntent(userPrompt);
-  // Always use two independent keyless indexes; add Google and Brave when credentials exist.
-  const providersToUse = ['Bing', 'DuckDuckGo'];
+  // Use the working independent indexes. DuckDuckGo repeatedly times out
+  // from the Render host (both HTML and Lite endpoints), adding delay without evidence.
+  const providersToUse = ['Bing'];
   if (process.env.SERPAPI_API_KEY) providersToUse.push('Google');
   if (process.env.BRAVE_SEARCH_API_KEY) providersToUse.push('Brave');
   if (!studyIntent) providersToUse.push('Google News');
