@@ -625,7 +625,14 @@ async function reviewReadablePagesWithGemini(pages, prompt, requestId) {
     const accepted = pages.filter((page, index) => reviewed.get(index)?.relevant === true);
     console.log('[SONU-SEARCH] semantic_review_complete', JSON.stringify({
       requestId, submitted: pages.length, reviewed: reviewed.size,
-      accepted: accepted.length, rejected: pages.length - accepted.length
+      accepted: accepted.length, rejected: pages.length - accepted.length,
+      decisions: pages.map((page, index) => ({
+        index,
+        domain: String(page.domain || '').slice(0, 180),
+        title: String(page.pageTitle || page.title || '').slice(0, 180),
+        relevant: reviewed.get(index)?.relevant === true,
+        reason: String(reviewed.get(index)?.reason || 'No review reason returned').slice(0, 240)
+      }))
     }));
     return accepted;
   } catch (error) {
