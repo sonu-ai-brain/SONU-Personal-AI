@@ -6,26 +6,58 @@ import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3000;
 const MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 const ACCESS_KEY = process.env.ACCESS_KEY || '';
 const TZ = process.env.TZ_NAME || 'Asia/Kolkata';
 const MAX_TOOL_ROUNDS = 6;
-const DATA_DIR = path.join(__dirname, 'data');
-fs.mkdirSync(DATA_DIR, { recursive: true });
-const DB_FILE = path.join(DATA_DIR, 'db.json');
+const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\\/$/, '');
+const SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY || '';
+const SONU_OWNER_ID = process.env.SONU_OWNER_ID || 'sonu-owner-v1';
+const databaseConfigured = !!(SUPABASE_URL && SUPABASE_SECRET_KEY);
 
-function loadDB() {
-  try {
-    const d = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
-    return { memories: d.memories || [], tasks: d.tasks || [] };
-  } catch { return { memories: [], tasks: [] }; }
+async function dbRequest(table, method = 'GET', filters = {}, body = null) {
+  if (!databaseConfigured) throw new Error('Supabase database environment is not configured.');
+  const url = new URL(SUPABASE_URL + '/rest/v1/' + table);
+  for (const [key, value] of Object.entries(filters)) url.searchParams.set(key, value);
+  const headers = {
+    apikey: SUPABASE_SECRET_KEY,
+    Authorization: 'Bearer ' + SUPABASE_SECRET_KEY,
+    Accept: 'application/json'
+  };
+  if (body !== null) {
+    headers['Content-Type'] = 'application/json';
+    headers.Prefer = 'return=representation';
+  }
+  const response = await fetch(url, {
+    method,
+    headers,
+    body: body === null ? undefined : JSON.stringify(body)
+  });
+  const raw = await response.text();
+  if (!response.ok) throw new Error('Supabase ' + method + ' ' + table + ' failed (' + response.status + '): ' + raw.slice(0, 500));
+  return raw ? JSON.parse(raw) : [];
 }
-function saveDB(d) {
-  const tmp = DB_FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(d, null, 2));
-  fs.renameSync(tmp, DB_FILE);
+
+async function loadDB() {
+  const [memories, tasks] = await Promise.all([
+    dbRequest('sonu_memories', 'GET', {
+      select: 'id,fact,created_at',
+      owner_id: 'eq.' + SONU_OWNER_ID,
+      order: 'created_at.asc'
+    }),
+    dbRequest('sonu_tasks', 'GET', {
+      select: 'id,title,due,done,created_at',
+      owner_id: 'eq.' + SONU_OWNER_ID,
+      order: 'created_at.asc'
+    })
+  ]);
+  return {
+    memories: memories.map(m => ({ id: m.id, fact: m.fact, at: m.created_at })),
+    tasks: tasks.map(t => ({ id: t.id, title: t.title, due: t.due, done: t.done }))
+  };
 }
 const newId = () => crypto.randomBytes(8).toString('hex');
 const nowStr = () => new Date().toLocaleString('bn-BD', { timeZone: TZ, dateStyle: 'full', timeStyle: 'short' });
@@ -45,40 +77,54 @@ const tools = [
     input_schema: { type: 'object', properties: {} } }
 ];
 
-function runTool(name, input) {
-  const db = loadDB();
+async function runTool(name, input) {
   switch (name) {
     case 'remember': {
       const fact = String(input?.fact || '').trim().slice(0, 500);
       if (!fact) return 'তথ্য খালি।';
-      if (db.memories.some(m => m.fact === fact)) return 'এই তথ্য আগে থেকেই আছে।';
-      db.memories.push({ id: newId(), fact, at: new Date().toISOString() });
-      saveDB(db); return 'মেমোরিতে সংরক্ষণ করেছি।';
+      const existing = await dbRequest('sonu_memories', 'GET', {
+        select: 'id', owner_id: 'eq.' + SONU_OWNER_ID, fact: 'eq.' + fact, limit: '1'
+      });
+      if (existing.length) return 'এই তথ্য আগে থেকেই আছে।';
+      const id = newId();
+      await dbRequest('sonu_memories', 'POST', {}, {
+        id, owner_id: SONU_OWNER_ID, fact
+      });
+      return 'মেমোরিতে সংরক্ষণ করেছি।';
     }
     case 'forget': {
-      const count = db.memories.length;
-      db.memories = db.memories.filter(m => m.id !== input?.id);
-      saveDB(db); return db.memories.length < count ? 'মেমোরি মুছে দিয়েছি।' : 'মেমোরি পাওয়া যায়নি।';
+      const removed = await dbRequest('sonu_memories', 'DELETE', {
+        id: 'eq.' + String(input?.id || ''),
+        owner_id: 'eq.' + SONU_OWNER_ID,
+        select: 'id'
+      });
+      return removed.length ? 'মেমোরি মুছে দিয়েছি।' : 'মেমোরি পাওয়া যায়নি।';
     }
     case 'add_task': {
       const title = String(input?.title || '').trim().slice(0, 300);
       if (!title) return 'কাজের নাম খালি।';
-      const task = { id: newId(), title, due: input?.due || null, done: false };
-      db.tasks.push(task); saveDB(db); return 'কাজ যোগ হয়েছে। আইডি: ' + task.id;
+      const task = { id: newId(), owner_id: SONU_OWNER_ID, title, due: input?.due ? String(input.due).slice(0, 200) : null, done: false };
+      await dbRequest('sonu_tasks', 'POST', {}, task);
+      return 'কাজ যোগ হয়েছে। আইডি: ' + task.id;
     }
-    case 'list_tasks': return db.tasks.length ? JSON.stringify(db.tasks) : 'কোনো কাজ নেই।';
+    case 'list_tasks': {
+      const db = await loadDB();
+      return db.tasks.length ? JSON.stringify(db.tasks) : 'কোনো কাজ নেই।';
+    }
     case 'complete_task': {
-      const task = db.tasks.find(t => t.id === input?.id);
-      if (!task) return 'এই কাজটি পাওয়া যায়নি।';
-      task.done = true; saveDB(db); return 'কাজ সম্পন্ন হয়েছে।';
+      const rows = await dbRequest('sonu_tasks', 'PATCH', {
+        id: 'eq.' + String(input?.id || ''),
+        owner_id: 'eq.' + SONU_OWNER_ID,
+        select: 'id'
+      }, { done: true });
+      return rows.length ? 'কাজ সম্পন্ন হয়েছে।' : 'এই কাজটি পাওয়া যায়নি।';
     }
     case 'get_datetime': return nowStr() + ' (' + TZ + ')';
     default: return 'অজানা টুল।';
   }
 }
-
-function buildSystem() {
-  const db = loadDB();
+async function buildSystem() {
+  const db = await loadDB();
   const memories = db.memories.slice(-100).map(m => '- [' + m.id + '] ' + m.fact).join('\n') || '(কিছু নেই)';
   const tasks = db.tasks.filter(t => !t.done).map(t =>
     '- [' + t.id + '] ' + t.title + (t.due ? ' (সময়: ' + t.due + ')' : '')
@@ -124,23 +170,37 @@ app.get('/api/health', (req, res) => {
     auth: !!ACCESS_KEY,
     accessKeyValid,
     model: MODEL,
-    apiKeyConfigured: !!(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY)
+    apiKeyConfigured: !!(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY),
+    databaseConfigured
   });
 });
-app.get('/api/memories', auth, (_req, res) => res.json(loadDB().memories));
-app.delete('/api/memories/:id', auth, (req, res) => {
-  const db = loadDB(); db.memories = db.memories.filter(m => m.id !== req.params.id);
-  saveDB(db); res.json({ ok: true });
+app.get('/api/memories', auth, async (_req, res) => {
+  try { res.json((await loadDB()).memories); }
+  catch (error) { console.error('Memory read failed:', error.message); res.status(503).json({ error: 'মেমোরি ডেটাবেসে সংযোগ করা যাচ্ছে না।' }); }
 });
-app.get('/api/tasks', auth, (_req, res) => res.json(loadDB().tasks));
-app.post('/api/tasks/:id/toggle', auth, (req, res) => {
-  const db = loadDB(); const task = db.tasks.find(t => t.id === req.params.id);
-  if (!task) return res.status(404).json({ error: 'কাজ পাওয়া যায়নি।' });
-  task.done = !task.done; saveDB(db); res.json({ ok: true, task });
+app.delete('/api/memories/:id', auth, async (req, res) => {
+  try {
+    await dbRequest('sonu_memories', 'DELETE', { id: 'eq.' + req.params.id, owner_id: 'eq.' + SONU_OWNER_ID });
+    res.json({ ok: true });
+  } catch (error) { console.error('Memory delete failed:', error.message); res.status(503).json({ error: 'মেমোরি মুছতে সমস্যা হয়েছে।' }); }
 });
-app.delete('/api/tasks/:id', auth, (req, res) => {
-  const db = loadDB(); db.tasks = db.tasks.filter(t => t.id !== req.params.id);
-  saveDB(db); res.json({ ok: true });
+app.get('/api/tasks', auth, async (_req, res) => {
+  try { res.json((await loadDB()).tasks); }
+  catch (error) { console.error('Task read failed:', error.message); res.status(503).json({ error: 'কাজের তালিকা পড়তে সমস্যা হয়েছে।' }); }
+});
+app.post('/api/tasks/:id/toggle', auth, async (req, res) => {
+  try {
+    const rows = await dbRequest('sonu_tasks', 'GET', { id: 'eq.' + req.params.id, owner_id: 'eq.' + SONU_OWNER_ID, select: 'id,title,due,done' });
+    if (!rows.length) return res.status(404).json({ error: 'কাজ পাওয়া যায়নি।' });
+    const updated = await dbRequest('sonu_tasks', 'PATCH', { id: 'eq.' + req.params.id, owner_id: 'eq.' + SONU_OWNER_ID, select: 'id,title,due,done' }, { done: !rows[0].done });
+    res.json({ ok: true, task: updated[0] });
+  } catch (error) { console.error('Task update failed:', error.message); res.status(503).json({ error: 'কাজ আপডেট করতে সমস্যা হয়েছে।' }); }
+});
+app.delete('/api/tasks/:id', auth, async (req, res) => {
+  try {
+    await dbRequest('sonu_tasks', 'DELETE', { id: 'eq.' + req.params.id, owner_id: 'eq.' + SONU_OWNER_ID });
+    res.json({ ok: true });
+  } catch (error) { console.error('Task delete failed:', error.message); res.status(503).json({ error: 'কাজ মুছতে সমস্যা হয়েছে।' }); }
 });
 
 let client;
@@ -169,6 +229,7 @@ app.post('/api/chat', auth, async (req, res) => {
   if (!msgs.length) return res.status(400).json({ error: 'কোনো বার্তা পাওয়া যায়নি।' });
   const gemini = getClient();
   if (!gemini) return res.status(503).json({ error: 'সার্ভারে GEMINI_API_KEY সেট করা নেই।' });
+  if (!databaseConfigured) return res.status(503).json({ error: 'সার্ভারে Supabase database সেট করা নেই।' });
   res.set({
     'Content-Type': 'text/event-stream; charset=utf-8',
     'Cache-Control': 'no-cache, no-transform',
@@ -180,7 +241,7 @@ app.post('/api/chat', auth, async (req, res) => {
   let disconnected = false;
   res.on('close', () => { disconnected = true; });
   try {
-    const system = buildSystem();
+    const system = await buildSystem();
     const contents = msgs.map(m => ({
       role: m.role === 'assistant' ? 'model' : 'user',
       parts: [{ text: m.content }]
@@ -215,7 +276,7 @@ app.post('/api/chat', auth, async (req, res) => {
         const call = part.functionCall;
         send({ type: 'tool', name: call.name });
         let output;
-        try { output = runTool(call.name, call.args || {}); }
+        try { output = await runTool(call.name, call.args || {}); }
         catch (error) { output = 'টুলে সমস্যা হয়েছে: ' + error.message; }
         resultParts.push({
           functionResponse: {
