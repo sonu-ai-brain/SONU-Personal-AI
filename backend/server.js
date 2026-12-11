@@ -358,29 +358,91 @@ function extractSearchResults(html, provider, query) {
 }
 async function searchWithProvider(provider, query) {
   const startedAt = Date.now();
+  const headers = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+    'Accept': 'text/html,application/xhtml+xml,application/json'
+  };
+
+  // Google results are accessed through SerpApi's Google engine.
+  // API credentials stay on the server and are never sent to the Android app.
+  if (provider === 'Google') {
+    if (!process.env.SERPAPI_API_KEY) throw new Error('SERPAPI_API_KEY সেট করা নেই।');
+    const endpoint = new URL('https://serpapi.com/search.json');
+    endpoint.searchParams.set('engine', 'google');
+    endpoint.searchParams.set('q', query);
+    endpoint.searchParams.set('api_key', process.env.SERPAPI_API_KEY);
+    endpoint.searchParams.set('google_domain', 'google.co.in');
+    endpoint.searchParams.set('gl', 'in');
+    endpoint.searchParams.set('hl', 'bn');
+    const response = await fetch(endpoint, { headers, signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error('Google via SerpApi HTTP ' + response.status);
+    const data = await response.json();
+    const results = (data.organic_results || []).map(item => {
+      try {
+        const url = new URL(item.link);
+        if (url.protocol !== 'https:' || !item.title) return null;
+        return { title: cleanSearchText(item.title).slice(0, 300), url: url.href,
+          domain: url.hostname.toLowerCase().replace(/^www\\./, ''),
+          snippet: cleanSearchText(item.snippet || '').slice(0, 700),
+          foundBy: [query], providers: ['Google'] };
+      } catch (_) { return null; }
+    }).filter(Boolean);
+    if (!results.length) throw new Error('Google কোনো organic ফলাফল ফেরত দেয়নি।');
+    console.log('[SONU-SEARCH] provider_success', JSON.stringify({ provider, host: 'serpapi.com', status: response.status, results: results.length, ms: Date.now() - startedAt }));
+    return results;
+  }
+
+  // Brave has an independent web index and requires a server-side subscription token.
+  if (provider === 'Brave') {
+    if (!process.env.BRAVE_SEARCH_API_KEY) throw new Error('BRAVE_SEARCH_API_KEY সেট করা নেই।');
+    const endpoint = new URL('https://api.search.brave.com/res/v1/web/search');
+    endpoint.searchParams.set('q', query);
+    endpoint.searchParams.set('country', 'IN');
+    endpoint.searchParams.set('search_lang', 'bn');
+    endpoint.searchParams.set('count', '10');
+    const response = await fetch(endpoint, {
+      headers: { 'Accept': 'application/json', 'X-Subscription-Token': process.env.BRAVE_SEARCH_API_KEY },
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!response.ok) throw new Error('Brave Search HTTP ' + response.status);
+    const data = await response.json();
+    const results = (data.web?.results || []).map(item => {
+      try {
+        const url = new URL(item.url);
+        if (url.protocol !== 'https:' || !item.title) return null;
+        return { title: cleanSearchText(item.title).slice(0, 300), url: url.href,
+          domain: url.hostname.toLowerCase().replace(/^www\\./, ''),
+          snippet: cleanSearchText(item.description || '').slice(0, 700),
+          foundBy: [query], providers: ['Brave'] };
+      } catch (_) { return null; }
+    }).filter(Boolean);
+    if (!results.length) throw new Error('Brave কোনো web ফলাফল ফেরত দেয়নি।');
+    console.log('[SONU-SEARCH] provider_success', JSON.stringify({ provider, host: 'api.search.brave.com', status: response.status, results: results.length, ms: Date.now() - startedAt }));
+    return results;
+  }
+
   const endpoints = provider === 'Google News'
-    ? ['https://news.google.com/rss/search?q=' + encodeURIComponent(query) + '&hl=en-IN&gl=IN&ceid=IN:en']
-    : [
-        'https://www.bing.com/search?format=rss&q=' + encodeURIComponent(query) + '&setlang=en-IN',
-        'https://www.bing.com/search?q=' + encodeURIComponent(query) + '&setlang=en-IN'
-      ];
+    ? ['https://news.google.com/rss/search?q=' + encodeURIComponent(query) + '&hl=bn&gl=IN&ceid=IN:bn']
+    : provider === 'DuckDuckGo'
+      ? ['https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query)]
+      : [
+          'https://www.bing.com/search?format=rss&q=' + encodeURIComponent(query) + '&setlang=en-IN',
+          'https://www.bing.com/search?q=' + encodeURIComponent(query) + '&setlang=en-IN'
+        ];
   const failures = [];
   for (const endpoint of endpoints) {
     try {
-      const response = await fetch(endpoint, {
-        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36', 'Accept': 'text/html,application/xhtml+xml' },
-        signal: AbortSignal.timeout(15000)
-      });
+      const response = await fetch(endpoint, { headers, signal: AbortSignal.timeout(15000) });
       if (!response.ok) throw new Error('HTTP ' + response.status);
       const contentType = response.headers.get('content-type') || '';
-      if (!/text\/html|application\/xhtml\+xml|application\/rss\+xml|application\/xml|text\/xml/i.test(contentType)) throw new Error('অপ্রত্যাশিত Content-Type: ' + contentType);
+      if (!/text\\/html|application\\/xhtml\\+xml|application\\/rss\\+xml|application\\/xml|text\\/xml/i.test(contentType)) throw new Error('অপ্রত্যাশিত Content-Type: ' + contentType);
       const html = await readLimitedBody(response, 1200000);
       const results = extractSearchResults(html, provider, query);
       if (results.length) {
         console.log('[SONU-SEARCH] provider_success', JSON.stringify({ provider, host: new URL(endpoint).hostname, status: response.status, results: results.length, ms: Date.now() - startedAt }));
         return results;
       }
-      const pageTitle = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [,''])[1];
+      const pageTitle = (html.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i) || [,''])[1];
       const markers = ['b_algo','result__a','result-link','captcha','verify you are human'].filter(x => html.toLowerCase().includes(x));
       throw new Error('HTML এসেছে (' + html.length + ' bytes), কিন্তু ফলাফল পার্স হয়নি; title=' + cleanSearchText(pageTitle).slice(0,100) + '; markers=' + markers.join(','));
     } catch (error) {
@@ -494,7 +556,11 @@ async function searchWeb(queriesInput, userPrompt = '') {
   const queries = (Array.isArray(queriesInput) ? queriesInput : [queriesInput])
     .map(q => String(q || '').trim().slice(0, 300)).filter(Boolean).slice(0, 4);
   const studyIntent = isStudyIntent(userPrompt);
-  const providersToUse = studyIntent ? ['Bing'] : ['Bing', 'Google News'];
+  // Always use two independent keyless indexes; add Google and Brave when credentials exist.
+  const providersToUse = ['Bing', 'DuckDuckGo'];
+  if (process.env.SERPAPI_API_KEY) providersToUse.push('Google');
+  if (process.env.BRAVE_SEARCH_API_KEY) providersToUse.push('Brave');
+  if (!studyIntent) providersToUse.push('Google News');
 
   if (queries.length < 2) {
     console.warn('[SONU-SEARCH] rejected_invalid_query_count', JSON.stringify({ count: queries.length }));
@@ -505,10 +571,9 @@ async function searchWeb(queriesInput, userPrompt = '') {
 
   const collected = new Map();
   const searchErrors = [];
-  const providerStats = {
-    Bing: { attempts: 0, successes: 0, results: 0 },
-    'Google News': { attempts: 0, successes: 0, results: 0 }
-  };
+  const providerStats = Object.fromEntries(
+    providersToUse.map(provider => [provider, { attempts: 0, successes: 0, results: 0 }])
+  );
 
   // Study questions use general web search, not a news-only index.
   // Current/general news questions use Bing plus Google News RSS.
@@ -579,12 +644,11 @@ async function searchWeb(queriesInput, userPrompt = '') {
   // Gemini evaluates the meaning of readable original-page content.
   const candidates = rawCandidates;
   const rejectedByTopic = rawCandidates.length - candidates.length;
-  console.log('[SONU-SEARCH] discovery_complete', JSON.stringify({ mode: studyIntent ? 'study' : 'general', bing: providerStats.Bing, googleNews: providerStats['Google News'], rawResults: rawCandidates.length, relevantResults: candidates.length, rejectedByTopic, errors: searchErrors.length, ms: Date.now() - searchStartedAt }));
+  console.log('[SONU-SEARCH] discovery_complete', JSON.stringify({ mode: studyIntent ? 'study' : 'general', providers: providerStats, rawResults: rawCandidates.length, relevantResults: candidates.length, rejectedByTopic, errors: searchErrors.length, ms: Date.now() - searchStartedAt }));
   if (!candidates.length) {
     return [
       'কোনো বিষয়-প্রাসঙ্গিক সার্চ ফলাফল পাওয়া যায়নি; ভুল বিষয়ের পৃষ্ঠা প্রমাণ হিসেবে ব্যবহার করা হয়নি।',
-      'Google News: ' + JSON.stringify(providerStats['Google News']),
-      'Bing: ' + JSON.stringify(providerStats.Bing),
+      'Search providers: ' + JSON.stringify(providerStats),
       'ত্রুটি: ' + (searchErrors.join(' | ') || 'কোনো ফলাফল ফেরত আসেনি')
     ].join('\n');
   }
