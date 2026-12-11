@@ -517,9 +517,9 @@ public class MainActivity extends Activity {
         }, 1400);
     }
 
-    // Embedded recognition service: no separate Google microphone popup Activity.
+    // Restore the phone's proven Google speech popup recognizer for Bengali input.
     private void listen() {
-        if (busy || listening || (!handsFree && isFinishing())) return;
+        if (busy || (!handsFree && isFinishing())) return;
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, VOICE);
@@ -529,59 +529,33 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "এই ফোনে Speech Recognition পাওয়া যাচ্ছে না", Toast.LENGTH_LONG).show();
             return;
         }
+        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-IN");
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "bn-IN");
+        intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "সোনুকে বাংলায় আপনার কথা বলুন");
+        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
         try {
-            if (speechRecognizer == null) {
-                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
-                speechRecognizer.setRecognitionListener(new RecognitionListener() {
-                    @Override public void onReadyForSpeech(Bundle params) {
-                        listening = true;
-                        if (status != null) status.setText("সোনু শুনছে... কথা বলুন");
-                    }
-                    @Override public void onBeginningOfSpeech() { }
-                    @Override public void onRmsChanged(float rmsdB) { }
-                    @Override public void onBufferReceived(byte[] buffer) { }
-                    @Override public void onEndOfSpeech() {
-                        if (status != null) status.setText("কথা বুঝে নিচ্ছে...");
-                    }
-                    @Override public void onError(int error) {
-                        resetSpeechRecognizer();
-                        if (status != null) status.setText(speechErrorText(error));
-                        if (handsFree && !busy &&
-                                (error == SpeechRecognizer.ERROR_NO_MATCH ||
-                                 error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) {
-                            retryHandsFreeListening();
-                        } else if (handsFree) {
-                            handsFree = false;
-                            updateHandsFreeButton();
-                            Toast.makeText(MainActivity.this, speechErrorText(error), Toast.LENGTH_LONG).show();
-                        }
-                    }
-                    @Override public void onResults(Bundle results) {
-                        listening = false;
-                        handleRecognizedSpeech(results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION));
-                    }
-                    @Override public void onPartialResults(Bundle partialResults) { }
-                    @Override public void onEvent(int eventType, Bundle params) { }
-                });
-            }
-            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-IN");
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "bn-IN");
-            intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-            intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
-            intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 5000);
-            intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 4000);
-            listening = true;
-            speechRecognizer.startListening(intent);
+            startActivityForResult(intent, VOICE);
         } catch (Exception e) {
-            resetSpeechRecognizer();
-            if (status != null) status.setText("মাইক চালু হয়নি: " + e.getClass().getSimpleName());
-            if (handsFree) {
-                handsFree = false;
-                updateHandsFreeButton();
+            Toast.makeText(this, "ভয়েস পরিষেবা চালু করা গেল না", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == VOICE) {
+            listening = false;
+            if (resultCode == RESULT_OK && data != null) {
+                ArrayList<String> results = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+                handleRecognizedSpeech(results);
+            } else if (handsFree && !busy) {
+                retryHandsFreeListening();
+            } else if (status != null) {
+                status.setText("কথা শোনা যায়নি—আবার মাইক চাপুন");
             }
-            Toast.makeText(this, "মাইক্রোফোন চালু হয়নি। আবার একবার চাপুন।", Toast.LENGTH_LONG).show();
         }
     }
 
