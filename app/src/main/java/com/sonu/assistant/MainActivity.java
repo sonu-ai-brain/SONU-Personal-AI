@@ -727,8 +727,31 @@ public class MainActivity extends Activity {
                 : "https://www.google.com/search?q=" + encoded;
         if ("youtube".equals(target)) {
             openYoutubeSearch(url);
+        } else if ("facebook".equals(target)) {
+            openFacebookSearch(url);
         } else {
-            openWebUrl(url, target.equals("facebook") ? "Facebook" : "Google");
+            openWebUrl(url, "Google");
+        }
+    }
+
+    // Prefer the installed Facebook app for search results; fall back to a browser.
+    private void openFacebookSearch(String url) {
+        try {
+            Intent appIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            appIntent.setPackage("com.facebook.katana");
+            appIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                startActivity(appIntent);
+            } catch (Exception appError) {
+                Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                startActivity(browserIntent);
+            }
+            String answer = "Facebook-এ সার্চ ফলাফল খোলা হচ্ছে।";
+            appendChat("সোনু", answer);
+            addMessage("assistant", answer);
+        } catch (Exception e) {
+            appendChat("সোনু", "Facebook সার্চ খোলা যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করুন।");
+            addMessage("assistant", "Facebook সার্চ খোলা যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করুন।");
         }
     }
 
