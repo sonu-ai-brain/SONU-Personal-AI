@@ -312,6 +312,18 @@ function extractSearchResults(html, provider, query) {
     } catch (_) {}
   };
 
+  // Prefer structured Bing RSS items when available; fall back to HTML parsing.
+  if (provider === 'Bing' && /<(?:rss|feed|channel)\b/i.test(html)) {
+    for (const item of html.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)) {
+      const block = item[1];
+      const title = (block.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i) || [,''])[1];
+      const link = (block.match(/<link\b[^>]*>([\s\S]*?)<\/link>/i) || [,''])[1];
+      const description = (block.match(/<description\b[^>]*>([\s\S]*?)<\/description>/i) || [,''])[1];
+      if (link) add(cleanSearchText(link), title, description);
+    }
+    if (found.length) return found;
+  }
+
   const anchors = [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)];
   if (provider === 'Bing') {
     // Bing result markup varies; use organic h2 anchors first, then b_algo-contained links.
@@ -351,7 +363,10 @@ async function searchWithProvider(provider, query) {
         'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query) + '&kl=in-en',
         'https://lite.duckduckgo.com/lite/?q=' + encodeURIComponent(query)
       ]
-    : ['https://www.bing.com/search?q=' + encodeURIComponent(query) + '&setlang=en-IN'];
+    : [
+        'https://www.bing.com/search?format=rss&q=' + encodeURIComponent(query) + '&setlang=en-IN',
+        'https://www.bing.com/search?q=' + encodeURIComponent(query) + '&setlang=en-IN'
+      ];
   const failures = [];
   for (const endpoint of endpoints) {
     try {
@@ -361,7 +376,7 @@ async function searchWithProvider(provider, query) {
       });
       if (!response.ok) throw new Error('HTTP ' + response.status);
       const contentType = response.headers.get('content-type') || '';
-      if (!/text\/html|application\/xhtml\+xml/i.test(contentType)) throw new Error('অপ্রত্যাশিত Content-Type: ' + contentType);
+      if (!/text\/html|application\/xhtml\+xml|application\/rss\+xml|application\/xml|text\/xml/i.test(contentType)) throw new Error('অপ্রত্যাশিত Content-Type: ' + contentType);
       const html = await readLimitedBody(response, 1200000);
       const results = extractSearchResults(html, provider, query);
       if (results.length) {
