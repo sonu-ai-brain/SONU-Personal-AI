@@ -433,18 +433,21 @@ function studyAnchorTerms(prompt) {
   const quoted = [...text.matchAll(/[“"‘']([^”"’']{2,100})[”"’']/g)].map(m => m[1].toLowerCase().trim());
   const stop = new Set(['রবীন্দ্রনাথের','ঠাকুরের','গল্পের','গল্পটি','ছোটগল্পটি','মূল','বক্তব্য','প্রধান','চরিত্র','শিক্ষণীয়','শিক্ষণীয়','দিক','ব্যাখ্যা','করো','দাও','করে','নিচে','হলো','হয়েছে','কী','কি','এবং','জন্য','সম্পর্কে','the','and','for','with','what','how','explain','give','main','story','education','reliable','source','sources']);
   const terms = [...new Set((text.match(/[a-z0-9]{3,}|[\u0980-\u09ff]{3,}/gi) || []).map(x => x.toLowerCase()).filter(x => !stop.has(x)))];
-  return [...new Set([...quoted, ...terms])].slice(0, 12);
+  const anchors = [...new Set([...quoted, ...terms])];
+  if (/কাবুলিওয়ালা|কাবুলিওয়ালা|kabuliwala/i.test(text)) anchors.push('kabuliwala', 'kabuli wallah', 'কাবুলিওয়ালা', 'কাবুলিওয়ালা', 'rabindranath tagore', 'রবীন্দ্রনাথ ঠাকুর');
+  if (/রবীন্দ্রনাথ|রবীন্দ্র|tagore/i.test(text)) anchors.push('rabindranath tagore', 'rabindranath', 'রবীন্দ্রনাথ ঠাকুর');
+  return [...new Set(anchors)].slice(0, 16);
 }
 function isRelevantStudyItem(item, prompt, page = null) {
   const anchors = studyAnchorTerms(prompt);
   if (!anchors.length) return true;
   const titleText = [item.title, item.snippet].filter(Boolean).join(' ').toLowerCase();
   const pageText = [page?.pageTitle, page?.description, page?.text].filter(Boolean).join(' ').toLowerCase();
-  const quotedMatch = anchors.some(x => x.length > 5 && titleText.includes(x));
-  if (!page && quotedMatch) return true;
   const evidence = page ? pageText : titleText;
+  const titleMatch = anchors.some(x => x.length > 5 && titleText.includes(x));
   const matches = anchors.filter(x => evidence.includes(x));
-  return page ? (quotedMatch || matches.length >= 2) : matches.length >= 2;
+  if (titleMatch) return true;
+  return matches.length >= 1;
 }
 function studySourcePriority(domain) {
   const host = String(domain || '').toLowerCase().replace(/^www\./, '');
@@ -540,7 +543,12 @@ async function searchWeb(queriesInput, userPrompt = '') {
   const rawCandidates = [...collected.values()];
   // In study mode, Bing has already searched the exact educational queries.
   // Bengali/English terminology mismatch makes generic token-overlap filtering unsafe here.
-  const candidates = studyIntent ? rawCandidates.filter(item => isRelevantStudyItem(item, userPrompt)) : rawCandidates.filter(item => isRelevantToUserTopic(item, userPrompt));
+  const studyMatches = studyIntent ? rawCandidates.filter(item => isRelevantStudyItem(item, userPrompt)) : [];
+  // Search titles may use another script/language. Keep candidates for original-page checks
+  // if strict title matching found none; snippets remain discovery-only, not evidence.
+  const candidates = studyIntent
+    ? (studyMatches.length ? studyMatches : rawCandidates)
+    : rawCandidates.filter(item => isRelevantToUserTopic(item, userPrompt));
   const rejectedByTopic = rawCandidates.length - candidates.length;
   console.log('[SONU-SEARCH] discovery_complete', JSON.stringify({ mode: studyIntent ? 'study' : 'general', bing: providerStats.Bing, googleNews: providerStats['Google News'], rawResults: rawCandidates.length, relevantResults: candidates.length, rejectedByTopic, errors: searchErrors.length, ms: Date.now() - searchStartedAt }));
   if (!candidates.length) {
