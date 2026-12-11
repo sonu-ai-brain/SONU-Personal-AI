@@ -470,12 +470,20 @@ public class MainActivity extends Activity {
         handsFree = !handsFree;
         updateHandsFreeButton();
         if (handsFree) {
-            Toast.makeText(this, "হ্যান্ডস-ফ্রি চালু। কথা বলুন; বন্ধ করতে বোতাম চাপুন বা ‘হ্যান্ডস-ফ্রি বন্ধ’ বলুন।", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "হ্যান্ডস-ফ্রি চালু। প্রস্তুত হলে কথা বলুন; বন্ধ করতে বোতাম চাপুন বা ‘হ্যান্ডস-ফ্রি বন্ধ’ বলুন।", Toast.LENGTH_LONG).show();
             listen();
         } else {
             mainHandler.removeCallbacksAndMessages(null);
             Toast.makeText(this, "হ্যান্ডস-ফ্রি বন্ধ হয়েছে", Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private void retryHandsFreeListening() {
+        if (!handsFree || busy || isFinishing()) return;
+        mainHandler.removeCallbacksAndMessages(null);
+        mainHandler.postDelayed(() -> {
+            if (handsFree && !busy && !isFinishing()) listen();
+        }, 1200);
     }
 
     private void listen() {
@@ -535,13 +543,12 @@ public class MainActivity extends Activity {
                 input.setText(spoken);
                 send();
             } else if (handsFree) {
-                handsFree = false;
-                updateHandsFreeButton();
+                // Silence/no speech is not a reason to turn hands-free off.
+                retryHandsFreeListening();
             }
         } else if (requestCode == VOICE && handsFree) {
-            // Back/cancel from the speech screen stops the listening loop.
-            handsFree = false;
-            updateHandsFreeButton();
+            // Speech service may close after a pause; keep hands-free active and retry.
+            retryHandsFreeListening();
         }
     }
 
