@@ -270,6 +270,37 @@ async function fetchOriginalPage(rawUrl) {
   }
   throw new Error('মূল পৃষ্ঠা খোলা যায়নি।');
 }
+
+async function fetchPageWithFallback(rawUrl) {
+  try {
+    return { ...(await fetchOriginalPage(rawUrl)), extractionMethod: 'direct' };
+  } catch (directError) {
+    const original = await validatePublicWebUrl(rawUrl);
+    const readerUrl = new URL('https://r.jina.ai/https://' + original.host + original.pathname + original.search);
+    const response = await fetch(readerUrl, {
+      headers: { 'Accept': 'text/plain', 'User-Agent': 'SONUAssistant/1.0' },
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!response.ok) throw new Error('মূল পৃষ্ঠা ও বিকল্প পাঠ—দুটিই ব্যর্থ: ' + directError.message + '; reader HTTP ' + response.status);
+    const content = await readLimitedBody(response, 1500000);
+    const text = cleanSearchText(content).slice(0, 9000);
+    if (text.length < 150) throw new Error('মূল পৃষ্ঠা ও বিকল্প পাঠ—দুটিই পর্যাপ্ত লেখা দেয়নি: ' + directError.message);
+    const heading = content.match(/^#\\s+(.+)$/m);
+    console.warn('[SONU-SEARCH] page_read_fallback_success', JSON.stringify({
+      domain: original.hostname.toLowerCase().replace(/^www\\./, ''),
+      method: 'jina_reader',
+      chars: text.length
+    }));
+    return {
+      finalUrl: original.href,
+      pageTitle: heading ? cleanSearchText(heading[1]).slice(0, 300) : '',
+      publishedAt: '',
+      description: 'বিকল্প টেক্সট রিডার দিয়ে সংগৃহীত; মূল URL থেকে যাচাই প্রয়োজন।',
+      text,
+      extractionMethod: 'reader_proxy'
+    };
+  }
+}
 function extractSearchResults(html, provider, query) {
   const found = [];
   const add = (rawHref, rawTitle, rawSnippet = '') => {
@@ -715,11 +746,17 @@ async function searchWeb(queriesInput, userPrompt = '') {
     ].join('\n');
   }
 
-  // Prefer authoritative study sources, then corroboration across independent indexes.
+  // Prefer authoritative study sources and avoid video/social pages without readable primary text.
+  if (studyIntent) {
+    const filtered = candidates.filter(item => !/(^|\\.)(youtube\\.com|youtu\\.be|facebook\\.com|instagram\\.com|tiktok\\.com)$/i.test(item.domain));
+    candidates.splice(0, candidates.length, ...filtered);
+  }
   candidates.sort((a, b) => {
     const authority = studyIntent ? studySourcePriority(b.domain) - studySourcePriority(a.domain) : 0;
     if (authority) return authority;
-    return (b.providers?.length || 0) - (a.providers?.length || 0);
+    const providerSupport = (b.providers?.length || 0) - (a.providers?.length || 0);
+    if (providerSupport) return providerSupport;
+    return (b.snippet?.length || 0) - (a.snippet?.length || 0);
   });
   // একই ডোমেইনের ফলাফল সীমিত রেখে বিভিন্ন উৎসকে অগ্রাধিকার।
   const selected = [];
@@ -729,12 +766,12 @@ async function searchWeb(queriesInput, userPrompt = '') {
     if (count >= 2) continue;
     selected.push(item);
     domainCounts.set(item.domain, count + 1);
-    if (selected.length >= 10) break;
+    if (selected.length >= 14) break;
   }
 
   // মূল পৃষ্ঠা পড়া সমান্তরালে হয়; একটি পৃষ্ঠা ব্যর্থ হলে অন্যগুলো চলবে।
   const pageOutcomes = await Promise.allSettled(
-    selected.map(item => fetchOriginalPage(item.url))
+    selected.map(item => fetchPageWithFallback(item.url))
   );
   const pages = pageOutcomes.map((outcome, index) => {
     const item = selected[index];
