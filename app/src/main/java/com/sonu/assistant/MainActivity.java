@@ -70,6 +70,11 @@ public class MainActivity extends Activity {
                 }
                 ttsReady = language != TextToSpeech.LANG_MISSING_DATA &&
                         language != TextToSpeech.LANG_NOT_SUPPORTED;
+                if (ttsReady) {
+                    selectNaturalBengaliVoice();
+                    tts.setSpeechRate(0.94f);
+                    tts.setPitch(1.02f);
+                }
                 tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                     @Override public void onStart(String utteranceId) { }
                     @Override public void onDone(String utteranceId) {
@@ -359,6 +364,45 @@ public class MainActivity extends Activity {
         clean = clean.replaceAll("(?m)^\\s*[-+•]\\s+", "");
         clean = clean.replaceAll("[ \\t]+", " ");
         clean = clean.replaceAll("(?m)^\\s+", "");
+        return clean.trim();
+    }
+
+    // Prefer the best installed Bengali voice; avoid requiring network speech at runtime.
+    private void selectNaturalBengaliVoice() {
+        try {
+            Set<android.speech.tts.Voice> voices = tts.getVoices();
+            if (voices == null || voices.isEmpty()) return;
+            android.speech.tts.Voice best = null;
+            int bestScore = Integer.MIN_VALUE;
+            for (android.speech.tts.Voice voice : voices) {
+                Locale locale = voice.getLocale();
+                if (locale == null || !"bn".equalsIgnoreCase(locale.getLanguage())) continue;
+                int score = voice.getQuality() * 10;
+                if ("IN".equalsIgnoreCase(locale.getCountry())) score += 30;
+                if (!voice.isNetworkConnectionRequired()) score += 20;
+                if (voice.isNotInstalled()) score -= 100;
+                if (score > bestScore) {
+                    best = voice;
+                    bestScore = score;
+                }
+            }
+            if (best != null) tts.setVoice(best);
+        } catch (Exception ignored) {
+            // Keep Android's default Bengali voice if voice selection is unavailable.
+        }
+    }
+
+    // Prepare clean, conversational text for speech while keeping punctuation pauses.
+    private String cleanSpeechText(String value) {
+        String clean = cleanAssistantText(value);
+        clean = clean.replaceAll("https?://\\\\S+", " ");
+        clean = clean.replaceAll("(?m)^\\\\s*(?:সূত্র|Sources?|References?)\\\\s*:?\\\\s*.*$", " ");
+        clean = clean.replaceAll("(?m)^\\\\s*\\\\[?\\\\d+\\\\]?\\\\.\\\\s*", "");
+        clean = clean.replaceAll("[\\\\u200B-\\\\u200D\\\\uFEFF]", "");
+        clean = clean.replaceAll("[ \\\\t]+", " ");
+        clean = clean.replaceAll("\\\\s+([,;:!?।])", "$1");
+        clean = clean.replaceAll("([,;:!?।])(?=\\\\S)", "$1 ");
+        clean = clean.replaceAll("[.]{2,}", "…");
         return clean.trim();
     }
 
@@ -887,7 +931,7 @@ public class MainActivity extends Activity {
                             avatarView.animate().rotation(-1.2f).setDuration(440).withEndAction(() ->
                                     avatarView.animate().rotation(0f).setDuration(220).start()).start()).start();
                 }
-                tts.speak(cleanAssistantText(answer), TextToSpeech.QUEUE_FLUSH, null, "sonu");
+                tts.speak(cleanSpeechText(answer), TextToSpeech.QUEUE_FLUSH, null, "sonu");
             } else if (handsFree) {
                 mainHandler.postDelayed(() -> { if (handsFree && !busy) listen(); }, 900);
             }
