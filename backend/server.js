@@ -411,16 +411,22 @@ function isRelevantToUserTopic(item, userPrompt, page = null) {
   return terms.some(term => evidence.includes(term));
 }
 
+function isStudyIntent(prompt) {
+  return /পড়াশোনা|পড়াশোনা|শিখতে|শেখাও|পাঠ্য|পাঠ্যবই|পাঠ্যক্রম|সিলেবাস|স্কুল|পরীক্ষা|প্রশ্নোত্তর|নোটস|নোট তৈরি|কর্মশিক্ষা|work education|বাংলা সাহিত্য|বাংলা বিষয়|বাংলা বিষয়|সাহিত্য|কবিতা|গল্পের ব্যাখ্যা|উপন্যাস|লেখক পরিচিতি|ব্যাকরণ|শিক্ষা বিষয়|শিক্ষা বিষয়|শিক্ষামূলক|অধ্যায়|অধ্যায়|chapter|textbook|study|learn|homework|assignment|curriculum|syllabus|literature|poem|poetry|grammar|work education/i.test(String(prompt || ''));
+}
+
 async function searchWeb(queriesInput, userPrompt = '') {
   const queries = (Array.isArray(queriesInput) ? queriesInput : [queriesInput])
     .map(q => String(q || '').trim().slice(0, 300)).filter(Boolean).slice(0, 4);
+  const studyIntent = isStudyIntent(userPrompt);
+  const providersToUse = studyIntent ? ['Bing'] : ['Bing', 'Google News'];
 
   if (queries.length < 2) {
     console.warn('[SONU-SEARCH] rejected_invalid_query_count', JSON.stringify({ count: queries.length }));
     return 'যাচাইয়ের জন্য অন্তত দুটি আলাদা সার্চ প্রশ্ন প্রয়োজন।';
   }
   const searchStartedAt = Date.now();
-  console.log('[SONU-SEARCH] started', JSON.stringify({ queries: queries.length, providers: ['Bing', 'Google News'], jobs: queries.length * 2 }));
+  console.log('[SONU-SEARCH] started', JSON.stringify({ queries: queries.length, mode: studyIntent ? 'study' : 'general', providers: providersToUse, jobs: queries.length * providersToUse.length }));
 
   const collected = new Map();
   const searchErrors = [];
@@ -429,11 +435,11 @@ async function searchWeb(queriesInput, userPrompt = '') {
     'Google News': { attempts: 0, successes: 0, results: 0 }
   };
 
-  // সব প্রশ্ন দুই সার্চ ইঞ্জিনে একসঙ্গে পাঠানো হয়।
-  // একটি provider ব্যর্থ হলেও অন্য provider-এর ফলাফল হারায় না।
+  // Study questions use general web search, not a news-only index.
+  // Current/general news questions use Bing plus Google News RSS.
   const jobs = [];
   for (const query of queries) {
-    for (const provider of ['Bing', 'Google News']) {
+    for (const provider of providersToUse) {
       providerStats[provider].attempts++;
       jobs.push({ query, provider });
     }
@@ -495,7 +501,7 @@ async function searchWeb(queriesInput, userPrompt = '') {
   const rawCandidates = [...collected.values()];
   const candidates = rawCandidates.filter(item => isRelevantToUserTopic(item, userPrompt));
   const rejectedByTopic = rawCandidates.length - candidates.length;
-  console.log('[SONU-SEARCH] discovery_complete', JSON.stringify({ bing: providerStats.Bing, googleNews: providerStats['Google News'], rawResults: rawCandidates.length, relevantResults: candidates.length, rejectedByTopic, errors: searchErrors.length, ms: Date.now() - searchStartedAt }));
+  console.log('[SONU-SEARCH] discovery_complete', JSON.stringify({ mode: studyIntent ? 'study' : 'general', bing: providerStats.Bing, googleNews: providerStats['Google News'], rawResults: rawCandidates.length, relevantResults: candidates.length, rejectedByTopic, errors: searchErrors.length, ms: Date.now() - searchStartedAt }));
   if (!candidates.length) {
     return [
       'কোনো বিষয়-প্রাসঙ্গিক সার্চ ফলাফল পাওয়া যায়নি; ভুল বিষয়ের পৃষ্ঠা প্রমাণ হিসেবে ব্যবহার করা হয়নি।',
@@ -563,7 +569,7 @@ async function searchWeb(queriesInput, userPrompt = '') {
 
   console.log('[SONU-SEARCH] completed', JSON.stringify({ rawResults: rawCandidates.length, relevantResults: candidates.length, rejectedByTopic, pagesAttempted: pages.length, readablePages: readable.length, irrelevantReadablePages: irrelevantReadable, relevantReadablePages: relevantReadable.length, independentDomains: domains.length, ms: Date.now() - searchStartedAt }));
   return [
-    'সমন্বিত ওয়েব গবেষণার প্রমাণ (Bing + Google News RSS সমান্তরাল সার্চ):',
+    studyIntent ? 'পড়াশোনার জন্য ওয়েব গবেষণার প্রমাণ (Bing সাধারণ ওয়েব সার্চ):' : 'সমন্বিত ওয়েব গবেষণার প্রমাণ (Bing + Google News RSS):',
     'ব্যবহৃত সার্চ প্রশ্ন: ' + queries.join(' || '),
     'Google News: ' + JSON.stringify(providerStats['Google News']),
     'Bing: ' + JSON.stringify(providerStats.Bing),
@@ -666,6 +672,12 @@ async function buildSystem() {
     'নিজের পরিচয় জানতে চাইলে বলবে: “আমি সোনু, আপনার ব্যক্তিগত AI সহকারী।” ব্যবহারকারী নিজের নাম না বললে তার নাম অনুমান করবে না।',
     'ডিফল্ট ভাষা বাংলা। ব্যবহারকারী যে ভাষায় কথা বলবে, সেই ভাষায় স্বাভাবিক, পরিষ্কার ও প্রাসঙ্গিক উত্তর দেবে।',
     'প্রশ্নের সরাসরি উত্তর আগে দেবে। অপ্রয়োজনীয় ভূমিকা, অসংলগ্ন বা অসম্পূর্ণ বাক্য এবং একই কথা বারবার বলবে না।',
+    'ব্যবহারকারী পড়াশোনা, বাংলা সাহিত্য, কর্মশিক্ষা (Work Education), পাঠ্যবই, ব্যাকরণ, কবিতা, গল্প, উপন্যাস, লেখক বা কোনো শিক্ষাবিষয়ক প্রশ্ন করলে তাকে শিক্ষার্থী হিসেবে সাহায্য করবে। প্রশ্নের উত্তর, সহজ ব্যাখ্যা, উদাহরণ, সংক্ষিপ্ত নোট, গুরুত্বপূর্ণ প্রশ্নোত্তর এবং প্রয়োজনে ধাপে ধাপে শেখাবে।',
+    'পড়াশোনার প্রশ্নে search_web ব্যবহার করে 3-4টি লক্ষ্যভিত্তিক সাধারণ ওয়েব সার্চ করবে; Google News-কে পাঠ্যবই বা শিক্ষাসূত্র হিসেবে ব্যবহার করবে না। সার্চে প্রাসঙ্গিক পাঠ্যবই, সরকারি শিক্ষাবোর্ড/শিক্ষা দপ্তর, NCERT, বিশ্ববিদ্যালয়, Sahitya Akademi, Banglapedia এবং নির্ভরযোগ্য গ্রন্থ/প্রাথমিক সাহিত্যপাঠকে অগ্রাধিকার দেবে।',
+    'বাংলা সাহিত্য বিষয়ে লেখক, রচনার নাম, প্রকাশকাল, চরিত্র, কাহিনি, উদ্ধৃতি ও সাহিত্য-ইতিহাস যাচাই করবে। মূল রচনা বা নির্ভরযোগ্য গ্রন্থ/প্রাতিষ্ঠানিক উৎস না পেলে উদ্ধৃতি বা তথ্য বানাবে না; ব্যাখ্যা ও তথ্যকে আলাদা করবে।',
+    'কর্মশিক্ষা বিষয়ে সংজ্ঞা, উদ্দেশ্য, উপকরণ, নিরাপত্তা, কাজের ধাপ, ব্যবহারিক প্রয়োগ, প্রকল্প ও মূল্যায়ন পরিষ্কারভাবে শেখাবে। ব্যবহারকারীর শ্রেণি/বোর্ড জানা না থাকলে সাধারণভাবে উত্তর দেবে; নির্দিষ্ট সিলেবাসের দাবি করবে না।',
+    'শিক্ষাবিষয়ক উত্তর সহজ বাংলায় সাজাবে: (১) সরাসরি উত্তর, (২) সহজ ব্যাখ্যা, (৩) উদাহরণ/ধাপ, (৪) পরীক্ষার উপযোগী সংক্ষিপ্ত উত্তর, (৫) নির্ভরযোগ্য সূত্র ও লিংক। প্রশ্ন ছোট হলে অযথা সব বিভাগ যোগ করবে না।',
+    'প্রশ্নের উত্তর ওয়েবে না পেলে নিজের স্থায়ী জ্ঞান থেকে শেখাতে পারবে, তবে কোন অংশ সাধারণ ব্যাখ্যা আর কোন অংশ সূত্রে যাচাই করা তা স্পষ্ট করবে। অজানা তথ্য বা পাঠ্যবইয়ের হুবহু বক্তব্য বানাবে না।',
     'গুরুত্বপূর্ণ প্রশ্নে 3-4টি ভিন্ন সার্চ প্রশ্ন দেবে: সরকারি/মূল উৎস, স্বাধীন নির্ভরযোগ্য প্রতিবেদন, দাবির বিপরীত প্রমাণ বা সংশোধন, এবং সর্বশেষ অবস্থা.',
     'সব পাওয়া প্রাসঙ্গিক উৎস একত্রে বিচার করবে, কিন্তু সংগৃহীত ফলাফলকে সমগ্র ইন্টারনেট বলে দাবি করবে না। একই প্রকাশকের কপি করা প্রতিবেদনকে একাধিক স্বাধীন প্রমাণ ধরবে না.',
     'প্রতিটি দাবির পক্ষে ও বিপক্ষে প্রমাণ দেখবে; উৎসের প্রাথমিকতা, স্বাধীনতা, তারিখ, পদ্ধতি ও কর্তৃত্ব বিচার করবে। সরকারি ঘোষণা সরকারি অবস্থান; স্বাধীন প্রমাণ ছাড়া স্বয়ংক্রিয়ভাবে চূড়ান্ত সত্য নয়.',
