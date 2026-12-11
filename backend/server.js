@@ -4,11 +4,11 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
-import Anthropic from '@anthropic-ai/sdk';
+import { GoogleGenAI } from '@google/genai';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3000;
-const MODEL = process.env.CLAUDE_MODEL || 'claude-sonnet-5-5';
+const MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
 const ACCESS_KEY = process.env.ACCESS_KEY || '';
 const TZ = process.env.TZ_NAME || 'Asia/Kolkata';
 const MAX_TOOL_ROUNDS = 6;
@@ -124,7 +124,7 @@ app.get('/api/health', (req, res) => {
     auth: !!ACCESS_KEY,
     accessKeyValid,
     model: MODEL,
-    apiKeyConfigured: !!process.env.ANTHROPIC_API_KEY
+    apiKeyConfigured: !!(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY)
   });
 });
 app.get('/api/memories', auth, (_req, res) => res.json(loadDB().memories));
@@ -145,8 +145,9 @@ app.delete('/api/tasks/:id', auth, (req, res) => {
 
 let client;
 function getClient() {
-  if (!process.env.ANTHROPIC_API_KEY) return null;
-  client ??= new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+  if (!apiKey) return null;
+  client ??= new GoogleGenAI({ apiKey });
   return client;
 }
 function cleanMessages(arr) {
@@ -157,7 +158,7 @@ function cleanMessages(arr) {
     const content = String(m.content ?? '').slice(0, 8000);
     if (!content.trim()) continue;
     const last = out[out.length - 1];
-    if (last && last.role === m.role) last.content += '\n' + content;
+    if (last && last.role === m.role) last.content += '\\n' + content;
     else out.push({ role: m.role, content });
   }
   while (out.length && out[0].role !== 'user') out.shift();
@@ -166,8 +167,8 @@ function cleanMessages(arr) {
 app.post('/api/chat', auth, async (req, res) => {
   const msgs = cleanMessages(req.body?.messages);
   if (!msgs.length) return res.status(400).json({ error: 'কোনো বার্তা পাওয়া যায়নি।' });
-  const anthropic = getClient();
-  if (!anthropic) return res.status(503).json({ error: 'সার্ভারে ANTHROPIC_API_KEY সেট করা নেই।' });
+  const gemini = getClient();
+  if (!gemini) return res.status(503).json({ error: 'সার্ভারে GEMINI_API_KEY সেট করা নেই।' });
   res.set({
     'Content-Type': 'text/event-stream; charset=utf-8',
     'Cache-Control': 'no-cache, no-transform',
@@ -175,41 +176,67 @@ app.post('/api/chat', auth, async (req, res) => {
     'X-Accel-Buffering': 'no'
   });
   res.flushHeaders?.();
-  const send = event => { if (!res.writableEnded) res.write('data: ' + JSON.stringify(event) + '\n\n'); };
+  const send = event => { if (!res.writableEnded) res.write('data: ' + JSON.stringify(event) + '\\n\\n'); };
   let disconnected = false;
   res.on('close', () => { disconnected = true; });
   try {
     const system = buildSystem();
+    const contents = msgs.map(m => ({
+      role: m.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: m.content }]
+    }));
+    const functionDeclarations = tools.map(t => ({
+      name: t.name,
+      description: t.description,
+      parameters: t.input_schema
+    }));
     let finished = false;
     for (let round = 0; round < MAX_TOOL_ROUNDS && !disconnected; round++) {
-      const stream = anthropic.messages.stream({
-        model: MODEL, max_tokens: 2048, system, tools, messages: msgs
+      const response = await gemini.models.generateContent({
+        model: MODEL,
+        contents,
+        config: {
+          systemInstruction: system,
+          tools: [{ functionDeclarations }]
+        }
       });
-      stream.on('text', text => send({ type: 'text', text }));
-      const final = await stream.finalMessage();
-      if (final.stop_reason !== 'tool_use') { finished = true; break; }
-      msgs.push({ role: 'assistant', content: final.content });
-      const results = [];
-      for (const block of final.content) {
-        if (block.type !== 'tool_use') continue;
-        send({ type: 'tool', name: block.name });
-        let output;
-        try { output = runTool(block.name, block.input); }
-        catch (error) { output = 'টুলে সমস্যা হয়েছে: ' + error.message; }
-        results.push({ type: 'tool_result', tool_use_id: block.id, content: String(output) });
+      const candidate = response.candidates?.[0];
+      const parts = candidate?.content?.parts || [];
+      const calls = parts.filter(p => p.functionCall?.name);
+      if (!calls.length) {
+        const answer = response.text || parts.filter(p => p.text).map(p => p.text).join('');
+        if (answer) send({ type: 'text', text: answer });
+        finished = true;
+        break;
       }
-      msgs.push({ role: 'user', content: results });
+      contents.push({ role: 'model', parts });
+      const resultParts = [];
+      for (const part of calls) {
+        const call = part.functionCall;
+        send({ type: 'tool', name: call.name });
+        let output;
+        try { output = runTool(call.name, call.args || {}); }
+        catch (error) { output = 'টুলে সমস্যা হয়েছে: ' + error.message; }
+        resultParts.push({
+          functionResponse: {
+            name: call.name,
+            response: { result: String(output) }
+          }
+        });
+      }
+      contents.push({ role: 'user', parts: resultParts });
     }
     if (!disconnected) {
       if (!finished) send({ type: 'error', message: 'টুল ব্যবহারের সীমা শেষ হয়েছে। আবার চেষ্টা করুন।' });
       else send({ type: 'done' });
     }
   } catch (error) {
-    console.error('Claude API error:', error?.status, error?.message);
+    const status = Number(error?.status || error?.statusCode || 0);
+    console.error('Gemini API error:', status, error?.message);
     let message = 'AI পরিষেবায় সমস্যা হয়েছে। আবার চেষ্টা করুন।';
-    if (error?.status === 401) message = 'Anthropic API Key সঠিক নয়।';
-    else if (error?.status === 429) message = 'API ক্রেডিট বা rate limit সমস্যা হয়েছে।';
-    else if (error?.status === 404) message = 'Claude মডেলটি পাওয়া যায়নি; CLAUDE_MODEL যাচাই করুন।';
+    if (status === 400 || status === 403 || status === 401) message = 'Gemini API Key বা API অনুরোধে সমস্যা হয়েছে। Google AI Studio-তে Key ও মডেল যাচাই করুন।';
+    else if (status === 429) message = 'Gemini Free Tier-এর সীমা আপাতত শেষ হয়েছে। কিছুক্ষণ পরে আবার চেষ্টা করুন।';
+    else if (status === 404) message = 'Gemini মডেলটি পাওয়া যায়নি; GEMINI_MODEL যাচাই করুন।';
     send({ type: 'error', message });
   }
   if (!res.writableEnded) res.end();
