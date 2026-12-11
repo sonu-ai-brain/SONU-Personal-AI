@@ -642,6 +642,15 @@ function studySourcePriority(domain) {
   if (host.endsWith('education.gov.in') || host.endsWith('.gov.in') || host.endsWith('.ac.in') || host.endsWith('.edu')) return 8;
   return 1;
 }
+const BLOCKED_STUDY_DOMAINS = [
+  'youtube.com', 'youtu.be', 'facebook.com', 'instagram.com', 'tiktok.com',
+  'brainly.in', 'brainly.com', 'quora.com', 'reddit.com', 'coursehero.com',
+  'studocu.com', 'chegg.com', 'quizlet.com'
+];
+function isBlockedStudyDomain(domain) {
+  const host = String(domain || '').toLowerCase().replace(/^www\./, '').replace(/\.$/, '');
+  return BLOCKED_STUDY_DOMAINS.some(blocked => host === blocked || host.endsWith('.' + blocked));
+}
 
 async function searchWeb(queriesInput, userPrompt = '') {
   const queries = (Array.isArray(queriesInput) ? queriesInput : [queriesInput])
@@ -747,9 +756,16 @@ async function searchWeb(queriesInput, userPrompt = '') {
   }
 
   // Prefer authoritative study sources and avoid video/social pages without readable primary text.
+  let rejectedBySource = 0;
   if (studyIntent) {
-    const filtered = candidates.filter(item => !/(^|\\.)(youtube\\.com|youtu\\.be|facebook\\.com|instagram\\.com|tiktok\\.com|brainly\\.(?:in|com)|quora\\.com|reddit\\.com|coursehero\\.com|studocu\\.com|chegg\\.com|quizlet\\.com)$/i.test(item.domain));
+    const filtered = candidates.filter(item => !isBlockedStudyDomain(item.domain));
+    rejectedBySource = candidates.length - filtered.length;
     candidates.splice(0, candidates.length, ...filtered);
+    console.log('[SONU-SEARCH] source_filter_complete', JSON.stringify({
+      blockedDomains: BLOCKED_STUDY_DOMAINS.length,
+      rejected: rejectedBySource,
+      remaining: candidates.length
+    }));
   }
   candidates.sort((a, b) => {
     const authority = studyIntent ? studySourcePriority(b.domain) - studySourcePriority(a.domain) : 0;
@@ -815,7 +831,7 @@ async function searchWeb(queriesInput, userPrompt = '') {
     'কারণ: ' + (p.readError || 'পাঠযোগ্য মূল লেখা পাওয়া যায়নি')
   ].join('\n')).join('\n\n');
 
-  console.log('[SONU-SEARCH] completed', JSON.stringify({ rawResults: rawCandidates.length, topicFilteredCandidates: candidates.length, rejectedByTopic, pagesAttempted: pages.length, readableCandidates: readable.length, semanticallyRelevantPages: relevantReadable.length, rejectedBySemanticReview: irrelevantReadable, independentRelevantDomains: domains.length, ms: Date.now() - searchStartedAt }));
+  console.log('[SONU-SEARCH] completed', JSON.stringify({ rawResults: rawCandidates.length, topicFilteredCandidates: candidates.length, rejectedByTopic, rejectedBySource, pagesAttempted: pages.length, readableCandidates: readable.length, semanticallyRelevantPages: relevantReadable.length, rejectedBySemanticReview: irrelevantReadable, independentRelevantDomains: domains.length, ms: Date.now() - searchStartedAt }));
   return [
     'সমন্বিত ওয়েব গবেষণার প্রমাণ (একাধিক সার্চ উৎস):',
     'ব্যবহৃত সার্চ প্রশ্ন: ' + queries.join(' || '),
