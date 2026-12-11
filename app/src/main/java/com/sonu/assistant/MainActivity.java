@@ -681,8 +681,10 @@ public class MainActivity extends Activity {
                 selected.equals("calculator") ? "ক্যালকুলেটর" :
                 selected.equals("settings") ? "ফোনের Settings" : "Browser / Google";
         String query = q;
-        query = query.replaceAll("(ইউটিউব|youtube|ফেসবুক|facebook|ইনস্টাগ্রাম|instagram|হোয়াটসঅ্যাপ|হোয়াটসঅ্যাপ|whatsapp|জিমেইল|gmail|গুগল ম্যাপ|ম্যাপ|maps|ক্যালকুলেটর|calculator|সেটিংস|settings|ব্রাউজার|browser|ক্রোম|chrome|গুগল|google)", " ");
-        query = query.replaceAll("(এ|তে|তে গিয়ে|এ গিয়ে|এর মধ্যে|এর ভিতরে|এতে)", " ");
+        // Remove app names together with Bengali/English postpositions so the
+        // actual search phrase remains intact (e.g. "ইউটিউবে বাংলা গান").
+        query = query.replaceAll("(ইউটিউব(?:এ|তে)?|youtube(?:-এ|-তে|এ|তে)?|ফেসবুক(?:এ|ে)?|facebook(?:-এ|এ)?|ইনস্টাগ্রাম(?:এ|ে)?|instagram(?:-এ|এ)?|হোয়াটসঅ্যাপ(?:এ|ে)?|হোয়াটসঅ্যাপ(?:এ|ে)?|whatsapp(?:-এ|এ)?|জিমেইল(?:এ|ে)?|gmail(?:-এ|এ)?|গুগল ম্যাপ(?:এ|ে)?|ম্যাপ(?:এ|ে)?|maps|ক্যালকুলেটর|calculator|সেটিংস|settings|ব্রাউজার|browser|ক্রোম|chrome|গুগল|google)", " ");
+        query = query.replaceAll("(এর মধ্যে|এর ভিতরে|তে গিয়ে|এ গিয়ে|এতে|এ|তে)", " ");
         query = query.replaceAll("(সার্চ করো|সার্চ করুন|সার্চ|খুঁজে দাও|খুঁজে দেখো|খুঁজে দেখ|search for|search|দেখাও|করো|করুন)", " ");
         query = query.replaceAll("^[\\s,ঃ:।-]+|[\\s,ঃ:।-]+$", "").replaceAll("\\s+", " ").trim();
         final String searchQuery = query;
@@ -723,7 +725,32 @@ public class MainActivity extends Activity {
                 : target.equals("facebook")
                 ? "https://www.facebook.com/search/top?q=" + encoded
                 : "https://www.google.com/search?q=" + encoded;
-        openWebUrl(url, target.equals("youtube") ? "YouTube" : target.equals("facebook") ? "Facebook" : "Google");
+        if ("youtube".equals(target)) {
+            openYoutubeSearch(url);
+        } else {
+            openWebUrl(url, target.equals("facebook") ? "Facebook" : "Google");
+        }
+    }
+
+    // Prefer the installed YouTube app for search results; fall back to a browser.
+    private void openYoutubeSearch(String url) {
+        try {
+            Intent appIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            appIntent.setPackage("com.google.android.youtube");
+            appIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                startActivity(appIntent);
+            } catch (Exception appError) {
+                Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                startActivity(browserIntent);
+            }
+            String answer = "YouTube-এ সার্চ ফলাফল খোলা হচ্ছে।";
+            appendChat("সোনু", answer);
+            addMessage("assistant", answer);
+        } catch (Exception e) {
+            appendChat("সোনু", "YouTube সার্চ খোলা যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করুন।");
+            addMessage("assistant", "YouTube সার্চ খোলা যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করুন।");
+        }
     }
 
     private void openWebUrl(String url, String label) {
