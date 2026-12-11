@@ -381,9 +381,9 @@ public class MainActivity extends Activity {
                         } else if (!health.optBoolean("accessKeyValid", false)) {
                             result = "Cloud সার্ভার চালু, কিন্তু App-এর Access Key মেলেনি";
                         } else if (!health.optBoolean("apiKeyConfigured", false)) {
-                            result = "Access Key ঠিক, কিন্তু Claude API Key সার্ভারে নেই";
+                            result = "Access Key ঠিক, কিন্তু Gemini API Key সার্ভারে নেই";
                         } else if (health.optBoolean("ok", false) && health.optBoolean("auth", false)) {
-                            result = "Cloud Server + Access Key ঠিক • " + health.optString("model", "প্রস্তুত");
+                            result = "Cloud AI সংযুক্ত • " + health.optString("model", "প্রস্তুত");
                         } else {
                             result = "Cloud সার্ভারের সেটিং অসম্পূর্ণ";
                         }
@@ -585,10 +585,18 @@ public class MainActivity extends Activity {
         if (!base.isEmpty()) {
             String cloud = askCloud(conversation);
             if (cloud != null && !cloud.startsWith("__CLOUD_FAIL__")) return cloud;
+
+            // Cloud failed: transparently try the on-device Local AI.
             String reason = cloud == null ? "Cloud থেকে উত্তর পাওয়া যায়নি।"
                     : cloud.substring("__CLOUD_FAIL__".length());
-            return "AI সার্ভার ত্রুটি: " + reason
-                    + "\nCloud সংযোগ ঠিক করুন; আপাতত Local AI-তে নীরবে চলে যাচ্ছি না।";
+            String local = askLocal(conversation);
+            if (local.startsWith("AI সার্ভার ত্রুটি") ||
+                    local.startsWith("সার্ভার সংযোগ") ||
+                    local.startsWith("উত্তর তৈরি হতে বেশি সময়")) {
+                return "AI সার্ভার ত্রুটি: Cloud AI-তে সমস্যা (" + reason
+                        + ") এবং Local AI-তেও সমস্যা: " + local;
+            }
+            return "Cloud AI সাময়িকভাবে পাওয়া যাচ্ছে না। Local AI থেকে উত্তর:\n\n" + local;
         }
         return askLocal(conversation);
     }
