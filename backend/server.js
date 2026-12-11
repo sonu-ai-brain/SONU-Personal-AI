@@ -152,8 +152,8 @@ function cleanSearchText(value) {
   return String(value || '').replace(/<[^>]*>/g, ' ')
     .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-    .replace(/&#(\\d+);/g, (_, n) => String.fromCharCode(Number(n)))
-    .replace(/\\s+/g, ' ').trim();
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/\s+/g, ' ').trim();
 }
 async function searchWeb(query) {
   const q = String(query || '').trim().slice(0, 300);
@@ -164,7 +164,7 @@ async function searchWeb(query) {
   });
   if (!response.ok) throw new Error('ওয়েব সার্চ পরিষেবা HTTP ' + response.status);
   const html = await response.text();
-  const matches = [...html.matchAll(/<a[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\\s\\S]*?)<\\/a>/gi)];
+  const matches = [...html.matchAll(/<a[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
   const results = [], seen = new Set();
   for (const m of matches) {
     try {
@@ -172,17 +172,17 @@ async function searchWeb(query) {
       const parsed = new URL(href, 'https://html.duckduckgo.com');
       href = parsed.searchParams.get('uddg') || href;
       const target = new URL(href);
-      if (!['http:', 'https:'].includes(target.protocol) || /duckduckgo\\.com$/i.test(target.hostname) || seen.has(target.href)) continue;
+      if (!['http:', 'https:'].includes(target.protocol) || /duckduckgo\.com$/i.test(target.hostname) || seen.has(target.href)) continue;
       seen.add(target.href);
       const tail = html.slice(m.index + m[0].length, m.index + m[0].length + 1800);
-      const sm = tail.match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\\s\\S]*?)<\\/[^>]+>/i);
+      const sm = tail.match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/[^>]+>/i);
       results.push({ title: cleanSearchText(m[2]), url: target.href, snippet: sm ? cleanSearchText(sm[1]) : '' });
       if (results.length === 6) break;
     } catch (_) {}
   }
   if (!results.length) return 'এই মুহূর্তে সার্চ ফলাফল পাওয়া যায়নি।';
-  return 'সার্চ ইঞ্জিনের ফলাফল; মূল পৃষ্ঠা সব ক্ষেত্রে স্বাধীনভাবে যাচাই করা হয়নি:\\n' +
-    results.map((r,i) => (i+1)+'. '+r.title+'\\nURL: '+r.url+'\\nসারাংশ: '+(r.snippet || 'সারাংশ নেই')).join('\\n\\n');
+  return 'সার্চ ইঞ্জিনের ফলাফল; মূল পৃষ্ঠা সব ক্ষেত্রে স্বাধীনভাবে যাচাই করা হয়নি:\n' +
+    results.map((r,i) => (i+1)+'. '+r.title+'\nURL: '+r.url+'\nসারাংশ: '+(r.snippet || 'সারাংশ নেই')).join('\n\n');
 }
 
 async function runTool(name, input) {
