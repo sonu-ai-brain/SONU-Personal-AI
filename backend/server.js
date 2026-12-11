@@ -274,66 +274,68 @@ function extractSearchResults(html, provider, query) {
   const found = [];
   const add = (rawHref, rawTitle, rawSnippet = '') => {
     try {
-      const href = String(rawHref || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"');
+      let href = String(rawHref || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
       const target = new URL(href, provider === 'DuckDuckGo' ? 'https://html.duckduckgo.com' : 'https://www.bing.com');
-      if (target.protocol !== 'https:' || !target.hostname ||
-          /(^|\.)duckduckgo\.com$/i.test(target.hostname) ||
-          /(^|\.)bing\.com$/i.test(target.hostname)) return;
-      const unwrapped = target.searchParams.get('uddg');
-      const finalTarget = unwrapped ? new URL(unwrapped) : target;
+      if (!['https:', 'http:'].includes(target.protocol) || !target.hostname) return;
+      if (/(^|\.)duckduckgo\.com$/i.test(target.hostname) || /(^|\.)bing\.com$/i.test(target.hostname)) {
+        const unwrapped = target.searchParams.get('uddg') || target.searchParams.get('url');
+        if (!unwrapped) return;
+        href = unwrapped;
+      }
+      const finalTarget = new URL(href, target);
       if (finalTarget.protocol !== 'https:' || !finalTarget.hostname ||
           /(^|\.)duckduckgo\.com$/i.test(finalTarget.hostname) ||
           /(^|\.)bing\.com$/i.test(finalTarget.hostname)) return;
+      const title = cleanSearchText(rawTitle);
+      if (!title || found.some(item => item.url === finalTarget.href)) return;
       found.push({
-        title: cleanSearchText(rawTitle),
-        url: finalTarget.href,
+        title: title.slice(0, 300), url: finalTarget.href,
         domain: finalTarget.hostname.toLowerCase().replace(/^www\./, ''),
         snippet: cleanSearchText(rawSnippet).slice(0, 700),
-        foundBy: [query],
-        providers: [provider]
+        foundBy: [query], providers: [provider]
       });
     } catch (_) {}
   };
-  if (provider === 'DuckDuckGo') {
-    for (const block of html.matchAll(/<div\b[^>]*class=["'][^"']*result\b[^"']*["'][^>]*>([\s\S]*?)<\/div>\s*(?=<div\b|$)/gi)) {
-      const anchor = block[1].match(/<a\b([^>]*)>([\s\S]*?)<\/a>/i);
-      if (!anchor) continue;
-      const cls = anchor[1].match(/\bclass=["']([^"']*)["']/i);
-      const href = anchor[1].match(/\bhref=["']([^"']+)["']/i);
-      if (!href || (cls && !/result__a/.test(cls[1]))) continue;
-      const sn = block[1].match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/[^>]+>/i);
-      add(href[1], anchor[2], sn?.[1] || '');
+  const readAnchors = (fragment, requireHeading = false) => {
+    for (const match of fragment.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+      const href = match[1].match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+      if (!href) continue;
+      const before = fragment.slice(Math.max(0, match.index - 500), match.index);
+      if (requireHeading && !/<h2\b/i.test(before)) continue;
+      add(href[1] || href[2] || href[3], match[2]);
     }
+  };
+  if (provider === 'Bing') {
+    const blocks = [...html.matchAll(/<li\b[^>]*class=["'][^"']*\bb_algo\b[^"']*["'][^>]*>([\s\S]*?)(?=<li\b[^>]*class=["'][^"']*\bb_algo\b|<\/(?:ol|ul)>|$)/gi)];
+    for (const block of blocks) readAnchors(block[1], true);
     if (!found.length) {
+      for (const heading of html.matchAll(/<h2\b[^>]*>([\s\S]*?)<\/h2>/gi)) readAnchors(heading[1]);
+    }
+    if (!found.length && html.toLowerCase().includes('b_algo')) {
       for (const anchor of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
-        const cls = anchor[1].match(/\bclass=["']([^"']*)["']/i);
-        const href = anchor[1].match(/\bhref=["']([^"']+)["']/i);
-        if (href && cls && /result__a/.test(cls[1])) add(href[1], anchor[2]);
+        const before = html.slice(Math.max(0, anchor.index - 2500), anchor.index);
+        if (before.lastIndexOf('b_algo') > before.lastIndexOf('</li>')) {
+          const href = anchor[1].match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+          if (href) add(href[1] || href[2] || href[3], anchor[2]);
+        }
       }
     }
   } else {
-    // Primary Bing layout: organic results are commonly wrapped in li.b_algo.
-    for (const block of html.matchAll(/<li\b[^>]*class=["'][^"']*b_algo[^"']*["'][^>]*>([\s\S]*?)<\/li>/gi)) {
-      const anchor = block[1].match(/<h2\b[^>]*>[\s\S]*?<a\b([^>]*)>([\s\S]*?)<\/a>/i);
-      if (!anchor) continue;
-      const href = anchor[1].match(/\bhref=["']([^"']+)["']/i);
+    for (const anchor of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+      const href = anchor[1].match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
       if (!href) continue;
-      const sn = block[1].match(/<p\b[^>]*>([\s\S]*?)<\/p>/i);
-      add(href[1], anchor[2], sn?.[1] || '');
-    }
-    // Fallback when Bing changes the outer b_algo container markup.
-    if (!found.length) {
-      for (const heading of html.matchAll(/<h2\b[^>]*>([\s\S]*?)<\/h2>/gi)) {
-        const anchor = heading[1].match(/<a\b([^>]*)>([\s\S]*?)<\/a>/i);
-        if (!anchor) continue;
-        const href = anchor[1].match(/\bhref=["']([^"']+)["']/i);
-        if (href) add(href[1], anchor[2]);
-      }
+      const classMatch = anchor[1].match(/\bclass\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+      const classes = classMatch ? (classMatch[1] || classMatch[2] || '') : '';
+      const rawHref = href[1] || href[2] || href[3] || '';
+      const before = html.slice(Math.max(0, anchor.index - 1800), anchor.index);
+      const lastDiv = before.lastIndexOf('<div');
+      const resultContainer = lastDiv >= 0 && /class=["'][^"']*(?:result|web-result)[^"']*["']/i.test(before.slice(lastDiv));
+      if (!/result__a|result-link/i.test(classes) && !/(?:^|[?&])uddg=/.test(rawHref) && !resultContainer) continue;
+      add(rawHref, anchor[2]);
     }
   }
   return found;
 }
-
 async function searchWithProvider(provider, query) {
   const startedAt = Date.now();
   const endpoints = provider === 'DuckDuckGo'
