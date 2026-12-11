@@ -671,8 +671,12 @@ async function searchWeb(queriesInput, userPrompt = '') {
     ].join('\n');
   }
 
-  // Prefer authoritative educational and primary-text domains before general sites.
-  if (studyIntent) candidates.sort((a, b) => studySourcePriority(b.domain) - studySourcePriority(a.domain));
+  // Prefer authoritative study sources, then corroboration across independent indexes.
+  candidates.sort((a, b) => {
+    const authority = studyIntent ? studySourcePriority(b.domain) - studySourcePriority(a.domain) : 0;
+    if (authority) return authority;
+    return (b.providers?.length || 0) - (a.providers?.length || 0);
+  });
   // একই ডোমেইনের ফলাফল সীমিত রেখে বিভিন্ন উৎসকে অগ্রাধিকার।
   const selected = [];
   const domainCounts = new Map();
@@ -692,7 +696,7 @@ async function searchWeb(queriesInput, userPrompt = '') {
     const item = selected[index];
     if (outcome.status === 'fulfilled') {
       const finalUrl = outcome.value.finalUrl || item.url;
-      const finalDomain = new URL(finalUrl).hostname.toLowerCase().replace(/^www\\./, '');
+      const finalDomain = new URL(finalUrl).hostname.toLowerCase().replace(/^www\./, '');
       return { ...item, ...outcome.value, discoveryDomain: item.domain, domain: finalDomain, read: true };
     }
     return {
@@ -734,10 +738,9 @@ async function searchWeb(queriesInput, userPrompt = '') {
 
   console.log('[SONU-SEARCH] completed', JSON.stringify({ rawResults: rawCandidates.length, relevantResults: candidates.length, rejectedByTopic, pagesAttempted: pages.length, readablePages: readable.length, irrelevantReadablePages: irrelevantReadable, relevantReadablePages: relevantReadable.length, independentDomains: domains.length, ms: Date.now() - searchStartedAt }));
   return [
-    studyIntent ? 'পড়াশোনার জন্য ওয়েব গবেষণার প্রমাণ (Bing সাধারণ ওয়েব সার্চ):' : 'সমন্বিত ওয়েব গবেষণার প্রমাণ (Bing + Google News RSS):',
+    'সমন্বিত ওয়েব গবেষণার প্রমাণ (একাধিক সার্চ উৎস):',
     'ব্যবহৃত সার্চ প্রশ্ন: ' + queries.join(' || '),
-    'Google News: ' + JSON.stringify(providerStats['Google News']),
-    'Bing: ' + JSON.stringify(providerStats.Bing),
+    'সার্চ ইঞ্জিনের পরিসংখ্যান: ' + JSON.stringify(providerStats),
     'সার্চ ফলাফল: ' + rawCandidates.length + '; বাছাই করা প্রার্থী: ' + candidates.length + '; মূল পৃষ্ঠা পড়ার চেষ্টা: ' + pages.length +
       '; পাঠযোগ্য প্রার্থী পৃষ্ঠা: ' + relevantReadable.length + '; পাঠযোগ্য প্রার্থী ডোমেইন: ' +
       domains.length + ' (' + domains.join(', ') + '). প্রাসঙ্গিকতা এখনো মডেলকে অর্থ অনুযায়ী যাচাই করতে হবে.',
