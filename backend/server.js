@@ -570,12 +570,12 @@ async function searchWeb(queriesInput, userPrompt = '') {
   ].join('\n\n');
 }
 
-async function runTool(name, input) {
+async function runTool(name, input, userPrompt = '') {
   switch (name) {
     case 'search_web': {
       const count = Array.isArray(input?.queries) ? input.queries.length : 0;
       console.log('[SONU-SEARCH] tool_called', JSON.stringify({ queryCount: count }));
-      try { return await searchWeb(input?.queries); }
+      try { return await searchWeb(input?.queries, userPrompt); }
       catch (error) {
         console.error('[SONU-SEARCH] tool_failed', JSON.stringify({ error: String(error?.message || error).slice(0, 200) }));
         return 'ওয়েব সার্চ করা যায়নি: ' + error.message;
@@ -823,7 +823,7 @@ app.post('/api/chat', auth, async (req, res) => {
         const call = part.functionCall;
         send({ type: 'tool', name: call.name });
         let output;
-        try { output = await runTool(call.name, call.args || {}); }
+        try { output = await runTool(call.name, call.args || {}, msgs.filter(m => m.role === 'user').at(-1)?.content || ''); }
         catch (error) { output = 'টুলে সমস্যা হয়েছে: ' + error.message; }
         resultParts.push({
           functionResponse: {
