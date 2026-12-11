@@ -89,7 +89,7 @@ function calculateExpression(source) {
   const expression = String(source || '').trim();
   if (!expression || expression.length > 200) throw new Error('হিসাবটি খালি বা অতিরিক্ত বড়।');
   const tokens = [];
-  const tokenPattern = /\\s*(?:(\\d+(?:\\.\\d*)?|\\.\\d+)|([()+\\-*/%^]))/gy;
+  const tokenPattern = /\s*(?:(\d+(?:\.\d*)?|\.\d+)|([()+\-*\/%^]))/gy;
   let position = 0;
   while (position < expression.length) {
     tokenPattern.lastIndex = position;
