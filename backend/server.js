@@ -476,7 +476,7 @@ async function searchWithProvider(provider, query) {
         headers: provider === 'DuckDuckGo'
           ? { ...headers, 'Accept-Language': 'en-IN,en;q=0.9,bn;q=0.8', 'Referer': 'https://duckduckgo.com/' }
           : headers,
-        signal: AbortSignal.timeout(provider === 'DuckDuckGo' ? 7000 : 15000)
+        signal: AbortSignal.timeout(provider === 'DuckDuckGo' ? 3500 : 15000)
       });
       if (!response.ok) throw new Error('HTTP ' + response.status);
       const contentType = response.headers.get('content-type') || '';
@@ -748,7 +748,7 @@ async function searchWeb(queriesInput, userPrompt = '') {
 
   // Prefer authoritative study sources and avoid video/social pages without readable primary text.
   if (studyIntent) {
-    const filtered = candidates.filter(item => !/(^|\\.)(youtube\\.com|youtu\\.be|facebook\\.com|instagram\\.com|tiktok\\.com)$/i.test(item.domain));
+    const filtered = candidates.filter(item => !/(^|\\.)(youtube\\.com|youtu\\.be|facebook\\.com|instagram\\.com|tiktok\\.com|brainly\\.(?:in|com)|quora\\.com|reddit\\.com|coursehero\\.com|studocu\\.com|chegg\\.com|quizlet\\.com)$/i.test(item.domain));
     candidates.splice(0, candidates.length, ...filtered);
   }
   candidates.sort((a, b) => {
