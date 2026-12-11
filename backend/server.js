@@ -628,10 +628,10 @@ function isRelevantStudyItem(item, prompt, page = null) {
   if (/কর্মশিক্ষা|কর্ম শিক্ষা|work education/i.test(String(prompt || ''))) {
     // Require subject-specific evidence in the search title/snippet.
     // Generic matches such as "work from home" or "work in physics" are not enough.
-    const specificWorkEducation = /কর্মশিক্ষা|কর্ম শিক্ষা|কর্ম ও বৃত্তিমূলক শিক্ষা|work education|work & vocational education|work and vocational education|vocational education|socially useful productive work|\\bsupw\\b|work experience education|karmashiksha|art and work education|exposure stage|involvement stage/i;
+    const specificWorkEducation = /কর্মশিক্ষা|কর্ম শিক্ষা|কর্ম ও বৃত্তিমূলক শিক্ষা|work education|work & vocational education|work and vocational education|vocational education|socially useful productive work|\bsupw\b|work experience education|karmashiksha|art and work education|exposure stage|involvement stage/i;
     if (!specificWorkEducation.test(titleText)) return false;
-    const host = String(item.domain || '').toLowerCase().replace(/^www\\./, '');
-    const credibleDomain = /(^|\\.)gov\\.in$|(^|\\.)gov\\.bd$|(^|\\.)ac\\.in$|(^|\\.)edu$|(^|\\.)edu\\.in$/.test(host) ||
+    const host = String(item.domain || '').toLowerCase().replace(/^www\./, '');
+    const credibleDomain = /(^|\.)gov\.in$|(^|\.)gov\.bd$|(^|\.)ac\.in$|(^|\.)edu$|(^|\.)edu\.in$/.test(host) ||
       ['scertwb.org','ncert.nic.in','ncte.gov.in','wbbse.wb.gov.in','banglarshiksha.wb.gov.in','wbhed.gov.in'].includes(host);
     return credibleDomain || /wbbse|scert|ncert|ncte|wbhed|banglarshiksha/i.test(titleText);
   }
