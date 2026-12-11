@@ -312,31 +312,57 @@ function extractSearchResults(html, provider, query) {
       }
     }
   } else {
-    for (const block of html.matchAll(/<li\b[^>]*class=["'][^"']*b_algo[^"']*["'][^>]*>([\s\S]*?)<\/li>/gi)) {
-      const anchor = block[1].match(/<h2\b[^>]*>\s*<a\b([^>]*)>([\s\S]*?)<\/a>/i);
+    // Primary Bing layout: organic results are commonly wrapped in li.b_algo.
+    for (const block of html.matchAll(/<li\\b[^>]*class=["'][^"']*b_algo[^"']*["'][^>]*>([\\s\\S]*?)<\\/li>/gi)) {
+      const anchor = block[1].match(/<h2\\b[^>]*>[\\s\\S]*?<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/i);
       if (!anchor) continue;
-      const href = anchor[1].match(/\bhref=["']([^"']+)["']/i);
+      const href = anchor[1].match(/\\bhref=["']([^"']+)["']/i);
       if (!href) continue;
-      const sn = block[1].match(/<p\b[^>]*>([\s\S]*?)<\/p>/i);
+      const sn = block[1].match(/<p\\b[^>]*>([\\s\\S]*?)<\\/p>/i);
       add(href[1], anchor[2], sn?.[1] || '');
+    }
+    // Fallback when Bing changes the outer b_algo container markup.
+    if (!found.length) {
+      for (const heading of html.matchAll(/<h2\\b[^>]*>([\\s\\S]*?)<\\/h2>/gi)) {
+        const anchor = heading[1].match(/<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/i);
+        if (!anchor) continue;
+        const href = anchor[1].match(/\\bhref=["']([^"']+)["']/i);
+        if (href) add(href[1], anchor[2]);
+      }
     }
   }
   return found;
 }
 
 async function searchWithProvider(provider, query) {
-  const endpoint = provider === 'DuckDuckGo'
-    ? 'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query) + '&kl=in-en'
-    : 'https://www.bing.com/search?q=' + encodeURIComponent(query) + '&setlang=en-IN';
-  const response = await fetch(endpoint, {
-    headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SONUAssistant/1.0)', 'Accept': 'text/html' },
-    signal: AbortSignal.timeout(15000)
-  });
-  if (!response.ok) throw new Error('HTTP ' + response.status);
-  const html = await readLimitedBody(response, 1200000);
-  const results = extractSearchResults(html, provider, query);
-  if (!results.length) throw new Error('সার্চ পৃষ্ঠা এসেছে, কিন্তু ফলাফল পার্স করা যায়নি');
-  return results;
+  const endpoints = provider === 'DuckDuckGo'
+    ? [
+        'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query) + '&kl=in-en',
+        'https://lite.duckduckgo.com/lite/?q=' + encodeURIComponent(query)
+      ]
+    : ['https://www.bing.com/search?q=' + encodeURIComponent(query) + '&setlang=en-IN'];
+  const failures = [];
+  for (const endpoint of endpoints) {
+    try {
+      const response = await fetch(endpoint, {
+        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36', 'Accept': 'text/html,application/xhtml+xml' },
+        signal: AbortSignal.timeout(15000)
+      });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const contentType = response.headers.get('content-type') || '';
+      if (!/text\\/html|application\\/xhtml\\+xml/i.test(contentType)) throw new Error('অপ্রত্যাশিত Content-Type: ' + contentType);
+      const html = await readLimitedBody(response, 1200000);
+      const results = extractSearchResults(html, provider, query);
+      if (results.length) return results;
+      const pageTitle = (html.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i) || [,''])[1];
+      const markers = ['b_algo','result__a','result-link','captcha','verify you are human'].filter(x => html.toLowerCase().includes(x));
+      throw new Error('HTML এসেছে (' + html.length + ' bytes), কিন্তু ফলাফল পার্স হয়নি; title=' + cleanSearchText(pageTitle).slice(0,100) + '; markers=' + markers.join(','));
+    } catch (error) {
+      const cause = error?.cause;
+      failures.push(String(error?.message || 'fetch failed') + (cause?.code ? ' [cause=' + cause.code + ']' : '') + (cause?.message ? ' [' + String(cause.message).slice(0,120) + ']' : ''));
+    }
+  }
+  throw new Error(failures.join(' || '));
 }
 
 async function searchWeb(queriesInput) {
