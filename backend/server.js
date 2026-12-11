@@ -415,6 +415,44 @@ function isStudyIntent(prompt) {
   // Detect study requests phrased naturally, including topic-only questions.
   return /পড়াশোনা|পড়াশোনা|শিখতে|শেখাও|বুঝিয়ে দাও|বুঝিয়ে দাও|ব্যাখ্যা কর|ব্যাখ্যা করে|উদাহরণসহ|পাঠ্য|পাঠ্যবই|পাঠ্যক্রম|সিলেবাস|স্কুল|পরীক্ষা|প্রশ্নোত্তর|নোটস|নোট তৈরি|কর্মশিক্ষা|কর্ম শিক্ষা|work education|বাংলা সাহিত্য|বাংলা বিষয়|বাংলা বিষয়|সাহিত্য|সাহিত্যিক|কবিতা|কবিতার|কবির|ছোটগল্প|গল্প|উপন্যাস|নাটক|প্রবন্ধ|লেখক পরিচিতি|লেখক|কবি|জীবনী|অবদান|বৈশিষ্ট্য|ব্যাকরণ|সমাস|সন্ধি|কারক|বিভক্তি|শব্দার্থ|ভাবসম্প্রসারণ|রচনা|অনুচ্ছেদ|সারাংশ|শিক্ষা বিষয়|শিক্ষা বিষয়|শিক্ষামূলক|অধ্যায়|অধ্যায়|গণিত|অঙ্ক|সমীকরণ|সূত্র|জ্যামিতি|বীজগণিত|শতকরা|বিজ্ঞান|পদার্থবিজ্ঞান|রসায়ন|রসায়ন|জীববিজ্ঞান|ইতিহাস|ভূগোল|chapter|textbook|study|learn|homework|assignment|curriculum|syllabus|literature|short story|novel|poem|poetry|author|writer|biography|contribution|characteristics|grammar|work education|mathematics|science|physics|chemistry|biology|history|geography/i.test(String(prompt || ''));
 }
+function buildStudyQueries(prompt) {
+  const text = String(prompt || '').trim();
+  const quoted = [...text.matchAll(/[“"‘']([^”"’']{2,100})[”"’']/g)].map(m => m[1].trim()).filter(Boolean);
+  const title = quoted[0] || '';
+  const literature = /সাহিত্য|সাহিত্যিক|কবিতা|কবির|ছোটগল্প|গল্প|উপন্যাস|নাটক|প্রবন্ধ|লেখক|কবি|রবীন্দ্র|নজরুল|literature|short story|novel|poem|poetry|author|writer/i.test(text);
+  if (literature && title) {
+    const author = /রবীন্দ্র|tagore/i.test(text) ? 'রবীন্দ্রনাথ ঠাকুর' : /নজরুল/i.test(text) ? 'কাজী নজরুল ইসলাম' : '';
+    return ['"' + title + '" ' + author + ' মূল গল্প মূল পাঠ', 'site:bn.wikisource.org "' + title + '"', '"' + title + '" ' + author + ' রবীন্দ্র-রচনাবলী বিশ্বভারতী প্রামাণিক সাহিত্য উৎস'];
+  }
+  if (literature) return [text + ' মূল সাহিত্যপাঠ প্রামাণিক গ্রন্থ', text + ' site:bn.wikisource.org OR site:sahitya-akademi.gov.in', text + ' বিশ্ববিদ্যালয় বাংলা সাহিত্য নির্ভরযোগ্য উৎস'];
+  if (/কর্মশিক্ষা|কর্ম শিক্ষা|work education/i.test(text)) return [text + ' পাঠ্যক্রম শিক্ষাবোর্ড', text + ' site:ncert.nic.in OR site:education.gov.in', text + ' ব্যবহারিক শিক্ষা সংজ্ঞা উদ্দেশ্য পাঠ্যবই'];
+  return [text, text + ' নির্ভরযোগ্য শিক্ষাসূত্র পাঠ্যবই', text + ' সরকারি শিক্ষা প্রতিষ্ঠান বিশ্ববিদ্যালয়'];
+}
+function studyAnchorTerms(prompt) {
+  const text = String(prompt || '').toLowerCase();
+  const quoted = [...text.matchAll(/[“"‘']([^”"’']{2,100})[”"’']/g)].map(m => m[1].toLowerCase().trim());
+  const stop = new Set(['রবীন্দ্রনাথের','ঠাকুরের','গল্পের','গল্পটি','ছোটগল্পটি','মূল','বক্তব্য','প্রধান','চরিত্র','শিক্ষণীয়','শিক্ষণীয়','দিক','ব্যাখ্যা','করো','দাও','করে','নিচে','হলো','হয়েছে','কী','কি','এবং','জন্য','সম্পর্কে','the','and','for','with','what','how','explain','give','main','story','education','reliable','source','sources']);
+  const terms = [...new Set((text.match(/[a-z0-9]{3,}|[\u0980-\u09ff]{3,}/gi) || []).map(x => x.toLowerCase()).filter(x => !stop.has(x)))];
+  return [...new Set([...quoted, ...terms])].slice(0, 12);
+}
+function isRelevantStudyItem(item, prompt, page = null) {
+  const anchors = studyAnchorTerms(prompt);
+  if (!anchors.length) return true;
+  const titleText = [item.title, item.snippet].filter(Boolean).join(' ').toLowerCase();
+  const pageText = [page?.pageTitle, page?.description, page?.text].filter(Boolean).join(' ').toLowerCase();
+  const quotedMatch = anchors.some(x => x.length > 5 && titleText.includes(x));
+  if (!page && quotedMatch) return true;
+  const evidence = page ? pageText : titleText;
+  const matches = anchors.filter(x => evidence.includes(x));
+  return page ? (quotedMatch || matches.length >= 2) : matches.length >= 2;
+}
+function studySourcePriority(domain) {
+  const host = String(domain || '').toLowerCase().replace(/^www\./, '');
+  if (host === 'bn.wikisource.org' || host.endsWith('.wikisource.org')) return 10;
+  if (host.endsWith('ncert.nic.in') || host.endsWith('ncert.gov.in') || host.endsWith('sahitya-akademi.gov.in') || host.endsWith('banglapedia.org')) return 9;
+  if (host.endsWith('education.gov.in') || host.endsWith('.gov.in') || host.endsWith('.ac.in') || host.endsWith('.edu')) return 8;
+  return 1;
+}
 
 async function searchWeb(queriesInput, userPrompt = '') {
   const queries = (Array.isArray(queriesInput) ? queriesInput : [queriesInput])
@@ -502,7 +540,7 @@ async function searchWeb(queriesInput, userPrompt = '') {
   const rawCandidates = [...collected.values()];
   // In study mode, Bing has already searched the exact educational queries.
   // Bengali/English terminology mismatch makes generic token-overlap filtering unsafe here.
-  const candidates = studyIntent ? rawCandidates : rawCandidates.filter(item => isRelevantToUserTopic(item, userPrompt));
+  const candidates = studyIntent ? rawCandidates.filter(item => isRelevantStudyItem(item, userPrompt)) : rawCandidates.filter(item => isRelevantToUserTopic(item, userPrompt));
   const rejectedByTopic = rawCandidates.length - candidates.length;
   console.log('[SONU-SEARCH] discovery_complete', JSON.stringify({ mode: studyIntent ? 'study' : 'general', bing: providerStats.Bing, googleNews: providerStats['Google News'], rawResults: rawCandidates.length, relevantResults: candidates.length, rejectedByTopic, errors: searchErrors.length, ms: Date.now() - searchStartedAt }));
   if (!candidates.length) {
@@ -514,6 +552,8 @@ async function searchWeb(queriesInput, userPrompt = '') {
     ].join('\n');
   }
 
+  // Prefer authoritative educational and primary-text domains before general sites.
+  if (studyIntent) candidates.sort((a, b) => studySourcePriority(b.domain) - studySourcePriority(a.domain));
   // একই ডোমেইনের ফলাফল সীমিত রেখে বিভিন্ন উৎসকে অগ্রাধিকার।
   const selected = [];
   const domainCounts = new Map();
@@ -545,7 +585,7 @@ async function searchWeb(queriesInput, userPrompt = '') {
 
   const readable = pages.filter(p => p.read && p.text && p.text.length > 100);
   // Trust the query-targeted search in study mode; retain every readable original page.
-  const relevantReadable = studyIntent ? readable : readable.filter(page => isRelevantToUserTopic(page, userPrompt, page));
+  const relevantReadable = studyIntent ? readable.filter(page => isRelevantStudyItem(page, userPrompt, page)) : readable.filter(page => isRelevantToUserTopic(page, userPrompt, page));
   const irrelevantReadable = readable.length - relevantReadable.length;
   pageOutcomes.forEach((outcome, index) => {
     if (outcome.status === 'rejected') console.warn('[SONU-SEARCH] page_read_failed', JSON.stringify({ domain: selected[index]?.domain || 'unknown', error: String(outcome.reason?.message || outcome.reason || 'unknown').slice(0, 160) }));
@@ -677,8 +717,10 @@ async function buildSystem() {
     'ডিফল্ট ভাষা বাংলা। ব্যবহারকারী যে ভাষায় কথা বলবে, সেই ভাষায় স্বাভাবিক, পরিষ্কার ও প্রাসঙ্গিক উত্তর দেবে।',
     'প্রশ্নের সরাসরি উত্তর আগে দেবে। অপ্রয়োজনীয় ভূমিকা, অসংলগ্ন বা অসম্পূর্ণ বাক্য এবং একই কথা বারবার বলবে না।',
     'ব্যবহারকারী পড়াশোনা, বাংলা সাহিত্য, কর্মশিক্ষা (Work Education), পাঠ্যবই, ব্যাকরণ, কবিতা, গল্প, উপন্যাস, লেখক বা কোনো শিক্ষাবিষয়ক প্রশ্ন করলে তাকে শিক্ষার্থী হিসেবে সাহায্য করবে। প্রশ্নের উত্তর, সহজ ব্যাখ্যা, উদাহরণ, সংক্ষিপ্ত নোট, গুরুত্বপূর্ণ প্রশ্নোত্তর এবং প্রয়োজনে ধাপে ধাপে শেখাবে।',
-    'পড়াশোনার প্রশ্নে search_web ব্যবহার করে 3-4টি লক্ষ্যভিত্তিক সাধারণ ওয়েব সার্চ করবে; Google News-কে পাঠ্যবই বা শিক্ষাসূত্র হিসেবে ব্যবহার করবে না। সার্চে প্রাসঙ্গিক পাঠ্যবই, সরকারি শিক্ষাবোর্ড/শিক্ষা দপ্তর, NCERT, বিশ্ববিদ্যালয়, Sahitya Akademi, Banglapedia এবং নির্ভরযোগ্য গ্রন্থ/প্রাথমিক সাহিত্যপাঠকে অগ্রাধিকার দেবে।',
+    'পড়াশোনার প্রশ্নে search_web ব্যবহার করবে। প্রশ্নের নির্দিষ্ট বিষয়, উদ্ধৃত রচনার নাম ও লেখকের নাম ধরে লক্ষ্যভিত্তিক সার্চ করবে; Google News-কে পাঠ্যবই বা শিক্ষাসূত্র হিসেবে ব্যবহার করবে না। বাংলা সাহিত্যে মূল রচনা/প্রাথমিক পাঠ, Wikisource, বিশ্বভারতী, Sahitya Akademi ও Banglapedia; শিক্ষাবিষয়ে সরকারি শিক্ষাবোর্ড, শিক্ষা দপ্তর, NCERT ও বিশ্ববিদ্যালয়কে অগ্রাধিকার দেবে.',
     'বাংলা সাহিত্য বিষয়ে লেখক, রচনার নাম, প্রকাশকাল, চরিত্র, কাহিনি, উদ্ধৃতি ও সাহিত্য-ইতিহাস যাচাই করবে। মূল রচনা বা নির্ভরযোগ্য গ্রন্থ/প্রাতিষ্ঠানিক উৎস না পেলে উদ্ধৃতি বা তথ্য বানাবে না; ব্যাখ্যা ও তথ্যকে আলাদা করবে।',
+    'Study Mode-এ HTTP 200 বা সার্চ রেজাল্ট পাওয়া প্রাসঙ্গিকতার প্রমাণ নয়। মূল পৃষ্ঠার শিরোনাম ও লেখার সঙ্গে ব্যবহারকারীর নির্দিষ্ট বিষয় মিলিয়ে দেখবে; বিষয় না মিললে বাদ দেবে।',
+    'মূল গল্পের পাঠে যাচাই না করে কোনো চরিত্রের মৃত্যু, হারিয়ে যাওয়া, ঘটনা, উদ্ধৃতি বা প্রকাশকাল নিশ্চিতভাবে বলবে না। অনিরীক্ষিত সার্চ শিরোনাম বা স্নিপেটকে প্রমাণ হিসেবে ব্যবহার করবে না.',
     'কর্মশিক্ষা বিষয়ে সংজ্ঞা, উদ্দেশ্য, উপকরণ, নিরাপত্তা, কাজের ধাপ, ব্যবহারিক প্রয়োগ, প্রকল্প ও মূল্যায়ন পরিষ্কারভাবে শেখাবে। ব্যবহারকারীর শ্রেণি/বোর্ড জানা না থাকলে সাধারণভাবে উত্তর দেবে; নির্দিষ্ট সিলেবাসের দাবি করবে না।',
     'শিক্ষাবিষয়ক উত্তর সহজ বাংলায় সাজাবে: (১) সরাসরি উত্তর, (২) সহজ ব্যাখ্যা, (৩) উদাহরণ/ধাপ, (৪) পরীক্ষার উপযোগী সংক্ষিপ্ত উত্তর, (৫) নির্ভরযোগ্য সূত্র ও লিংক। প্রশ্ন ছোট হলে অযথা সব বিভাগ যোগ করবে না।',
     'প্রশ্নের উত্তর ওয়েবে না পেলে নিজের স্থায়ী জ্ঞান থেকে শেখাতে পারবে, তবে কোন অংশ সাধারণ ব্যাখ্যা আর কোন অংশ সূত্রে যাচাই করা তা স্পষ্ট করবে। অজানা তথ্য বা পাঠ্যবইয়ের হুবহু বক্তব্য বানাবে না।',
@@ -841,11 +883,7 @@ app.post('/api/chat', auth, async (req, res) => {
     // Do not rely on the model choosing a tool call for study questions.
     // Run a deterministic study-search preflight and provide its evidence to Gemini.
     if (isStudyIntent(lastUserPrompt)) {
-      const studyQueries = [
-        lastUserPrompt,
-        lastUserPrompt + ' নির্ভরযোগ্য শিক্ষাসূত্র পাঠ্যবই',
-        lastUserPrompt + ' সরকারি শিক্ষা প্রতিষ্ঠান বাংলা সাহিত্য কর্মশিক্ষা'
-      ];
+      const studyQueries = buildStudyQueries(lastUserPrompt);
       console.log('[SONU-CHAT] study_search_preflight', JSON.stringify({ requestId, queryCount: studyQueries.length }));
       send({ type: 'tool', name: 'search_web' });
       let studyEvidence;
