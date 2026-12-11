@@ -628,6 +628,7 @@ public class MainActivity extends Activity {
         if (busy) return;
         String question = input.getText().toString().trim();
         if (question.isEmpty()) return;
+        if (handleDeviceCommand(question)) return;
         input.setText("");
         addMessage("user", question);
         appendChat("আপনি", question);
@@ -650,6 +651,78 @@ public class MainActivity extends Activity {
                     : askCloudOrLocal(requestHistory);
             runOnUiThread(() -> finishReply(answer));
         }).start();
+    }
+
+    // Safe, user-confirmed Android app launching. No sensitive permissions required.
+    private boolean handleDeviceCommand(String question) {
+        String q = question.toLowerCase(Locale.ROOT).replaceAll("[?!।]+$", "").trim();
+        String target = null;
+        if (q.matches(".*(ইউটিউব|youtube).*(খোলো|চালু করো|open).*") ||
+                q.matches("(খোলো|চালু করো|open).* (ইউটিউব|youtube).*")) target = "youtube";
+        else if (q.matches(".*(ক্যালকুলেটর|calculator).*(খোলো|চালু করো|open).*") ||
+                q.matches("(খোলো|চালু করো|open).* (ক্যালকুলেটর|calculator).*")) target = "calculator";
+        else if (q.matches(".*(সেটিংস|settings).*(খোলো|চালু করো|open).*") ||
+                q.matches("(খোলো|চালু করো|open).* (সেটিংস|settings).*")) target = "settings";
+        else if (q.matches(".*(ব্রাউজার|browser|ক্রোম|chrome).*(খোলো|চালু করো|open).*") ||
+                q.matches("(খোলো|চালু করো|open).* (ব্রাউজার|browser|ক্রোম|chrome).*")) target = "browser";
+        if (target == null) return false;
+
+        final String selected = target;
+        String label = selected.equals("youtube") ? "YouTube" :
+                selected.equals("calculator") ? "ক্যালকুলেটর" :
+                selected.equals("settings") ? "ফোনের Settings" : "ওয়েব ব্রাউজার";
+        input.setText("");
+        addMessage("user", question);
+        appendChat("আপনি", question);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("আপনার অনুমতি প্রয়োজন")
+                .setMessage("সোনু কি এখন " + label + " খুলবে?")
+                .setNegativeButton("না", (dialog, which) -> {
+                    appendChat("সোনু", "ঠিক আছে, অ্যাপটি খোলা হয়নি।");
+                    addMessage("assistant", "ঠিক আছে, অ্যাপটি খোলা হয়নি।");
+                })
+                .setPositiveButton("হ্যাঁ, খোলো", (dialog, which) -> launchSafeApp(selected))
+                .show();
+        return true;
+    }
+
+    private void launchSafeApp(String target) {
+        Intent intent = null;
+        String label;
+        try {
+            if ("youtube".equals(target)) {
+                label = "YouTube";
+                PackageManager pm = getPackageManager();
+                intent = pm.getLaunchIntentForPackage("com.google.android.youtube");
+                if (intent == null) {
+                    intent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com"));
+                }
+            } else if ("calculator".equals(target)) {
+                label = "ক্যালকুলেটর";
+                intent = new Intent(Intent.ACTION_MAIN);
+                intent.addCategory(Intent.CATEGORY_APP_CALCULATOR);
+            } else if ("settings".equals(target)) {
+                label = "ফোনের Settings";
+                intent = new Intent(android.provider.Settings.ACTION_SETTINGS);
+            } else {
+                label = "ওয়েব ব্রাউজার";
+                intent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com"));
+            }
+            if (intent.resolveActivity(getPackageManager()) == null) {
+                appendChat("সোনু", label + " খোলার উপযুক্ত অ্যাপ পাওয়া যায়নি।");
+                addMessage("assistant", label + " খোলার উপযুক্ত অ্যাপ পাওয়া যায়নি।");
+                return;
+            }
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+            String answer = label + " খোলা হচ্ছে।";
+            addMessage("assistant", answer);
+            Toast.makeText(this, answer, Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            String answer = "দুঃখিত, অ্যাপটি খোলা যায়নি।";
+            appendChat("সোনু", answer);
+            addMessage("assistant", answer);
+        }
     }
 
     private void finishReply(String answer) {
