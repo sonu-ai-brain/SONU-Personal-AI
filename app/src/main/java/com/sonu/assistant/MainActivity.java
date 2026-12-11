@@ -36,7 +36,7 @@ public class MainActivity extends Activity {
     private static final int NOTIFICATIONS = 13;
     private static final int MAX_HISTORY = 8;
     private EditText input;
-    private TextView chat, status;
+    private TextView chat, status, aiStatus;
     private Button sendButton;
     private TextView micButton;
     private ImageView avatarView;
@@ -133,9 +133,11 @@ public class MainActivity extends Activity {
         LinearLayout brand=new LinearLayout(this); brand.setOrientation(LinearLayout.VERTICAL); brand.setGravity(Gravity.CENTER);
         TextView logo=text("👑 SONU",34,Color.rgb(255,220,115),true); logo.setGravity(Gravity.CENTER);
         TextView tagline=text("Your Personal AI Assistant",13,Color.WHITE,false); tagline.setGravity(Gravity.CENTER);
-        status=text("AI Brain সংযোগ পরীক্ষা হচ্ছে...",11,Color.rgb(170,220,255),false);
+        status=text("মাইক্রোফোন প্রস্তুত",11,Color.rgb(170,220,255),false);
         status.setGravity(Gravity.CENTER);
-        brand.addView(logo); brand.addView(tagline); brand.addView(status);
+        aiStatus=text("AI সংযোগ পরীক্ষা হচ্ছে...",11,Color.rgb(170,255,190),true);
+        aiStatus.setGravity(Gravity.CENTER);
+        brand.addView(logo); brand.addView(tagline); brand.addView(aiStatus); brand.addView(status);
         header.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
         TextView bell=text("♟",22,Color.WHITE,true); bell.setGravity(Gravity.CENTER);
         bell.setOnClickListener(v -> {
@@ -404,8 +406,8 @@ public class MainActivity extends Activity {
     }
 
     private void checkServer() {
-        if (status == null) return;
-        status.setText("AI Brain সংযোগ পরীক্ষা হচ্ছে...");
+        if (aiStatus == null) return;
+        aiStatus.setText("Cloud ও Local AI পরীক্ষা হচ্ছে...");
         new Thread(() -> {
             String result = null;
             HttpURLConnection connection = null;
@@ -469,8 +471,12 @@ public class MainActivity extends Activity {
                 }
             }
             final String message = result == null ? "AI Brain-এর সংযোগ পাওয়া যায়নি" : result;
-            runOnUiThread(() -> status.setText(message));
+            runOnUiThread(() -> aiStatus.setText(message));
         }).start();
+    }
+
+    private void setAiStatus(String message) {
+        mainHandler.post(() -> { if (aiStatus != null) aiStatus.setText(message); });
     }
 
     private void requestNotificationPermission() {
@@ -718,7 +724,10 @@ public class MainActivity extends Activity {
         String base = prefs.getString("cloud_url", "").trim();
         if (!base.isEmpty()) {
             String cloud = askCloud(conversation);
-            if (cloud != null && !cloud.startsWith("__CLOUD_FAIL__")) return cloud;
+            if (cloud != null && !cloud.startsWith("__CLOUD_FAIL__")) {
+                setAiStatus("● বর্তমানে ব্যবহৃত: Cloud Gemini");
+                return cloud;
+            }
 
             // Cloud failed: transparently try the on-device Local AI.
             String reason = cloud == null ? "Cloud থেকে উত্তর পাওয়া যায়নি।"
@@ -730,9 +739,14 @@ public class MainActivity extends Activity {
                 return "AI সার্ভার ত্রুটি: Cloud AI-তে সমস্যা (" + reason
                         + ") এবং Local AI-তেও সমস্যা: " + local;
             }
+            setAiStatus("● বর্তমানে ব্যবহৃত: Local AI (Cloud fallback)");
             return "Cloud AI সাময়িকভাবে পাওয়া যাচ্ছে না। Local AI থেকে উত্তর:\n\n" + local;
         }
-        return askLocal(conversation);
+        String local = askLocal(conversation);
+        if (!local.startsWith("AI সার্ভার ত্রুটি") && !local.startsWith("সার্ভার সংযোগ") && !local.startsWith("উত্তর তৈরি হতে বেশি সময়")) {
+            setAiStatus("● বর্তমানে ব্যবহৃত: Local AI");
+        }
+        return local;
     }
 
     private String askCloud(JSONArray conversation) {
