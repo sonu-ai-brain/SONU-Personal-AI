@@ -500,7 +500,9 @@ async function searchWeb(queriesInput, userPrompt = '') {
   }
 
   const rawCandidates = [...collected.values()];
-  const candidates = rawCandidates.filter(item => isRelevantToUserTopic(item, userPrompt));
+  // In study mode, Bing has already searched the exact educational queries.
+  // Bengali/English terminology mismatch makes generic token-overlap filtering unsafe here.
+  const candidates = studyIntent ? rawCandidates : rawCandidates.filter(item => isRelevantToUserTopic(item, userPrompt));
   const rejectedByTopic = rawCandidates.length - candidates.length;
   console.log('[SONU-SEARCH] discovery_complete', JSON.stringify({ mode: studyIntent ? 'study' : 'general', bing: providerStats.Bing, googleNews: providerStats['Google News'], rawResults: rawCandidates.length, relevantResults: candidates.length, rejectedByTopic, errors: searchErrors.length, ms: Date.now() - searchStartedAt }));
   if (!candidates.length) {
@@ -542,7 +544,8 @@ async function searchWeb(queriesInput, userPrompt = '') {
   });
 
   const readable = pages.filter(p => p.read && p.text && p.text.length > 100);
-  const relevantReadable = readable.filter(page => isRelevantToUserTopic(page, userPrompt, page));
+  // Trust the query-targeted search in study mode; retain every readable original page.
+  const relevantReadable = studyIntent ? readable : readable.filter(page => isRelevantToUserTopic(page, userPrompt, page));
   const irrelevantReadable = readable.length - relevantReadable.length;
   pageOutcomes.forEach((outcome, index) => {
     if (outcome.status === 'rejected') console.warn('[SONU-SEARCH] page_read_failed', JSON.stringify({ domain: selected[index]?.domain || 'unknown', error: String(outcome.reason?.message || outcome.reason || 'unknown').slice(0, 160) }));
