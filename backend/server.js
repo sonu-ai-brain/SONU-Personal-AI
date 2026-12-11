@@ -8,7 +8,7 @@ import { GoogleGenAI } from '@google/genai';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3000;
-const MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+const MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 const ACCESS_KEY = process.env.ACCESS_KEY || '';
 const TZ = process.env.TZ_NAME || 'Asia/Kolkata';
 const MAX_TOOL_ROUNDS = 6;
