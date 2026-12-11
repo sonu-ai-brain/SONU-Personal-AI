@@ -794,6 +794,24 @@ function cleanMessages(arr) {
   while (out.length && out[0].role !== 'user') out.shift();
   return out;
 }
+async function generateContentWithRetry(gemini, request, requestId, round) {
+  const retryableStatuses = new Set([408, 500, 502, 503, 504]);
+  const delays = [800, 1600, 3200];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await gemini.models.generateContent(request);
+    } catch (error) {
+      const status = Number(error?.status || error?.statusCode || 0);
+      if (!retryableStatuses.has(status) || attempt >= delays.length) throw error;
+      const delay = delays[attempt];
+      console.warn('[SONU-CHAT] gemini_retry', JSON.stringify({
+        requestId, round, attempt: attempt + 1, status, delayMs: delay
+      }));
+      await new Promise(resolve => setTimeout(resolve, delay));
+    }
+  }
+}
+
 app.post('/api/chat', auth, async (req, res) => {
   const requestId = crypto.randomUUID();
   const requestStartedAt = Date.now();
@@ -848,14 +866,14 @@ app.post('/api/chat', auth, async (req, res) => {
     }));
     let finished = false;
     for (let round = 0; round < MAX_TOOL_ROUNDS && !disconnected; round++) {
-      const response = await gemini.models.generateContent({
+      const response = await generateContentWithRetry(gemini, {
         model: MODEL,
         contents,
         config: {
           systemInstruction: system,
           tools: [{ functionDeclarations }]
         }
-      });
+      }, requestId, round + 1);
       const candidate = response.candidates?.[0];
       const parts = candidate?.content?.parts || [];
       const calls = parts.filter(p => p.functionCall?.name);
@@ -894,6 +912,7 @@ app.post('/api/chat', auth, async (req, res) => {
     if (status === 400 || status === 403 || status === 401) message = 'Gemini API Key বা API অনুরোধে সমস্যা হয়েছে। Google AI Studio-তে Key ও মডেল যাচাই করুন।';
     else if (status === 429) message = 'Gemini Free Tier-এর সীমা আপাতত শেষ হয়েছে। কিছুক্ষণ পরে আবার চেষ্টা করুন।';
     else if (status === 404) message = 'Gemini মডেলটি পাওয়া যায়নি; GEMINI_MODEL যাচাই করুন।';
+    else if ([408, 500, 502, 503, 504].includes(status)) message = 'Gemini সার্ভার সাময়িকভাবে ব্যস্ত বা অনুপলব্ধ। স্বয়ংক্রিয়ভাবে কয়েকবার চেষ্টা করার পরও উত্তর পাওয়া যায়নি। কিছুক্ষণ পরে আবার চেষ্টা করুন।';
     send({ type: 'error', message });
   }
   if (!res.writableEnded) res.end();
