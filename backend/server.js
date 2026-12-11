@@ -428,6 +428,39 @@ function buildStudyQueries(prompt) {
   if (/কর্মশিক্ষা|কর্ম শিক্ষা|work education/i.test(text)) return [text + ' পাঠ্যক্রম শিক্ষাবোর্ড', text + ' site:ncert.nic.in OR site:education.gov.in', text + ' ব্যবহারিক শিক্ষা সংজ্ঞা উদ্দেশ্য পাঠ্যবই'];
   return [text, text + ' নির্ভরযোগ্য শিক্ষাসূত্র পাঠ্যবই', text + ' সরকারি শিক্ষা প্রতিষ্ঠান বিশ্ববিদ্যালয়'];
 }
+
+async function buildMultilingualStudyQueries(gemini, prompt, requestId) {
+  const fallback = buildStudyQueries(prompt);
+  try {
+    const response = await generateContentWithRetry(gemini, {
+      model: MODEL,
+      contents: [{ role: 'user', parts: [{ text: [
+        'Create web search queries for researching the user question below.',
+        'Understand its meaning, not just its language or exact words.',
+        'Return JSON only: {"queries":["...","...","...","..."]}.',
+        'Create distinct queries: preserve the original wording and named entities; an accurate English meaning-equivalent; the most relevant source language for the subject or region; and an official or primary-source query where useful.',
+        'Do not translate proper names, book titles, or technical terms incorrectly. Do not invent facts or assume the answer. Avoid unrelated languages.',
+        'Each query must be concise and independently useful. Maximum 4 queries.',
+        'User question: ' + String(prompt || '').slice(0, 1500)
+      ].join('\n') }] }],
+      config: { responseMimeType: 'application/json', temperature: 0.1 }
+    }, requestId, 'multilingual_query_plan');
+    const parsed = JSON.parse(String(response.text || '').trim());
+    const planned = Array.isArray(parsed.queries)
+      ? parsed.queries.map(q => String(q || '').trim().slice(0, 300)).filter(Boolean)
+      : [];
+    const merged = [...new Set([String(prompt || '').trim().slice(0, 300), ...planned])].filter(Boolean).slice(0, 4);
+    if (merged.length < 2) throw new Error('Planner returned fewer than two usable queries');
+    console.log('[SONU-SEARCH] multilingual_query_plan', JSON.stringify({ requestId, count: merged.length }));
+    return merged;
+  } catch (error) {
+    console.warn('[SONU-SEARCH] multilingual_query_plan_fallback', JSON.stringify({
+      requestId, error: String(error?.message || error).slice(0, 160)
+    }));
+    return [...new Set([String(prompt || '').trim().slice(0, 300), ...fallback])].filter(Boolean).slice(0, 4);
+  }
+}
+
 function studyAnchorTerms(prompt) {
   const text = String(prompt || '').toLowerCase();
   const quoted = [...text.matchAll(/[“"‘']([^”"’']{2,100})[”"’']/g)].map(m => m[1].toLowerCase().trim());
@@ -541,14 +574,10 @@ async function searchWeb(queriesInput, userPrompt = '') {
   }
 
   const rawCandidates = [...collected.values()];
-  // In study mode, Bing has already searched the exact educational queries.
-  // Bengali/English terminology mismatch makes generic token-overlap filtering unsafe here.
-  const studyMatches = studyIntent ? rawCandidates.filter(item => isRelevantStudyItem(item, userPrompt)) : [];
-  // Search titles may use another script/language. Keep candidates for original-page checks
-  // if strict title matching found none; snippets remain discovery-only, not evidence.
-  const candidates = studyIntent
-    ? (studyMatches.length ? studyMatches : rawCandidates)
-    : rawCandidates.filter(item => isRelevantToUserTopic(item, userPrompt));
+  // Search engines receive targeted multilingual queries. Never use word overlap
+  // as a language gate: a relevant result may use another language or writing system.
+  // Gemini evaluates the meaning of readable original-page content.
+  const candidates = rawCandidates;
   const rejectedByTopic = rawCandidates.length - candidates.length;
   console.log('[SONU-SEARCH] discovery_complete', JSON.stringify({ mode: studyIntent ? 'study' : 'general', bing: providerStats.Bing, googleNews: providerStats['Google News'], rawResults: rawCandidates.length, relevantResults: candidates.length, rejectedByTopic, errors: searchErrors.length, ms: Date.now() - searchStartedAt }));
   if (!candidates.length) {
@@ -592,8 +621,9 @@ async function searchWeb(queriesInput, userPrompt = '') {
   });
 
   const readable = pages.filter(p => p.read && p.text && p.text.length > 100);
-  // Trust the query-targeted search in study mode; retain every readable original page.
-  const relevantReadable = studyIntent ? readable.filter(page => isRelevantStudyItem(page, userPrompt, page)) : readable.filter(page => isRelevantToUserTopic(page, userPrompt, page));
+  // Preserve readable pages in every language. Semantic relevance is assessed by
+  // Gemini from original page text, not Bengali/English token matching.
+  const relevantReadable = readable;
   const irrelevantReadable = readable.length - relevantReadable.length;
   pageOutcomes.forEach((outcome, index) => {
     if (outcome.status === 'rejected') console.warn('[SONU-SEARCH] page_read_failed', JSON.stringify({ domain: selected[index]?.domain || 'unknown', error: String(outcome.reason?.message || outcome.reason || 'unknown').slice(0, 160) }));
@@ -723,6 +753,9 @@ async function buildSystem() {
     'তোমার নাম সোনু। তুমি ব্যবহারকারীর ব্যক্তিগত AI সহকারী; তুমি কোনো মানুষ বা ব্যবহারকারীর নাম নও।',
     'নিজের পরিচয় জানতে চাইলে বলবে: “আমি সোনু, আপনার ব্যক্তিগত AI সহকারী।” ব্যবহারকারী নিজের নাম না বললে তার নাম অনুমান করবে না।',
     'ডিফল্ট ভাষা বাংলা। ব্যবহারকারী যে ভাষায় কথা বলবে, সেই ভাষায় স্বাভাবিক, পরিষ্কার ও প্রাসঙ্গিক উত্তর দেবে।',
+    'বহুভাষিক বোঝাপড়া: প্রশ্ন, নাম, নথি বা ওয়েবপেজ যে ভাষা বা লিপিতেই লেখা থাকুক, সম্ভব হলে তার অর্থ ও প্রসঙ্গ বুঝে বিশ্লেষণ করবে। বাংলা/ইংরেজি শব্দের হুবহু মিল না থাকাকে অপ্রাসঙ্গিকতার প্রমাণ ধরবে না। মূল উৎসের ভাষা শনাক্ত করার চেষ্টা করবে; প্রয়োজন হলে অর্থ অনুবাদ করে তুলনা করবে, তবে মূল বক্তব্য ও নাম বিকৃত করবে না.',
+    'বহুভাষিক ওয়েব গবেষণায় মূল প্রশ্নের ভাষা, অর্থ-সমতুল্য ইংরেজি অনুসন্ধান এবং বিষয়/অঞ্চলের প্রাসঙ্গিক উৎস-ভাষায় অনুসন্ধান করবে। অন্য ভাষার পাঠযোগ্য মূল পৃষ্ঠাও প্রমাণ হিসেবে বিবেচনা করবে; পৃষ্ঠাটি আসলেই প্রশ্নের বিষয় নিয়ে কি না অর্থগতভাবে যাচাই করবে.',
+    'কোনো ভাষা বুঝতে অনিশ্চয়তা থাকলে অনুবাদ বা ব্যাখ্যাকে নিশ্চিত মূল উদ্ধৃতি হিসেবে দেখাবে না। মূল URL ও উৎসের ভাষা উল্লেখ করবে; অপ্রাপ্য, স্ক্যান করা, লগইন-নির্ভর বা পাঠ-অযোগ্য পৃষ্ঠা পড়েছে বলে দাবি করবে না.',
     'প্রশ্নের সরাসরি উত্তর আগে দেবে। অপ্রয়োজনীয় ভূমিকা, অসংলগ্ন বা অসম্পূর্ণ বাক্য এবং একই কথা বারবার বলবে না।',
     'ব্যবহারকারী পড়াশোনা, বাংলা সাহিত্য, কর্মশিক্ষা (Work Education), পাঠ্যবই, ব্যাকরণ, কবিতা, গল্প, উপন্যাস, লেখক বা কোনো শিক্ষাবিষয়ক প্রশ্ন করলে তাকে শিক্ষার্থী হিসেবে সাহায্য করবে। প্রশ্নের উত্তর, সহজ ব্যাখ্যা, উদাহরণ, সংক্ষিপ্ত নোট, গুরুত্বপূর্ণ প্রশ্নোত্তর এবং প্রয়োজনে ধাপে ধাপে শেখাবে।',
     'পড়াশোনার প্রশ্নে search_web ব্যবহার করবে। প্রশ্নের নির্দিষ্ট বিষয়, উদ্ধৃত রচনার নাম ও লেখকের নাম ধরে লক্ষ্যভিত্তিক সার্চ করবে; Google News-কে পাঠ্যবই বা শিক্ষাসূত্র হিসেবে ব্যবহার করবে না। বাংলা সাহিত্যে মূল রচনা/প্রাথমিক পাঠ, Wikisource, বিশ্বভারতী, Sahitya Akademi ও Banglapedia; শিক্ষাবিষয়ে সরকারি শিক্ষাবোর্ড, শিক্ষা দপ্তর, NCERT ও বিশ্ববিদ্যালয়কে অগ্রাধিকার দেবে.',
@@ -891,8 +924,13 @@ app.post('/api/chat', auth, async (req, res) => {
     // Do not rely on the model choosing a tool call for study questions.
     // Run a deterministic study-search preflight and provide its evidence to Gemini.
     if (isStudyIntent(lastUserPrompt)) {
-      const studyQueries = buildStudyQueries(lastUserPrompt);
-      console.log('[SONU-CHAT] study_search_preflight', JSON.stringify({ requestId, queryCount: studyQueries.length }));
+      let studyQueries;
+      try {
+        studyQueries = await buildMultilingualStudyQueries(gemini, lastUserPrompt, requestId);
+      } catch (_) {
+        studyQueries = buildStudyQueries(lastUserPrompt);
+      }
+      console.log('[SONU-CHAT] study_search_preflight', JSON.stringify({ requestId, queryCount: studyQueries.length, multilingual: true }));
       send({ type: 'tool', name: 'search_web' });
       let studyEvidence;
       try {
