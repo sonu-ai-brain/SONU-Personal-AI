@@ -363,8 +363,6 @@ async function searchWithProvider(provider, query) {
     'Accept': 'text/html,application/xhtml+xml,application/json'
   };
 
-  // Google results are accessed through SerpApi's Google engine.
-  // API credentials stay on the server and are never sent to the Android app.
   if (provider === 'Google') {
     if (!process.env.SERPAPI_API_KEY) throw new Error('SERPAPI_API_KEY সেট করা নেই।');
     const endpoint = new URL('https://serpapi.com/search.json');
@@ -381,10 +379,14 @@ async function searchWithProvider(provider, query) {
       try {
         const url = new URL(item.link);
         if (url.protocol !== 'https:' || !item.title) return null;
-        return { title: cleanSearchText(item.title).slice(0, 300), url: url.href,
-          domain: url.hostname.toLowerCase().replace(/^www\\./, ''),
+        return {
+          title: cleanSearchText(item.title).slice(0, 300),
+          url: url.href,
+          domain: url.hostname.toLowerCase().replace(/^www\./, ''),
           snippet: cleanSearchText(item.snippet || '').slice(0, 700),
-          foundBy: [query], providers: ['Google'] };
+          foundBy: [query],
+          providers: ['Google']
+        };
       } catch (_) { return null; }
     }).filter(Boolean);
     if (!results.length) throw new Error('Google কোনো organic ফলাফল ফেরত দেয়নি।');
@@ -392,7 +394,6 @@ async function searchWithProvider(provider, query) {
     return results;
   }
 
-  // Brave has an independent web index and requires a server-side subscription token.
   if (provider === 'Brave') {
     if (!process.env.BRAVE_SEARCH_API_KEY) throw new Error('BRAVE_SEARCH_API_KEY সেট করা নেই।');
     const endpoint = new URL('https://api.search.brave.com/res/v1/web/search');
@@ -410,10 +411,14 @@ async function searchWithProvider(provider, query) {
       try {
         const url = new URL(item.url);
         if (url.protocol !== 'https:' || !item.title) return null;
-        return { title: cleanSearchText(item.title).slice(0, 300), url: url.href,
-          domain: url.hostname.toLowerCase().replace(/^www\\./, ''),
+        return {
+          title: cleanSearchText(item.title).slice(0, 300),
+          url: url.href,
+          domain: url.hostname.toLowerCase().replace(/^www\./, ''),
           snippet: cleanSearchText(item.description || '').slice(0, 700),
-          foundBy: [query], providers: ['Brave'] };
+          foundBy: [query],
+          providers: ['Brave']
+        };
       } catch (_) { return null; }
     }).filter(Boolean);
     if (!results.length) throw new Error('Brave কোনো web ফলাফল ফেরত দেয়নি।');
@@ -435,14 +440,16 @@ async function searchWithProvider(provider, query) {
       const response = await fetch(endpoint, { headers, signal: AbortSignal.timeout(15000) });
       if (!response.ok) throw new Error('HTTP ' + response.status);
       const contentType = response.headers.get('content-type') || '';
-      if (!/text\\/html|application\\/xhtml\\+xml|application\\/rss\\+xml|application\\/xml|text\\/xml/i.test(contentType)) throw new Error('অপ্রত্যাশিত Content-Type: ' + contentType);
+      if (!/text\/html|application\/xhtml\+xml|application\/rss\+xml|application\/xml|text\/xml/i.test(contentType)) {
+        throw new Error('অপ্রত্যাশিত Content-Type: ' + contentType);
+      }
       const html = await readLimitedBody(response, 1200000);
       const results = extractSearchResults(html, provider, query);
       if (results.length) {
         console.log('[SONU-SEARCH] provider_success', JSON.stringify({ provider, host: new URL(endpoint).hostname, status: response.status, results: results.length, ms: Date.now() - startedAt }));
         return results;
       }
-      const pageTitle = (html.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i) || [,''])[1];
+      const pageTitle = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [,''])[1];
       const markers = ['b_algo','result__a','result-link','captcha','verify you are human'].filter(x => html.toLowerCase().includes(x));
       throw new Error('HTML এসেছে (' + html.length + ' bytes), কিন্তু ফলাফল পার্স হয়নি; title=' + cleanSearchText(pageTitle).slice(0,100) + '; markers=' + markers.join(','));
     } catch (error) {
