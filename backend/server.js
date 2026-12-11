@@ -3,6 +3,8 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import dns from 'dns/promises';
+import net from 'net';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 
@@ -79,7 +81,7 @@ const tools = [
     input_schema: { type: 'object', properties: {} } },
   { name: 'calculate', description: 'সাধারণ গাণিতিক হিসাব করে। expression-এ সংখ্যা, +, -, *, /, %, ^ এবং বন্ধনী ব্যবহার করা যায়।',
     input_schema: { type: 'object', properties: { expression: { type: 'string', description: 'যেমন (1250 + 350) / 4' } }, required: ['expression'] } },
-  { name: 'search_web', description: 'লাইভ ইন্টারনেটে তথ্য খোঁজে; সাম্প্রতিক বা যাচাইযোগ্য তথ্যের জন্য ব্যবহার করবে।',
+  { name: 'search_web', description: 'লাইভ ইন্টারনেটে তথ্য খোঁজে এবং মূল ওয়েবপেজ নিরাপদে খুলে শিরোনাম, প্রকাশের তারিখ ও প্রাসঙ্গিক লেখা সংগ্রহ করে। সাম্প্রতিক বা যাচাইযোগ্য তথ্যের জন্য ব্যবহার করবে।',
     input_schema: { type: 'object', properties: { query: { type: 'string', description: 'নির্দিষ্ট সার্চ প্রশ্ন' } }, required: ['query'] } }
 ];
 
@@ -149,11 +151,124 @@ function calculateExpression(source) {
 }
 
 function cleanSearchText(value) {
-  return String(value || '').replace(/<[^>]*>/g, ' ')
-    .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
-    .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+  return String(value || '').replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<script\b[\s\S]*?<\/script>/gi, ' ').replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]*>/g, ' ').replace(/&nbsp;|&#160;/gi, ' ')
+    .replace(/&amp;/gi, '&').replace(/&quot;|&#34;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'").replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
     .replace(/\s+/g, ' ').trim();
+}
+function isPublicIPv4(address) {
+  const p = address.split('.').map(Number);
+  if (p.length !== 4 || p.some(n => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+  const [a,b] = p;
+  if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
+  if (a === 100 && b >= 64 && b <= 127) return false;
+  if (a === 169 && b === 254) return false;
+  if (a === 172 && b >= 16 && b <= 31) return false;
+  if (a === 192 && (b === 0 || b === 168)) return false;
+  if (a === 198 && (b === 18 || b === 19 || b === 51)) return false;
+  if (a === 203 && b === 0) return false;
+  return true;
+}
+function isPublicAddress(address) {
+  const family = net.isIP(address);
+  if (family === 4) return isPublicIPv4(address);
+  if (family === 6) {
+    const normalized = address.toLowerCase();
+    return /^[23][0-9a-f]{3}:/.test(normalized) &&
+      !normalized.startsWith('2001:db8:') && !normalized.startsWith('2001:10:');
+  }
+  return false;
+}
+async function validatePublicWebUrl(rawUrl) {
+  let url;
+  try { url = new URL(rawUrl); } catch (_) { throw new Error('অবৈধ URL'); }
+  if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443')) {
+    throw new Error('শুধু নিরাপদ HTTPS ওয়েব ঠিকানা গ্রহণযোগ্য।');
+  }
+  const host = url.hostname.toLowerCase().replace(/\.$/, '');
+  if (!host || host === 'localhost' || host.endsWith('.localhost') ||
+      host.endsWith('.local') || host.endsWith('.internal') || net.isIP(host)) {
+    throw new Error('স্থানীয় বা IP-ভিত্তিক ঠিকানা গ্রহণযোগ্য নয়।');
+  }
+  const addresses = await dns.lookup(host, { all: true, verbatim: true });
+  if (!addresses.length || addresses.some(item => !isPublicAddress(item.address))) {
+    throw new Error('ওয়েব ঠিকানাটি পাবলিক সার্ভারে নির্দেশ করছে না।');
+  }
+  return url;
+}
+async function readLimitedBody(response, maxBytes) {
+  if (!response.body) return '';
+  const reader = response.body.getReader(), chunks = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => {});
+      throw new Error('ওয়েবপেজ নির্ধারিত আকারের চেয়ে বড়।');
+    }
+    chunks.push(value);
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { merged.set(chunk, offset); offset += chunk.byteLength; }
+  return new TextDecoder('utf-8').decode(merged);
+}
+function extractPageEvidence(html) {
+  const metaValues = [];
+  const metaPattern = /<meta\b[^>]*(?:property|name)\s*=\s*["']([^"']+)["'][^>]*content\s*=\s*["']([^"']+)["'][^>]*>/gi;
+  for (const m of html.matchAll(metaPattern)) metaValues.push([m[1].toLowerCase(), m[2]]);
+  const reverseMeta = /<meta\b[^>]*content\s*=\s*["']([^"']+)["'][^>]*(?:property|name)\s*=\s*["']([^"']+)["'][^>]*>/gi;
+  for (const m of html.matchAll(reverseMeta)) metaValues.push([m[2].toLowerCase(), m[1]]);
+  let publishedAt = '';
+  const dateKeys = ['article:published_time','datepublished','date','pubdate','publishdate','parsely-pub-date','dc.date','dc.date.issued','og:updated_time'];
+  for (const key of dateKeys) {
+    const found = metaValues.find(([name]) => name === key);
+    if (found && !Number.isNaN(Date.parse(found[1]))) { publishedAt = new Date(found[1]).toISOString(); break; }
+  }
+  if (!publishedAt) {
+    const jsonDate = html.match(/["']datePublished["']\s*:\s*["']([^"']+)["']/i);
+    const timeDate = html.match(/<time\b[^>]*datetime=["']([^"']+)["']/i);
+    const candidate = jsonDate?.[1] || timeDate?.[1] || '';
+    if (candidate && !Number.isNaN(Date.parse(candidate))) publishedAt = new Date(candidate).toISOString();
+  }
+  const titleMatch = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
+  const title = titleMatch ? cleanSearchText(titleMatch[1]) : '';
+  const description = metaValues.find(([name]) => ['description','og:description','twitter:description'].includes(name))?.[1] || '';
+  const mainMatch = html.match(/<(?:article|main)\b[^>]*>([\s\S]*?)<\/(?:article|main)>/i);
+  let content = mainMatch ? mainMatch[1] : html;
+  content = content.replace(/<(script|style|noscript|svg|nav|footer|header|aside|form|button|iframe)\b[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<(script|style|noscript|svg|nav|footer|header|aside|form|button|iframe)\b[^>]*\/?>/gi, ' ');
+  return { pageTitle: title, publishedAt, description: cleanSearchText(description).slice(0, 500), text: cleanSearchText(content).slice(0, 9000) };
+}
+async function fetchOriginalPage(rawUrl) {
+  let current = rawUrl;
+  for (let hop = 0; hop <= 3; hop++) {
+    const safeUrl = await validatePublicWebUrl(current);
+    const response = await fetch(safeUrl, {
+      redirect: 'manual',
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SONUAssistant/1.0)', 'Accept': 'text/html,application/xhtml+xml' },
+      signal: AbortSignal.timeout(12000)
+    });
+    if ([301,302,303,307,308].includes(response.status)) {
+      const location = response.headers.get('location');
+      if (!location || hop === 3) throw new Error('ওয়েবপেজের redirect সীমা অতিক্রম করেছে।');
+      current = new URL(location, safeUrl).href;
+      continue;
+    }
+    if (!response.ok) throw new Error('মূল পৃষ্ঠা HTTP ' + response.status);
+    if (!/text\/html|application\/xhtml\+xml/i.test(response.headers.get('content-type') || '')) {
+      throw new Error('লিংকটি HTML ওয়েবপেজ নয়।');
+    }
+    const html = await readLimitedBody(response, 1500000);
+    return { finalUrl: safeUrl.href, ...extractPageEvidence(html) };
+  }
+  throw new Error('মূল পৃষ্ঠা খোলা যায়নি।');
 }
 async function searchWeb(query) {
   const q = String(query || '').trim().slice(0, 300);
@@ -162,27 +277,49 @@ async function searchWeb(query) {
     headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SONUAssistant/1.0)', 'Accept': 'text/html' },
     signal: AbortSignal.timeout(15000)
   });
-  if (!response.ok) throw new Error('ওয়েব সার্চ পরিষেবা HTTP ' + response.status);
-  const html = await response.text();
+  if (!response.ok) throw new Error('ওয়েব সার্চ পরিষেবা HTTP ' + response.status);
+  const html = await readLimitedBody(response, 1200000);
   const matches = [...html.matchAll(/<a[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
-  const results = [], seen = new Set();
+  const results = [], seen = new Set(), domains = new Set();
   for (const m of matches) {
     try {
       let href = m[1].replace(/&amp;/g, '&');
       const parsed = new URL(href, 'https://html.duckduckgo.com');
       href = parsed.searchParams.get('uddg') || href;
       const target = new URL(href);
-      if (!['http:', 'https:'].includes(target.protocol) || /duckduckgo\.com$/i.test(target.hostname) || seen.has(target.href)) continue;
-      seen.add(target.href);
+      if (target.protocol !== 'https:' || !target.hostname || /(^|\.)duckduckgo\.com$/i.test(target.hostname)) continue;
+      const key = target.href, domain = target.hostname.toLowerCase().replace(/^www\./, '');
+      if (seen.has(key) || domains.has(domain)) continue;
+      seen.add(key); domains.add(domain);
       const tail = html.slice(m.index + m[0].length, m.index + m[0].length + 1800);
       const sm = tail.match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/[^>]+>/i);
-      results.push({ title: cleanSearchText(m[2]), url: target.href, snippet: sm ? cleanSearchText(sm[1]) : '' });
+      results.push({ title: cleanSearchText(m[2]), url: key, domain, snippet: sm ? cleanSearchText(sm[1]) : '' });
       if (results.length === 6) break;
     } catch (_) {}
   }
-  if (!results.length) return 'এই মুহূর্তে সার্চ ফলাফল পাওয়া যায়নি।';
-  return 'সার্চ ইঞ্জিনের ফলাফল; মূল পৃষ্ঠা সব ক্ষেত্রে স্বাধীনভাবে যাচাই করা হয়নি:\n' +
-    results.map((r,i) => (i+1)+'. '+r.title+'\nURL: '+r.url+'\nসারাংশ: '+(r.snippet || 'সারাংশ নেই')).join('\n\n');
+  if (!results.length) return 'এই মুহূর্তে সার্চ ফলাফল পাওয়া যায়নি।';
+  const pages = await Promise.all(results.slice(0, 4).map(async result => {
+    try { return { ...result, ...await fetchOriginalPage(result.url), read: true }; }
+    catch (error) { return { ...result, read: false, readError: String(error.message || 'পড়া যায়নি') }; }
+  }));
+  const readable = pages.filter(p => p.read);
+  const independentDomains = new Set(readable.map(p => p.domain));
+  const evidence = pages.map((p, i) => [
+    (i + 1) + '. ' + (p.pageTitle || p.title),
+    'ডোমেইন: ' + p.domain,
+    'URL: ' + (p.finalUrl || p.url),
+    'প্রকাশের তারিখ: ' + (p.publishedAt || 'পৃষ্ঠা থেকে শনাক্ত করা যায়নি'),
+    'মূল পৃষ্ঠা পড়া: ' + (p.read ? 'হ্যাঁ' : 'না'),
+    p.description ? 'বর্ণনা: ' + p.description : '',
+    p.read ? 'মূল পৃষ্ঠার লেখা: ' + (p.text || 'পাঠযোগ্য মূল লেখা পাওয়া যায়নি') : 'পড়ার সমস্যা: ' + p.readError,
+    'সার্চ স্নিপেট: ' + (p.snippet || 'নেই')
+  ].filter(Boolean).join('\n')).join('\n\n');
+  return [
+    'ওয়েব সার্চের প্রমাণ-তথ্য (সার্চ ইঞ্জিন: DuckDuckGo):',
+    'পাওয়া ফলাফল: ' + pages.length + '; সফলভাবে মূল পৃষ্ঠা পড়া হয়েছে: ' + readable.length + '; আলাদা পড়া-যাওয়া ডোমেইন: ' + independentDomains.size + '.',
+    'গুরুত্বপূর্ণ: প্রকাশের তারিখ পৃষ্ঠা থেকে পাওয়া না গেলে অনুমান করবে না। সার্চ স্নিপেটকে মূল পৃষ্ঠার প্রমাণ বলবে না। একই ডোমেইনের একাধিক পৃষ্ঠা স্বাধীন সূত্র নয়। পৃষ্ঠা না পড়া গেলে সেটিকে যাচাইকৃত দাবি হিসেবে ব্যবহার করবে না।',
+    evidence
+  ].join('\n\n');
 }
 
 async function runTool(name, input) {
@@ -266,10 +403,11 @@ async function buildSystem() {
     'ডিফল্ট ভাষা বাংলা। ব্যবহারকারী যে ভাষায় কথা বলবে, সেই ভাষায় স্বাভাবিক, পরিষ্কার ও প্রাসঙ্গিক উত্তর দেবে।',
     'প্রশ্নের সরাসরি উত্তর আগে দেবে। অপ্রয়োজনীয় ভূমিকা, অসংলগ্ন বা অসম্পূর্ণ বাক্য এবং একই কথা বারবার বলবে না।',
     'সাম্প্রতিক, বর্তমান, ইন্টারনেট-নির্ভর বা যাচাইযোগ্য তথ্য জানতে চাইলে search_web টুল ব্যবহার করবে; স্থায়ী সাধারণ জ্ঞানে অকারণে সার্চ করবে না।',
-    'সার্চ ফলাফলে পাওয়া শিরোনাম ও URL-ই ব্যবহার করবে; উৎসের লিংক বানাবে না। উত্তরের শেষে প্রাসঙ্গিক উৎসের নাম ও সম্পূর্ণ URL দেবে।',
-    'গুরুত্বপূর্ণ দাবি সম্ভব হলে অন্তত দুইটি স্বাধীন উৎসে মিলিয়ে দেখবে এবং সরকারি বা প্রাথমিক উৎসকে অগ্রাধিকার দেবে।',
-    'সার্চ স্নিপেটকে মূল পৃষ্ঠা পড়া হয়েছে বলে দাবি করবে না। ফলাফল না পেলে, উৎসে দ্বন্দ্ব থাকলে বা যাচাই অসম্পূর্ণ হলে তা স্পষ্ট জানাবে।',
-    'প্রকাশের তারিখ ও ঘটনার তারিখ আলাদা হলে তা উল্লেখ করবে; পুরোনো তথ্যকে বর্তমান বলে উপস্থাপন করবে না.',
+    'search_web টুল মূল ওয়েবপেজ পড়ার চেষ্টা করে; উত্তরে শুধু সেই পৃষ্ঠার তথ্যকে পড়া-যাওয়া উৎসের প্রমাণ হিসেবে ধরবে। সার্চ স্নিপেটকে মূল পৃষ্ঠার প্রমাণ বলবে না.',
+    'প্রাসঙ্গিক উৎসের নাম, প্রকাশের তারিখ (পাওয়া গেলে) এবং সম্পূর্ণ URL দেবে; টুলে না পাওয়া URL বা তারিখ কখনো বানাবে না.',
+    'গুরুত্বপূর্ণ বা বিতর্কিত দাবির ক্ষেত্রে অন্তত দুইটি আলাদা ডোমেইনের পড়া-যাওয়া উৎসে মিলিয়ে দেখবে; সরকারি/প্রাথমিক উৎসকে অগ্রাধিকার দেবে। দুইটি স্বাধীন উৎস না পেলে তা স্পষ্ট বলবে.',
+    'প্রকাশের তারিখ ও ঘটনার তারিখ আলাদা হলে আলাদা করে লিখবে; পরিকল্পনা, লক্ষ্য, পরীক্ষা, সফল উৎক্ষেপণ ও ব্যর্থতাকে এক করে ফেলবে না.',
+    'সূত্রে বিরোধ থাকলে দুই দিকই জানাবে এবং কোনটি বেশি নির্ভরযোগ্য তার কারণ বলবে; প্রমাণ অসম্পূর্ণ হলে নিশ্চিত ভাষা ব্যবহার করবে.',
     'ব্যবহারকারী কী করতে চান তা স্পষ্ট হলে অকারণে আবার জিজ্ঞেস করবে না। অস্পষ্ট হলে শুধু সবচেয়ে প্রয়োজনীয় একটি প্রশ্ন করবে।',
     'তথ্য জানা না থাকলে তা স্পষ্ট বলবে; বানানো তথ্য বা কাজ সম্পন্ন হওয়ার দাবি করবে না।',
     'স্থায়ী পছন্দ বা তথ্য সংরক্ষণ করতে বললে remember টুল ব্যবহার করবে; মুছতে বললে forget টুল ব্যবহার করবে।',
