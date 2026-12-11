@@ -279,17 +279,17 @@ async function searchWeb(queriesInput) {
       const response = await fetch('https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query) + '&kl=in-en', { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SONUAssistant/1.0)', 'Accept': 'text/html' }, signal: AbortSignal.timeout(15000) });
       if (!response.ok) throw new Error('HTTP ' + response.status);
       const html = await readLimitedBody(response, 1200000);
-      const matches = [...html.matchAll(/<a[^>]*class=[\"'][^\"']*result__a[^\"']*[\"'][^>]*href=[\"']([^\"']+)[\"'][^>]*>([\\s\\S]*?)<\\/a>/gi)];
+      const matches = [...html.matchAll(/<a[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
       for (const m of matches) {
         try {
           let href = m[1].replace(/&amp;/g, '&');
           const parsed = new URL(href, 'https://html.duckduckgo.com'); href = parsed.searchParams.get('uddg') || href;
           const target = new URL(href);
-          if (target.protocol !== 'https:' || !target.hostname || /(^|\\.)duckduckgo\\.com$/i.test(target.hostname)) continue;
-          const domain = target.hostname.toLowerCase().replace(/^www\\./, ''), key = target.href;
+          if (target.protocol !== 'https:' || !target.hostname || /(^|\.)duckduckgo\.com$/i.test(target.hostname)) continue;
+          const domain = target.hostname.toLowerCase().replace(/^www\./, ''), key = target.href;
           if (collected.has(key)) continue;
           const tail = html.slice(m.index + m[0].length, m.index + m[0].length + 1800);
-          const sm = tail.match(/class=[\"'][^\"']*result__snippet[^\"']*[\"'][^>]*>([\\s\\S]*?)<\\/[^>]+>/i);
+          const sm = tail.match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/[^>]+>/i);
           collected.set(key, { title: cleanSearchText(m[2]), url: key, domain, snippet: sm ? cleanSearchText(sm[1]) : '', foundBy: [query] });
         } catch (_) {}
       }
