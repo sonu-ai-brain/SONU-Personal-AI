@@ -656,13 +656,13 @@ async function reviewReadablePagesWithGemini(pages, prompt, requestId) {
 }
 function studySourcePriority(domain) {
   const host = String(domain || '').toLowerCase().replace(/^www\./, '');
-  if (host === 'bn.wikisource.org' || host.endsWith('.wikisource.org')) return 10;
   if (host === 'banglarshiksha.wb.gov.in' || host === 'wbbse.wb.gov.in' ||
       host === 'wbbpe.wb.gov.in' || host === 'wbhed.gov.in' ||
       host === 'scertwb.org' || host.endsWith('.scertwb.org') ||
       host.endsWith('ncert.nic.in') || host.endsWith('ncert.gov.in') ||
       host.endsWith('ncte.gov.in') || host.endsWith('sahitya-akademi.gov.in') ||
       host.endsWith('banglapedia.org')) return 10;
+  if (host === 'bn.wikisource.org' || host.endsWith('.wikisource.org')) return 9;
   if (host.endsWith('education.gov.in') || host.endsWith('.gov.in') ||
       host.endsWith('.ac.in') || host.endsWith('.edu')) return 8;
   return 1;
@@ -798,6 +798,12 @@ async function searchWeb(queriesInput, userPrompt = '') {
       priority: studySourcePriority(item.domain), providers: item.providers || []
     }))));
   }
+  if (studyIntent) {
+    console.log('[SONU-SEARCH] candidate_sources', JSON.stringify(candidates.slice(0, 30).map(item => ({
+      domain: item.domain, title: String(item.title || '').slice(0, 160),
+      priority: studySourcePriority(item.domain), providers: item.providers || []
+    }))));
+  }
   candidates.sort((a, b) => {
     const authority = studyIntent ? studySourcePriority(b.domain) - studySourcePriority(a.domain) : 0;
     if (authority) return authority;
@@ -816,6 +822,12 @@ async function searchWeb(queriesInput, userPrompt = '') {
     if (selected.length >= 14) break;
   }
 
+  if (studyIntent) {
+    console.log('[SONU-SEARCH] selected_sources', JSON.stringify(selected.map(item => ({
+      domain: item.domain, title: String(item.title || '').slice(0, 160),
+      priority: studySourcePriority(item.domain), providers: item.providers || []
+    }))));
+  }
   if (studyIntent) {
     console.log('[SONU-SEARCH] selected_sources', JSON.stringify(selected.map(item => ({
       domain: item.domain, title: String(item.title || '').slice(0, 160),
