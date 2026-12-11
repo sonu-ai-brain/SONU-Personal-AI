@@ -399,12 +399,12 @@ async function searchWithProvider(provider, query) {
 
 function isRelevantToUserTopic(item, userPrompt, page = null) {
   const prompt = String(userPrompt || '').toLowerCase();
-  const evidence = [item.title, item.snippet, page?.pageTitle, page?.description, page?.text]
+  const evidence = [item.title, item.snippet, page?.pageTitle, page?.description, page?.text?.slice(0, 3000)]
     .filter(Boolean).join(' ').toLowerCase();
   const techIntent = /প্রযুক্তি|technology|tech news|tech\b|artificial intelligence|\bai\b|সাইবার|software|গ্যাজেট|ডিজিটাল/i.test(prompt);
   if (techIntent) {
     // A broad technology-news request must not accept unrelated utility/time pages.
-    const techPattern = /\b(technology|technologies|tech|artificial intelligence|\bai\b|machine learning|software|hardware|cybersecurity|cyber|semiconductor|chip|smartphone|robotics|robot|gadget|google|microsoft|apple|openai|nvidia|meta|qualcomm|samsung|isro|space|satellite|startup|digital|internet|browser|app|android|iphone|processor|cloud|data centre|data center)\b|প্রযুক্তি|কৃত্রিম বুদ্ধিমত্তা|সাইবার|সফটওয়্যার|হার্ডওয়্যার|মোবাইল|ইন্টারনেট|ডিজিটাল|চিপ|স্যাটেলাইট|রোবট/i;
+    const techPattern = /\b(technology|technologies|tech|artificial intelligence|\bai\b|machine learning|software|hardware|cybersecurity|cyber attack|semiconductor|chip|smartphone|robotics|robot|gadget|openai|nvidia|qualcomm|samsung|isro|satellite|startup|android|iphone|processor|cloud computing|data centre|data center)\b|প্রযুক্তি|কৃত্রিম বুদ্ধিমত্তা|সাইবার|সফটওয়্যার|হার্ডওয়্যার|মোবাইল|চিপ|স্যাটেলাইট|রোবট/i;
     return techPattern.test(evidence);
   }
   const stop = new Set(['today','latest','news','current','recent','update','updates','about','from','with','the','and','for','into','what','when','where','how','why','please','tell','show','find','search','live','নিয়ে','বিষয়ে','বিষয়ক','আজকের','সর্বশেষ','খবর','সংবাদ','জানাও','করো','দাও','কী','কি','কোন','একটি','এবং','থেকে','জন্য','সম্পর্কে']);
@@ -672,6 +672,7 @@ async function buildSystem() {
     'সূত্রে বিরোধ থাকলে তার কারণ খুঁজবে—তারিখের পার্থক্য, পরিকল্পনা বনাম বাস্তব ঘটনা, প্রাথমিক বনাম চূড়ান্ত ফল, ভিন্ন সংজ্ঞা, কপি করা সূত্র, বা পুরোনো প্রতিবেদন কি না.',
     'উত্তরে প্রথমে যাচাইকৃত সিদ্ধান্ত দেবে, তারপর দাবির পাশে সূত্রের নাম, প্রকাশের তারিখ, মূল URL ও প্রমাণের ধরন দেবে। শেষে কতটি মূল পৃষ্ঠা/স্বাধীন ডোমেইন দেখা হয়েছে এবং অনিশ্চয়তা থাকলে তা জানাবে.',
     'search_web টুল মূল ওয়েবপেজ পড়ার চেষ্টা করে; উত্তরে শুধু সেই পৃষ্ঠার তথ্যকে পড়া-যাওয়া উৎসের প্রমাণ হিসেবে ধরবে। সার্চ স্নিপেটকে মূল পৃষ্ঠার প্রমাণ বলবে না.',
+    'বিষয়-প্রাসঙ্গিক ফলাফল ও পাঠযোগ্য মূল পৃষ্ঠা না থাকলে কোনো সংবাদকে যাচাইকৃত বলে উপস্থাপন করবে না। সার্চ স্নিপেট বা ভুল বিষয়ের পৃষ্ঠা দিয়ে ঘাটতি পূরণ করবে না.',
     'প্রাসঙ্গিক উৎসের নাম, প্রকাশের তারিখ (পাওয়া গেলে) এবং সম্পূর্ণ URL দেবে; টুলে না পাওয়া URL বা তারিখ কখনো বানাবে না.',
     'গুরুত্বপূর্ণ বা বিতর্কিত দাবির ক্ষেত্রে অন্তত দুইটি আলাদা ডোমেইনের পড়া-যাওয়া উৎসে মিলিয়ে দেখবে; সরকারি/প্রাথমিক উৎসকে অগ্রাধিকার দেবে। দুইটি স্বাধীন উৎস না পেলে তা স্পষ্ট বলবে.',
     'প্রকাশের তারিখ ও ঘটনার তারিখ আলাদা হলে আলাদা করে লিখবে; পরিকল্পনা, লক্ষ্য, পরীক্ষা, সফল উৎক্ষেপণ ও ব্যর্থতাকে এক করে ফেলবে না.',
