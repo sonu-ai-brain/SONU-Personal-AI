@@ -430,7 +430,7 @@ function buildStudyQueries(prompt) {
 }
 
 async function buildMultilingualStudyQueries(gemini, prompt, requestId) {
-  const fallback = buildStudyQueries(prompt);
+  const fallback = isStudyIntent(prompt) ? buildStudyQueries(prompt) : [];
   try {
     const response = await generateContentWithRetry(gemini, {
       model: MODEL,
@@ -674,7 +674,14 @@ async function runTool(name, input, userPrompt = '') {
     case 'search_web': {
       const count = Array.isArray(input?.queries) ? input.queries.length : 0;
       console.log('[SONU-SEARCH] tool_called', JSON.stringify({ queryCount: count }));
-      try { return await searchWeb(input?.queries, userPrompt); }
+      try {
+        let plannedQueries = Array.isArray(input?.queries) ? input.queries : [];
+        if (userPrompt && !isStudyIntent(userPrompt)) {
+          const multilingual = await buildMultilingualStudyQueries(getClient(), userPrompt, 'tool-search');
+          if (multilingual.length >= 2) plannedQueries = multilingual;
+        }
+        return await searchWeb(plannedQueries, userPrompt);
+      }
       catch (error) {
         console.error('[SONU-SEARCH] tool_failed', JSON.stringify({ error: String(error?.message || error).slice(0, 200) }));
         return 'ওয়েব সার্চ করা যায়নি: ' + error.message;
@@ -771,6 +778,7 @@ async function buildSystem() {
     'প্রতিটি গুরুত্বপূর্ণ দাবিকে প্রমাণে সমর্থিত, প্রমাণে খণ্ডিত, অথবা এখনো অনির্ধারিত হিসেবে শ্রেণিবদ্ধ করবে। অনিশ্চিত অংশকে নিশ্চিত সত্য বলে উপস্থাপন করবে না.',
     'প্রকাশের তারিখ ও ঘটনার তারিখ আলাদা করবে; পরিকল্পনা, পরীক্ষা, লক্ষ্য, সফলতা ও ব্যর্থতা গুলিয়ে ফেলবে। বিরোধ থাকলে তার সম্ভাব্য কারণ ব্যাখ্যা করবে.',
     'উত্তরে যাচাইকৃত সিদ্ধান্ত আগে দেবে; প্রতিটি দাবির পাশে সূত্রের নাম, প্রকাশের তারিখ (পাওয়া গেলে), মূল URL ও প্রমাণের ধরন দেবে। কতটি মূল পৃষ্ঠা ও স্বাধীন ডোমেইন পড়া গেছে তা জানাবে.',
+    'যেকোনো বিষয়ের ওয়েব গবেষণায় সার্চ ফল বা পৃষ্ঠার ভাষা প্রশ্নের ভাষার সঙ্গে না মিললেও শুধু শব্দের অমিলের কারণে বাদ দেবে না। মূল পৃষ্ঠার বক্তব্য পড়ে অর্থ, প্রসঙ্গ, ব্যক্তি/স্থান/বিষয় এবং দাবির সঙ্গে সম্পর্ক বিচার করবে; অপ্রাসঙ্গিক পৃষ্ঠা প্রমাণ হিসেবে উদ্ধৃত করবে না.',
     'সাম্প্রতিক, বর্তমান, ইন্টারনেট-নির্ভর, গুরুত্বপূর্ণ, বিতর্কিত বা নির্ভুল তথ্য জানতে চাইলে search_web টুল ব্যবহার করবে; স্থায়ী সাধারণ জ্ঞানে অকারণে সার্চ করবে না.',
     'গুরুত্বপূর্ণ প্রশ্নে একই বিষয়ের জন্য 3-4টি ভিন্ন সার্চ করবে: (১) সরকারি/মূল/প্রাথমিক উৎস, (২) স্বাধীন নির্ভরযোগ্য সংবাদ বা বিশেষজ্ঞ উৎস, (৩) দাবির বিপরীত প্রমাণ/সংশোধন/ব্যর্থতা, (৪) সর্বশেষ অবস্থা। সার্চ একমুখী করবে না.',
     'সব পাওয়া প্রাসঙ্গিক উৎস একত্রে বিচার করবে; তবে ইন্টারনেটের সব পৃষ্ঠা পাওয়া সম্ভব নয়। সংগৃহীত ফলাফলকে সমগ্র ইন্টারনেট বলে দাবি করবে না; কতটি মূল পৃষ্ঠা ও স্বাধীন ডোমেইন পড়া গেছে তা বিবেচনা করবে.',
