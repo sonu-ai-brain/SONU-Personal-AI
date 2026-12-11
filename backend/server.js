@@ -523,7 +523,9 @@ async function searchWeb(queriesInput, userPrompt = '') {
   const pages = pageOutcomes.map((outcome, index) => {
     const item = selected[index];
     if (outcome.status === 'fulfilled') {
-      return { ...item, ...outcome.value, read: true };
+      const finalUrl = outcome.value.finalUrl || item.url;
+      const finalDomain = new URL(finalUrl).hostname.toLowerCase().replace(/^www\\./, '');
+      return { ...item, ...outcome.value, discoveryDomain: item.domain, domain: finalDomain, read: true };
     }
     return {
       ...item,
