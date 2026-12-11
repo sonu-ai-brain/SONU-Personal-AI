@@ -478,7 +478,34 @@ public class MainActivity extends Activity {
             listen();
         } else {
             mainHandler.removeCallbacksAndMessages(null);
+            listening = false;
+            if (speechRecognizer != null) speechRecognizer.cancel();
+            if (status != null) status.setText("মাইক্রোফোন বন্ধ");
             Toast.makeText(this, "হ্যান্ডস-ফ্রি বন্ধ হয়েছে", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void resetSpeechRecognizer() {
+        listening = false;
+        if (speechRecognizer != null) {
+            try { speechRecognizer.cancel(); } catch (Exception ignored) { }
+            try { speechRecognizer.destroy(); } catch (Exception ignored) { }
+            speechRecognizer = null;
+        }
+    }
+
+    private String speechErrorText(int error) {
+        switch (error) {
+            case SpeechRecognizer.ERROR_AUDIO: return "মাইক্রোফোনে সমস্যা হয়েছে";
+            case SpeechRecognizer.ERROR_CLIENT: return "ভয়েস সেবা বন্ধ হয়েছে—আবার মাইক চাপুন";
+            case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS: return "মাইক্রোফোন অনুমতি দিন";
+            case SpeechRecognizer.ERROR_NETWORK:
+            case SpeechRecognizer.ERROR_NETWORK_TIMEOUT: return "ভয়েস ধরতে ইন্টারনেট সংযোগে সমস্যা";
+            case SpeechRecognizer.ERROR_NO_MATCH: return "কথা পরিষ্কার শোনা যায়নি";
+            case SpeechRecognizer.ERROR_RECOGNIZER_BUSY: return "মাইক ব্যস্ত—একটু পরে চেষ্টা করুন";
+            case SpeechRecognizer.ERROR_SERVER: return "Google Speech পরিষেবা থেকে উত্তর আসেনি";
+            case SpeechRecognizer.ERROR_SPEECH_TIMEOUT: return "কোনো কথা শোনা যায়নি";
+            default: return "ভয়েস শনাক্ত করা যায়নি (কোড " + error + ")";
         }
     }
 
@@ -487,7 +514,7 @@ public class MainActivity extends Activity {
         mainHandler.removeCallbacksAndMessages(null);
         mainHandler.postDelayed(() -> {
             if (handsFree && !busy && !isFinishing()) listen();
-        }, 700);
+        }, 1400);
     }
 
     // Embedded recognition service: no separate Google microphone popup Activity.
@@ -517,9 +544,17 @@ public class MainActivity extends Activity {
                         if (status != null) status.setText("কথা বুঝে নিচ্ছে...");
                     }
                     @Override public void onError(int error) {
-                        listening = false;
-                        if (handsFree && !busy) retryHandsFreeListening();
-                        else if (status != null) status.setText("মাইক্রোফোন চালু করতে চাপুন");
+                        resetSpeechRecognizer();
+                        if (status != null) status.setText(speechErrorText(error));
+                        if (handsFree && !busy &&
+                                (error == SpeechRecognizer.ERROR_NO_MATCH ||
+                                 error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) {
+                            retryHandsFreeListening();
+                        } else if (handsFree) {
+                            handsFree = false;
+                            updateHandsFreeButton();
+                            Toast.makeText(MainActivity.this, speechErrorText(error), Toast.LENGTH_LONG).show();
+                        }
                     }
                     @Override public void onResults(Bundle results) {
                         listening = false;
@@ -540,9 +575,13 @@ public class MainActivity extends Activity {
             listening = true;
             speechRecognizer.startListening(intent);
         } catch (Exception e) {
-            listening = false;
-            if (handsFree) retryHandsFreeListening();
-            else Toast.makeText(this, "ভয়েস পরিষেবা চালু করা গেল না", Toast.LENGTH_LONG).show();
+            resetSpeechRecognizer();
+            if (status != null) status.setText("মাইক চালু হয়নি: " + e.getClass().getSimpleName());
+            if (handsFree) {
+                handsFree = false;
+                updateHandsFreeButton();
+            }
+            Toast.makeText(this, "মাইক্রোফোন চালু হয়নি। আবার একবার চাপুন।", Toast.LENGTH_LONG).show();
         }
     }
 
@@ -555,6 +594,8 @@ public class MainActivity extends Activity {
                     lower.equals("থামো"))) {
                 handsFree = false;
                 updateHandsFreeButton();
+                resetSpeechRecognizer();
+                mainHandler.removeCallbacksAndMessages(null);
                 if (status != null) status.setText("মাইক্রোফোন বন্ধ");
                 Toast.makeText(this, "হ্যান্ডস-ফ্রি বন্ধ হয়েছে", Toast.LENGTH_SHORT).show();
                 return;
@@ -849,11 +890,7 @@ public class MainActivity extends Activity {
         handsFree = false;
         mainHandler.removeCallbacksAndMessages(null);
         if (avatarMotion != null) avatarMotion.cancel();
-        if (speechRecognizer != null) {
-            speechRecognizer.cancel();
-            speechRecognizer.destroy();
-            speechRecognizer = null;
-        }
+        resetSpeechRecognizer();
         if (tts != null) {
             tts.stop();
             tts.shutdown();
