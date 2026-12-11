@@ -375,6 +375,7 @@ async function searchWithProvider(provider, query) {
     const response = await fetch(endpoint, { headers, signal: AbortSignal.timeout(15000) });
     if (!response.ok) throw new Error('Google via SerpApi HTTP ' + response.status);
     const data = await response.json();
+    if (data.error) throw new Error('SerpApi: ' + String(data.error).slice(0, 180));
     const results = (data.organic_results || []).map(item => {
       try {
         const url = new URL(item.link);
@@ -429,7 +430,10 @@ async function searchWithProvider(provider, query) {
   const endpoints = provider === 'Google News'
     ? ['https://news.google.com/rss/search?q=' + encodeURIComponent(query) + '&hl=bn&gl=IN&ceid=IN:bn']
     : provider === 'DuckDuckGo'
-      ? ['https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query)]
+      ? [
+          'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query),
+          'https://lite.duckduckgo.com/lite/?q=' + encodeURIComponent(query)
+        ]
       : [
           'https://www.bing.com/search?format=rss&q=' + encodeURIComponent(query) + '&setlang=en-IN',
           'https://www.bing.com/search?q=' + encodeURIComponent(query) + '&setlang=en-IN'
@@ -437,7 +441,12 @@ async function searchWithProvider(provider, query) {
   const failures = [];
   for (const endpoint of endpoints) {
     try {
-      const response = await fetch(endpoint, { headers, signal: AbortSignal.timeout(15000) });
+      const response = await fetch(endpoint, {
+        headers: provider === 'DuckDuckGo'
+          ? { ...headers, 'Accept-Language': 'en-IN,en;q=0.9,bn;q=0.8', 'Referer': 'https://duckduckgo.com/' }
+          : headers,
+        signal: AbortSignal.timeout(provider === 'DuckDuckGo' ? 7000 : 15000)
+      });
       if (!response.ok) throw new Error('HTTP ' + response.status);
       const contentType = response.headers.get('content-type') || '';
       if (!/text\/html|application\/xhtml\+xml|application\/rss\+xml|application\/xml|text\/xml/i.test(contentType)) {
@@ -587,6 +596,7 @@ async function searchWeb(queriesInput, userPrompt = '') {
   const jobs = [];
   for (const query of queries) {
     for (const provider of providersToUse) {
+      if (provider === 'Google' && jobs.filter(job => job.provider === 'Google').length >= 2) continue;
       providerStats[provider].attempts++;
       jobs.push({ query, provider });
     }
@@ -646,10 +656,11 @@ async function searchWeb(queriesInput, userPrompt = '') {
   }
 
   const rawCandidates = [...collected.values()];
-  // Search engines receive targeted multilingual queries. Never use word overlap
-  // as a language gate: a relevant result may use another language or writing system.
-  // Gemini evaluates the meaning of readable original-page content.
-  const candidates = rawCandidates;
+  // A first-pass lexical screen removes obvious off-topic hits only. This is not
+  // the final relevance decision: Gemini must still assess original-page meaning.
+  const candidates = studyIntent
+    ? rawCandidates.filter(item => isRelevantStudyItem(item, userPrompt))
+    : rawCandidates.filter(item => isRelevantToUserTopic(item, userPrompt));
   const rejectedByTopic = rawCandidates.length - candidates.length;
   console.log('[SONU-SEARCH] discovery_complete', JSON.stringify({ mode: studyIntent ? 'study' : 'general', providers: providerStats, rawResults: rawCandidates.length, relevantResults: candidates.length, rejectedByTopic, errors: searchErrors.length, ms: Date.now() - searchStartedAt }));
   if (!candidates.length) {
