@@ -338,9 +338,25 @@ public class MainActivity extends Activity {
             String role = item.optString("role", "");
             String content = item.optString("content", "");
             text.append(role.equals("user") ? "আপনি: " : "সোনু: ");
-            text.append(content).append("\n\n");
+            text.append(role.equals("assistant") ? cleanAssistantText(content) : content).append("\n\n");
         }
         chat.setText(text.toString());
+    }
+
+    // Remove Markdown decoration before showing or reading AI replies aloud.
+    private String cleanAssistantText(String value) {
+        if (value == null) return "";
+        String clean = value;
+        clean = clean.replaceAll("(?s)```.*?```", " ");
+        clean = clean.replaceAll("\\[([^\\]]+)\\]\\((https?://[^)]+)\\)", "$1");
+        clean = clean.replaceAll("(?m)^\\s{0,3}#{1,6}\\s*", "");
+        clean = clean.replace("**", "").replace("__", "")
+                .replace("~~", "").replace("*", "")
+                .replace("`", "").replace("_", "");
+        clean = clean.replaceAll("(?m)^\\s*[-+•]\\s+", "");
+        clean = clean.replaceAll("[ \\t]+", " ");
+        clean = clean.replaceAll("(?m)^\\s+", "");
+        return clean.trim();
     }
 
     private void appendChat(String who, String message) {
@@ -634,9 +650,9 @@ public class MainActivity extends Activity {
         String current = chat.getText().toString();
         int marker = current.lastIndexOf("সোনু: উত্তর তৈরি করছি...");
         if (marker >= 0) {
-            chat.setText(current.substring(0, marker) + "সোনু: " + answer + "\n\n");
+            chat.setText(current.substring(0, marker) + "সোনু: " + cleanAssistantText(answer) + "\n\n");
         } else {
-            appendChat("সোনু", answer);
+            appendChat("সোনু", cleanAssistantText(answer));
         }
         scroll.post(() -> scroll.fullScroll(ScrollView.FOCUS_DOWN));
         busy = false;
@@ -653,7 +669,7 @@ public class MainActivity extends Activity {
                             avatarView.animate().rotation(-1.2f).setDuration(440).withEndAction(() ->
                                     avatarView.animate().rotation(0f).setDuration(220).start()).start()).start();
                 }
-                tts.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "sonu");
+                tts.speak(cleanAssistantText(answer), TextToSpeech.QUEUE_FLUSH, null, "sonu");
             } else if (handsFree) {
                 mainHandler.postDelayed(() -> { if (handsFree && !busy) listen(); }, 900);
             }
