@@ -395,13 +395,13 @@ public class MainActivity extends Activity {
     // Prepare clean, conversational text for speech while keeping punctuation pauses.
     private String cleanSpeechText(String value) {
         String clean = cleanAssistantText(value);
-        clean = clean.replaceAll("https?://\\\\S+", " ");
-        clean = clean.replaceAll("(?m)^\\\\s*(?:সূত্র|Sources?|References?)\\\\s*:?\\\\s*.*$", " ");
-        clean = clean.replaceAll("(?m)^\\\\s*\\\\[?\\\\d+\\\\]?\\\\.\\\\s*", "");
-        clean = clean.replaceAll("[\\\\u200B-\\\\u200D\\\\uFEFF]", "");
-        clean = clean.replaceAll("[ \\\\t]+", " ");
-        clean = clean.replaceAll("\\\\s+([,;:!?।])", "$1");
-        clean = clean.replaceAll("([,;:!?।])(?=\\\\S)", "$1 ");
+        clean = clean.replaceAll("https?://\\S+", " ");
+        clean = clean.replaceAll("(?m)^\\s*(?:সূত্র|Sources?|References?)\\s*:?\\s*.*$", " ");
+        clean = clean.replaceAll("(?m)^\\s*\\[?\\d+\\]?\\.\\s*", "");
+        clean = clean.replaceAll("[\\u200B-\\u200D\\uFEFF]", "");
+        clean = clean.replaceAll("[ \\t]+", " ");
+        clean = clean.replaceAll("\\s+([,;:!?।])", "$1");
+        clean = clean.replaceAll("([,;:!?।])(?=\\S)", "$1 ");
         clean = clean.replaceAll("[.]{2,}", "…");
         return clean.trim();
     }
