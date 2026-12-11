@@ -750,10 +750,7 @@ public class MainActivity extends Activity {
             if ("youtube".equals(target)) { label = "YouTube"; packageName = "com.google.android.youtube"; }
             else if ("facebook".equals(target)) { label = "Facebook"; packageName = "com.facebook.katana"; }
             else if ("instagram".equals(target)) { label = "Instagram"; packageName = "com.instagram.android"; }
-            else if ("whatsapp".equals(target)) {
-                label = "WhatsApp";
-                packageName = "com.whatsapp";
-            }
+            else if ("whatsapp".equals(target)) { label = "WhatsApp"; }
             else if ("gmail".equals(target)) { label = "Gmail"; packageName = "com.google.android.gm"; }
             else if ("maps".equals(target)) { label = "Google Maps"; packageName = "com.google.android.apps.maps"; }
             else if ("calculator".equals(target)) {
@@ -765,8 +762,43 @@ public class MainActivity extends Activity {
                 intent = new Intent(android.provider.Settings.ACTION_SETTINGS);
             } else { label = "ওয়েব ব্রাউজার"; intent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com")); }
 
+            if ("whatsapp".equals(target)) {
+                String[] packages = {"com.whatsapp", "com.whatsapp.w4b"};
+                for (String candidate : packages) {
+                    try {
+                        Intent candidateIntent = getPackageManager().getLaunchIntentForPackage(candidate);
+                        if (candidateIntent == null) {
+                            candidateIntent = new Intent(Intent.ACTION_MAIN);
+                            candidateIntent.addCategory(Intent.CATEGORY_LAUNCHER);
+                            candidateIntent.setPackage(candidate);
+                        }
+                        candidateIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(candidateIntent);
+                        String answer = "WhatsApp খোলা হচ্ছে।";
+                        appendChat("সোনু", answer);
+                        addMessage("assistant", answer);
+                        return;
+                    } catch (android.content.ActivityNotFoundException ignored) {
+                    } catch (Exception ignored) {
+                    }
+                }
+                // Last attempt: let Android route a WhatsApp link to an installed WhatsApp app.
+                try {
+                    Intent waIntent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/"));
+                    waIntent.setPackage("com.whatsapp");
+                    startActivity(waIntent);
+                    String answer = "WhatsApp খোলা হচ্ছে।";
+                    appendChat("সোনু", answer);
+                    addMessage("assistant", answer);
+                    return;
+                } catch (Exception ignored) { }
+                appendChat("সোনু", "WhatsApp বা WhatsApp Business চালু করা যায়নি। অ্যাপটি ইনস্টল আছে কি না যাচাই করুন।");
+                addMessage("assistant", "WhatsApp বা WhatsApp Business চালু করা যায়নি। অ্যাপটি ইনস্টল আছে কি না যাচাই করুন।");
+                return;
+            }
+
             if (packageName != null) intent = getPackageManager().getLaunchIntentForPackage(packageName);
-            if (intent == null || intent.resolveActivity(getPackageManager()) == null) {
+            if (intent == null) {
                 appendChat("সোনু", label + " অ্যাপটি ফোনে পাওয়া যায়নি।");
                 addMessage("assistant", label + " অ্যাপটি ফোনে পাওয়া যায়নি।");
                 return;
