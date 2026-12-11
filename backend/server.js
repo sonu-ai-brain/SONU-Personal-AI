@@ -158,7 +158,7 @@ function cleanMessages(arr) {
     const content = String(m.content ?? '').slice(0, 8000);
     if (!content.trim()) continue;
     const last = out[out.length - 1];
-    if (last && last.role === m.role) last.content += '\\n' + content;
+    if (last && last.role === m.role) last.content += '\n' + content;
     else out.push({ role: m.role, content });
   }
   while (out.length && out[0].role !== 'user') out.shift();
