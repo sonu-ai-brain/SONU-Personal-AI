@@ -12,6 +12,8 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Build;
 import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.speech.RecognitionListener;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.os.Handler;
@@ -44,6 +46,8 @@ public class MainActivity extends Activity {
     private boolean ttsReady = false;
     private boolean busy = false;
     private boolean handsFree = false;
+    private SpeechRecognizer speechRecognizer;
+    private boolean listening = false;
     private TextView handsFreeButton;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final JSONArray history = new JSONArray();
@@ -483,30 +487,84 @@ public class MainActivity extends Activity {
         mainHandler.removeCallbacksAndMessages(null);
         mainHandler.postDelayed(() -> {
             if (handsFree && !busy && !isFinishing()) listen();
-        }, 1200);
+        }, 700);
     }
 
+    // Embedded recognition service: no separate Google microphone popup Activity.
     private void listen() {
-        if (busy || !handsFree && isFinishing()) return;
+        if (busy || listening || (!handsFree && isFinishing())) return;
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, VOICE);
             return;
         }
-        if (!android.speech.SpeechRecognizer.isRecognitionAvailable(this)) {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             Toast.makeText(this, "এই ফোনে Speech Recognition পাওয়া যাচ্ছে না", Toast.LENGTH_LONG).show();
             return;
         }
-        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-IN");
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "bn-IN");
-        intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "সোনুকে আপনার কথা বলুন");
         try {
-            startActivityForResult(intent, VOICE);
+            if (speechRecognizer == null) {
+                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
+                speechRecognizer.setRecognitionListener(new RecognitionListener() {
+                    @Override public void onReadyForSpeech(Bundle params) {
+                        listening = true;
+                        if (status != null) status.setText("সোনু শুনছে... কথা বলুন");
+                    }
+                    @Override public void onBeginningOfSpeech() { }
+                    @Override public void onRmsChanged(float rmsdB) { }
+                    @Override public void onBufferReceived(byte[] buffer) { }
+                    @Override public void onEndOfSpeech() {
+                        if (status != null) status.setText("কথা বুঝে নিচ্ছে...");
+                    }
+                    @Override public void onError(int error) {
+                        listening = false;
+                        if (handsFree && !busy) retryHandsFreeListening();
+                        else if (status != null) status.setText("মাইক্রোফোন চালু করতে চাপুন");
+                    }
+                    @Override public void onResults(Bundle results) {
+                        listening = false;
+                        handleRecognizedSpeech(results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION));
+                    }
+                    @Override public void onPartialResults(Bundle partialResults) { }
+                    @Override public void onEvent(int eventType, Bundle params) { }
+                });
+            }
+            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-IN");
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "bn-IN");
+            intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+            intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+            intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 5000);
+            intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 4000);
+            listening = true;
+            speechRecognizer.startListening(intent);
         } catch (Exception e) {
-            Toast.makeText(this, "ভয়েস পরিষেবা চালু করা গেল না", Toast.LENGTH_LONG).show();
+            listening = false;
+            if (handsFree) retryHandsFreeListening();
+            else Toast.makeText(this, "ভয়েস পরিষেবা চালু করা গেল না", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void handleRecognizedSpeech(ArrayList<String> results) {
+        if (results != null && !results.isEmpty()) {
+            String spoken = results.get(0).trim();
+            String lower = spoken.toLowerCase(new Locale("bn", "IN"));
+            if (handsFree && (lower.contains("হ্যান্ডস ফ্রি বন্ধ") ||
+                    lower.contains("হ্যান্ডস-ফ্রি বন্ধ") || lower.equals("বন্ধ করো") ||
+                    lower.equals("থামো"))) {
+                handsFree = false;
+                updateHandsFreeButton();
+                if (status != null) status.setText("মাইক্রোফোন বন্ধ");
+                Toast.makeText(this, "হ্যান্ডস-ফ্রি বন্ধ হয়েছে", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            input.setText(spoken);
+            send();
+        } else if (handsFree) {
+            retryHandsFreeListening();
+        } else if (status != null) {
+            status.setText("কথা বলার জন্য মাইক্রোফোন চাপুন");
         }
     }
 
@@ -520,35 +578,6 @@ public class MainActivity extends Activity {
                 grantResults[0] == PackageManager.PERMISSION_GRANTED) {
             ReminderScheduler.sync(this);
             Toast.makeText(this, "নোটিফিকেশন অনুমতি চালু হয়েছে", Toast.LENGTH_SHORT).show();
-        }
-    }
-
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == VOICE && resultCode == RESULT_OK && data != null) {
-            ArrayList<String> results =
-                    data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-            if (results != null && !results.isEmpty()) {
-                String spoken = results.get(0).trim();
-                String lower = spoken.toLowerCase(new Locale("bn", "IN"));
-                if (handsFree && (lower.contains("হ্যান্ডস ফ্রি বন্ধ") ||
-                        lower.contains("হ্যান্ডস-ফ্রি বন্ধ") || lower.equals("বন্ধ করো") ||
-                        lower.equals("থামো"))) {
-                    handsFree = false;
-                    updateHandsFreeButton();
-                    Toast.makeText(this, "হ্যান্ডস-ফ্রি বন্ধ হয়েছে", Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                input.setText(spoken);
-                send();
-            } else if (handsFree) {
-                // Silence/no speech is not a reason to turn hands-free off.
-                retryHandsFreeListening();
-            }
-        } else if (requestCode == VOICE && handsFree) {
-            // Speech service may close after a pause; keep hands-free active and retry.
-            retryHandsFreeListening();
         }
     }
 
@@ -820,6 +849,11 @@ public class MainActivity extends Activity {
         handsFree = false;
         mainHandler.removeCallbacksAndMessages(null);
         if (avatarMotion != null) avatarMotion.cancel();
+        if (speechRecognizer != null) {
+            speechRecognizer.cancel();
+            speechRecognizer.destroy();
+            speechRecognizer = null;
+        }
         if (tts != null) {
             tts.stop();
             tts.shutdown();
