@@ -65,6 +65,8 @@ const nowStr = () => new Date().toLocaleString('bn-BD', { timeZone: TZ, dateStyl
 const tools = [
   { name: 'remember', description: 'ইউজারের স্থায়ী তথ্য বা পছন্দ দীর্ঘমেয়াদি মেমোরিতে রাখে।',
     input_schema: { type: 'object', properties: { fact: { type: 'string' } }, required: ['fact'] } },
+  { name: 'update_memory', description: 'আগে সংরক্ষিত নির্দিষ্ট মেমোরির তথ্য সংশোধন করে।',
+    input_schema: { type: 'object', properties: { id: { type: 'string' }, fact: { type: 'string' } }, required: ['id', 'fact'] } },
   { name: 'forget', description: 'নির্দিষ্ট আইডির মেমোরি মুছে ফেলে।',
     input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
   { name: 'add_task', description: 'নতুন কাজ বা রিমাইন্ডার যোগ করে।',
@@ -91,6 +93,17 @@ async function runTool(name, input) {
         id, owner_id: SONU_OWNER_ID, fact
       });
       return 'মেমোরিতে সংরক্ষণ করেছি।';
+    }
+    case 'update_memory': {
+      const id = String(input?.id || '').trim();
+      const fact = String(input?.fact || '').trim().slice(0, 500);
+      if (!id || !fact) return 'মেমোরির আইডি বা নতুন তথ্য খালি।';
+      const rows = await dbRequest('sonu_memories', 'PATCH', {
+        id: 'eq.' + id,
+        owner_id: 'eq.' + SONU_OWNER_ID,
+        select: 'id'
+      }, { fact });
+      return rows.length ? 'মেমোরির তথ্য সংশোধন করেছি।' : 'এই মেমোরি পাওয়া যায়নি।';
     }
     case 'forget': {
       const removed = await dbRequest('sonu_memories', 'DELETE', {
