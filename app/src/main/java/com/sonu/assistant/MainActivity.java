@@ -10,6 +10,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.os.Build;
 import android.speech.RecognizerIntent;
 import android.speech.tts.TextToSpeech;
 import android.view.Gravity;
@@ -27,6 +28,7 @@ import java.util.*;
 
 public class MainActivity extends Activity {
     private static final int VOICE = 12;
+    private static final int NOTIFICATIONS = 13;
     private static final int MAX_HISTORY = 8;
     private EditText input;
     private TextView chat, status;
@@ -60,6 +62,8 @@ public class MainActivity extends Activity {
             }
         });
         checkServer();
+        requestNotificationPermission();
+        ReminderScheduler.sync(this);
     }
 
     private int dp(float n) { return (int)(n * getResources().getDisplayMetrics().density + 0.5f); }
@@ -107,6 +111,11 @@ public class MainActivity extends Activity {
         brand.addView(logo); brand.addView(tagline); brand.addView(status);
         header.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
         TextView bell=text("♟",22,Color.WHITE,true); bell.setGravity(Gravity.CENTER);
+        bell.setOnClickListener(v -> {
+            requestNotificationPermission();
+            ReminderScheduler.sync(this);
+            Toast.makeText(this, "কাজের রিমাইন্ডার সিঙ্ক করা হচ্ছে", Toast.LENGTH_SHORT).show();
+        });
         header.addView(bell,new LinearLayout.LayoutParams(dp(42),dp(48)));
         TextView gear=text("⚙",25,Color.WHITE,true); gear.setGravity(Gravity.CENTER);
         header.addView(gear,new LinearLayout.LayoutParams(dp(42),dp(48)));
@@ -413,6 +422,14 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    private void requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATIONS);
+        }
+    }
+
     private void listen() {
         if (busy) return;
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
@@ -443,6 +460,10 @@ public class MainActivity extends Activity {
         if (requestCode == VOICE && grantResults.length > 0 &&
                 grantResults[0] == PackageManager.PERMISSION_GRANTED) {
             listen();
+        } else if (requestCode == NOTIFICATIONS && grantResults.length > 0 &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            ReminderScheduler.sync(this);
+            Toast.makeText(this, "নোটিফিকেশন অনুমতি চালু হয়েছে", Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -503,6 +524,7 @@ public class MainActivity extends Activity {
         }
         scroll.post(() -> scroll.fullScroll(ScrollView.FOCUS_DOWN));
         busy = false;
+        ReminderScheduler.sync(this);
         sendButton.setEnabled(true);
         micButton.setEnabled(true);
 
