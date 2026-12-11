@@ -816,6 +816,28 @@ app.post('/api/chat', auth, async (req, res) => {
       role: m.role === 'assistant' ? 'model' : 'user',
       parts: [{ text: m.content }]
     }));
+    const lastUserPrompt = msgs.filter(m => m.role === 'user').at(-1)?.content || '';
+    // Do not rely on the model choosing a tool call for study questions.
+    // Run a deterministic study-search preflight and provide its evidence to Gemini.
+    if (isStudyIntent(lastUserPrompt)) {
+      const studyQueries = [
+        lastUserPrompt,
+        lastUserPrompt + ' নির্ভরযোগ্য শিক্ষাসূত্র পাঠ্যবই',
+        lastUserPrompt + ' সরকারি শিক্ষা প্রতিষ্ঠান বাংলা সাহিত্য কর্মশিক্ষা'
+      ];
+      console.log('[SONU-CHAT] study_search_preflight', JSON.stringify({ requestId, queryCount: studyQueries.length }));
+      send({ type: 'tool', name: 'search_web' });
+      let studyEvidence;
+      try {
+        studyEvidence = await runTool('search_web', { queries: studyQueries }, lastUserPrompt);
+      } catch (error) {
+        studyEvidence = 'শিক্ষামূলক ওয়েব অনুসন্ধান সম্পন্ন করা যায়নি: ' + String(error?.message || error);
+      }
+      contents.push({
+        role: 'user',
+        parts: [{ text: 'নিচে এই শিক্ষামূলক প্রশ্নের জন্য স্বয়ংক্রিয় ওয়েব অনুসন্ধানের ফল ও পাঠযোগ্য মূল উৎসের প্রমাণ দেওয়া হলো। এগুলো যাচাই করে উত্তর দাও। সার্চ স্নিপেটকে প্রমাণ ধরবে না; মূল পৃষ্ঠা পড়া না গেলে তা স্পষ্ট বলবে।\\n\\n' + String(studyEvidence) }]
+      });
+    }
     const functionDeclarations = tools.map(t => ({
       name: t.name,
       description: t.description,
