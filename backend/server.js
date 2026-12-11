@@ -275,7 +275,7 @@ function extractSearchResults(html, provider, query) {
   const add = (rawHref, rawTitle, rawSnippet = '') => {
     try {
       let href = String(rawHref || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
-      let target = new URL(href, provider === 'DuckDuckGo' ? 'https://html.duckduckgo.com' : 'https://www.bing.com');
+      let target = new URL(href, 'https://www.bing.com');
       if (!['https:', 'http:'].includes(target.protocol) || !target.hostname) return;
 
       // Unwrap common Bing redirect URLs, including its base64url "u=a1..." form.
@@ -313,7 +313,7 @@ function extractSearchResults(html, provider, query) {
   };
 
   // Prefer structured Bing RSS items when available; fall back to HTML parsing.
-  if (provider === 'Bing' && /<(?:rss|feed|channel)\b/i.test(html)) {
+  if (['Bing', 'Google News'].includes(provider) && /<(?:rss|feed|channel)\b/i.test(html)) {
     for (const item of html.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)) {
       const block = item[1];
       const title = (block.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i) || [,''])[1];
@@ -358,11 +358,8 @@ function extractSearchResults(html, provider, query) {
 }
 async function searchWithProvider(provider, query) {
   const startedAt = Date.now();
-  const endpoints = provider === 'DuckDuckGo'
-    ? [
-        'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query) + '&kl=in-en',
-        'https://lite.duckduckgo.com/lite/?q=' + encodeURIComponent(query)
-      ]
+  const endpoints = provider === 'Google News'
+    ? ['https://news.google.com/rss/search?q=' + encodeURIComponent(query) + '&hl=en-IN&gl=IN&ceid=IN:en']
     : [
         'https://www.bing.com/search?format=rss&q=' + encodeURIComponent(query) + '&setlang=en-IN',
         'https://www.bing.com/search?q=' + encodeURIComponent(query) + '&setlang=en-IN'
@@ -423,20 +420,20 @@ async function searchWeb(queriesInput, userPrompt = '') {
     return 'যাচাইয়ের জন্য অন্তত দুটি আলাদা সার্চ প্রশ্ন প্রয়োজন।';
   }
   const searchStartedAt = Date.now();
-  console.log('[SONU-SEARCH] started', JSON.stringify({ queries: queries.length, providers: ['DuckDuckGo', 'Bing'], jobs: queries.length * 2 }));
+  console.log('[SONU-SEARCH] started', JSON.stringify({ queries: queries.length, providers: ['Bing', 'Google News'], jobs: queries.length * 2 }));
 
   const collected = new Map();
   const searchErrors = [];
   const providerStats = {
-    DuckDuckGo: { attempts: 0, successes: 0, results: 0 },
-    Bing: { attempts: 0, successes: 0, results: 0 }
+    Bing: { attempts: 0, successes: 0, results: 0 },
+    'Google News': { attempts: 0, successes: 0, results: 0 }
   };
 
   // সব প্রশ্ন দুই সার্চ ইঞ্জিনে একসঙ্গে পাঠানো হয়।
   // একটি provider ব্যর্থ হলেও অন্য provider-এর ফলাফল হারায় না।
   const jobs = [];
   for (const query of queries) {
-    for (const provider of ['DuckDuckGo', 'Bing']) {
+    for (const provider of ['Bing', 'Google News']) {
       providerStats[provider].attempts++;
       jobs.push({ query, provider });
     }
@@ -498,11 +495,11 @@ async function searchWeb(queriesInput, userPrompt = '') {
   const rawCandidates = [...collected.values()];
   const candidates = rawCandidates.filter(item => isRelevantToUserTopic(item, userPrompt));
   const rejectedByTopic = rawCandidates.length - candidates.length;
-  console.log('[SONU-SEARCH] discovery_complete', JSON.stringify({ duckduckgo: providerStats.DuckDuckGo, bing: providerStats.Bing, rawResults: rawCandidates.length, relevantResults: candidates.length, rejectedByTopic, errors: searchErrors.length, ms: Date.now() - searchStartedAt }));
+  console.log('[SONU-SEARCH] discovery_complete', JSON.stringify({ bing: providerStats.Bing, googleNews: providerStats['Google News'], rawResults: rawCandidates.length, relevantResults: candidates.length, rejectedByTopic, errors: searchErrors.length, ms: Date.now() - searchStartedAt }));
   if (!candidates.length) {
     return [
       'কোনো বিষয়-প্রাসঙ্গিক সার্চ ফলাফল পাওয়া যায়নি; ভুল বিষয়ের পৃষ্ঠা প্রমাণ হিসেবে ব্যবহার করা হয়নি।',
-      'DuckDuckGo: ' + JSON.stringify(providerStats.DuckDuckGo),
+      'Google News: ' + JSON.stringify(providerStats['Google News']),
       'Bing: ' + JSON.stringify(providerStats.Bing),
       'ত্রুটি: ' + (searchErrors.join(' | ') || 'কোনো ফলাফল ফেরত আসেনি')
     ].join('\n');
@@ -557,9 +554,9 @@ async function searchWeb(queriesInput, userPrompt = '') {
 
   console.log('[SONU-SEARCH] completed', JSON.stringify({ rawResults: rawCandidates.length, relevantResults: candidates.length, rejectedByTopic, pagesAttempted: pages.length, readablePages: readable.length, irrelevantReadablePages: irrelevantReadable, relevantReadablePages: relevantReadable.length, independentDomains: domains.length, ms: Date.now() - searchStartedAt }));
   return [
-    'সমন্বিত ওয়েব গবেষণার প্রমাণ (DuckDuckGo + Bing সমান্তরাল সার্চ):',
+    'সমন্বিত ওয়েব গবেষণার প্রমাণ (Bing + Google News RSS সমান্তরাল সার্চ):',
     'ব্যবহৃত সার্চ প্রশ্ন: ' + queries.join(' || '),
-    'DuckDuckGo: ' + JSON.stringify(providerStats.DuckDuckGo),
+    'Google News: ' + JSON.stringify(providerStats['Google News']),
     'Bing: ' + JSON.stringify(providerStats.Bing),
     'সার্চ ফলাফল: ' + rawCandidates.length + '; বিষয়-প্রাসঙ্গিক ফলাফল: ' + candidates.length + '; মূল পৃষ্ঠা পড়ার চেষ্টা: ' + pages.length +
       '; পাঠযোগ্য মূল পৃষ্ঠা: ' + relevantReadable.length + '; স্বাধীন প্রাসঙ্গিক ডোমেইন: ' +
