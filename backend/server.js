@@ -27,9 +27,9 @@ async function dbRequest(table, method = 'GET', filters = {}, body = null) {
     Authorization: 'Bearer ' + SUPABASE_SECRET_KEY,
     Accept: 'application/json'
   };
+  if (method !== 'GET') headers.Prefer = 'return=representation';
   if (body !== null) {
     headers['Content-Type'] = 'application/json';
-    headers.Prefer = 'return=representation';
   }
   const response = await fetch(url, {
     method,
