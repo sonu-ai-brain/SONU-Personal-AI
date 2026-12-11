@@ -131,6 +131,7 @@ public class MainActivity extends Activity {
         header.setBackground(panel(Color.rgb(7,16,72),Color.rgb(50,125,255),20));
         TextView menu=text("☰",27,Color.WHITE,true); menu.setGravity(Gravity.CENTER);
         header.addView(menu,new LinearLayout.LayoutParams(dp(48),dp(52)));
+        menu.setOnClickListener(v -> showMemoryTasks());
         LinearLayout brand=new LinearLayout(this); brand.setOrientation(LinearLayout.VERTICAL); brand.setGravity(Gravity.CENTER);
         TextView logo=text("👑 SONU",34,Color.rgb(255,220,115),true); logo.setGravity(Gravity.CENTER);
         TextView tagline=text("Your Personal AI Assistant",13,Color.WHITE,false); tagline.setGravity(Gravity.CENTER);
@@ -892,6 +893,158 @@ public class MainActivity extends Activity {
                 mainHandler.postDelayed(() -> { if (handsFree && !busy) listen(); }, 900);
             }
         }
+    }
+
+    // ---------- Memory & task screen (☰) ----------
+    private static final int SCREEN_TEXT = Color.WHITE;
+    private static final int SCREEN_MUTED = Color.rgb(170, 200, 255);
+
+    private String apiCall(String method, String path) {
+        String base = prefs.getString("cloud_url", "").trim();
+        if (base.isEmpty()) return null;
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(base + path).openConnection();
+            c.setRequestMethod(method);
+            c.setConnectTimeout(45000);
+            c.setReadTimeout(30000);
+            String key = prefs.getString("cloud_access_key", "");
+            if (!key.isEmpty()) c.setRequestProperty("x-access-key", key);
+            int code = c.getResponseCode();
+            if (code < 200 || code >= 300) return null;
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader r = new BufferedReader(
+                    new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = r.readLine()) != null) sb.append(line);
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    private void showMemoryTasks() {
+        if (prefs.getString("cloud_url", "").trim().isEmpty()) {
+            Toast.makeText(this, "আগে ⚙ থেকে Cloud URL ও Access Key দিন", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(14), dp(18), dp(6));
+        box.addView(text("লোড হচ্ছে...", 15, SCREEN_MUTED, false));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        final android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
+                .setView(scroll)
+                .setNegativeButton("বন্ধ", null)
+                .create();
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(panel(Color.rgb(13, 12, 75), Color.rgb(50, 125, 255), 20));
+        }
+        if (dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE) != null) {
+            dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).setTextColor(Color.WHITE);
+        }
+        loadMemoryTasks(box);
+    }
+
+    private void loadMemoryTasks(final LinearLayout box) {
+        new Thread(() -> {
+            final String mem = apiCall("GET", "/api/memories");
+            final String tasks = apiCall("GET", "/api/tasks");
+            runOnUiThread(() -> renderMemoryTasks(box, mem, tasks));
+        }).start();
+    }
+
+    private String shortDue(String due) {
+        if (due == null || due.isEmpty() || "null".equals(due)) return "";
+        String d = due.replace('T', ' ');
+        return d.length() > 16 ? d.substring(0, 16) : d;
+    }
+
+    private void renderMemoryTasks(final LinearLayout box, String memJson, String taskJson) {
+        box.removeAllViews();
+        if (memJson == null || taskJson == null) {
+            box.addView(text("লোড করা যায়নি। ইন্টারনেট, Cloud URL ও Access Key যাচাই করুন। সার্ভার ঘুমিয়ে থাকলে ১ মিনিট পরে আবার খুলুন।", 15, SCREEN_TEXT, false));
+            return;
+        }
+        try {
+            JSONArray mems = new JSONArray(memJson);
+            JSONArray tasks = new JSONArray(taskJson);
+
+            box.addView(text("🧠 সোনু আপনার সম্পর্কে যা মনে রেখেছে", 16, Color.rgb(255, 220, 115), true));
+            if (mems.length() == 0) {
+                box.addView(text("এখনও কিছু মনে রাখা হয়নি।", 14, SCREEN_MUTED, false));
+            }
+            for (int i = 0; i < mems.length(); i++) {
+                JSONObject m = mems.getJSONObject(i);
+                final String id = String.valueOf(m.opt("id"));
+                final String fact = m.optString("fact", "");
+                box.addView(memoryTaskRow(fact, null, v -> confirmDelete("এই মেমোরি মুছবেন?", fact,
+                        "/api/memories/" + id, box, false)));
+            }
+
+            TextView head = text("✅ কাজ ও রিমাইন্ডার", 16, Color.rgb(255, 220, 115), true);
+            head.setPadding(0, dp(16), 0, 0);
+            box.addView(head);
+            if (tasks.length() == 0) {
+                box.addView(text("কোনো কাজ নেই।", 14, SCREEN_MUTED, false));
+            }
+            for (int i = 0; i < tasks.length(); i++) {
+                JSONObject t = tasks.getJSONObject(i);
+                final String id = String.valueOf(t.opt("id"));
+                final String title = t.optString("title", "");
+                boolean done = t.optBoolean("done", false);
+                String due = shortDue(t.optString("due", ""));
+                String label = (done ? "✅ " : "⬜ ") + title + (due.isEmpty() ? "" : "  (" + due + ")");
+                box.addView(memoryTaskRow(label, v -> changeAndReload("POST", "/api/tasks/" + id + "/toggle", box, true),
+                        v -> confirmDelete("এই কাজ মুছবেন?", title, "/api/tasks/" + id, box, true)));
+            }
+            TextView hint = text("কাজের লেখায় ট্যাপ করলে সম্পন্ন/অসম্পন্ন বদলাবে।", 12, SCREEN_MUTED, false);
+            hint.setPadding(0, dp(10), 0, 0);
+            box.addView(hint);
+        } catch (JSONException e) {
+            box.addView(text("সার্ভারের উত্তর বোঝা যায়নি।", 15, SCREEN_TEXT, false));
+        }
+    }
+
+    private LinearLayout memoryTaskRow(String label, View.OnClickListener onLabel, View.OnClickListener onDelete) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(6), 0, dp(6));
+        TextView t = text(label, 15, SCREEN_TEXT, false);
+        if (onLabel != null) t.setOnClickListener(onLabel);
+        row.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView del = text("🗑", 22, SCREEN_TEXT, false);
+        del.setGravity(Gravity.CENTER);
+        del.setOnClickListener(onDelete);
+        row.addView(del, new LinearLayout.LayoutParams(dp(48), dp(44)));
+        return row;
+    }
+
+    private void confirmDelete(String question, String what, final String path, final LinearLayout box, final boolean isTask) {
+        String shown = what.length() > 120 ? what.substring(0, 120) + "…" : what;
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(question)
+                .setMessage(shown)
+                .setPositiveButton("মুছুন", (d, w) -> changeAndReload("DELETE", path, box, isTask))
+                .setNegativeButton("বাতিল", null)
+                .show();
+    }
+
+    private void changeAndReload(final String method, final String path, final LinearLayout box, final boolean isTask) {
+        new Thread(() -> {
+            String res = apiCall(method, path);
+            if (res == null) {
+                runOnUiThread(() -> Toast.makeText(this, "পরিবর্তন করা যায়নি, আবার চেষ্টা করুন", Toast.LENGTH_SHORT).show());
+            } else if (isTask) {
+                ReminderScheduler.sync(this);
+            }
+            loadMemoryTasks(box);
+        }).start();
     }
 
     private void configureCloud() {
