@@ -354,8 +354,8 @@ public class MainActivity extends Activity {
                 try {
                     connection = (HttpURLConnection)
                             new URL(cloud + "/api/health").openConnection();
-                    connection.setConnectTimeout(7000);
-                    connection.setReadTimeout(7000);
+                    connection.setConnectTimeout(45000);
+                    connection.setReadTimeout(45000);
                     connection.setRequestProperty("x-access-key",
                             prefs.getString("cloud_access_key", ""));
                     int code = connection.getResponseCode();
@@ -579,7 +579,7 @@ public class MainActivity extends Activity {
             connection = (HttpURLConnection)
                     new URL(base + "/api/chat").openConnection();
             connection.setRequestMethod("POST");
-            connection.setConnectTimeout(12000);
+            connection.setConnectTimeout(45000);
             connection.setReadTimeout(180000);
             connection.setDoOutput(true);
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
