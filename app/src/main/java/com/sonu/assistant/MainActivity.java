@@ -380,7 +380,6 @@ public class MainActivity extends Activity {
                 int score = voice.getQuality() * 10;
                 if ("IN".equalsIgnoreCase(locale.getCountry())) score += 30;
                 if (!voice.isNetworkConnectionRequired()) score += 20;
-                if (voice.isNotInstalled()) score -= 100;
                 if (score > bestScore) {
                     best = voice;
                     bestScore = score;
