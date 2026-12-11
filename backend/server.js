@@ -275,63 +275,71 @@ function extractSearchResults(html, provider, query) {
   const add = (rawHref, rawTitle, rawSnippet = '') => {
     try {
       let href = String(rawHref || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
-      const target = new URL(href, provider === 'DuckDuckGo' ? 'https://html.duckduckgo.com' : 'https://www.bing.com');
+      let target = new URL(href, provider === 'DuckDuckGo' ? 'https://html.duckduckgo.com' : 'https://www.bing.com');
       if (!['https:', 'http:'].includes(target.protocol) || !target.hostname) return;
-      if (/(^|\.)duckduckgo\.com$/i.test(target.hostname) || /(^|\.)bing\.com$/i.test(target.hostname)) {
-        const unwrapped = target.searchParams.get('uddg') || target.searchParams.get('url');
+
+      // Unwrap common Bing redirect URLs, including its base64url "u=a1..." form.
+      if (/(^|\.)bing\.com$/i.test(target.hostname)) {
+        let unwrapped = target.searchParams.get('url') || target.searchParams.get('u');
+        if (unwrapped && /^a1[A-Za-z0-9_-]+$/.test(unwrapped)) {
+          try {
+            let encoded = unwrapped.slice(2).replace(/-/g, '+').replace(/_/g, '/');
+            encoded += '='.repeat((4 - encoded.length % 4) % 4);
+            unwrapped = Buffer.from(encoded, 'base64').toString('utf8');
+          } catch (_) {}
+        }
+        if (!unwrapped && target.searchParams.has('uddg')) unwrapped = target.searchParams.get('uddg');
         if (!unwrapped) return;
         href = unwrapped;
+        target = new URL(href);
+      } else if (/(^|\.)duckduckgo\.com$/i.test(target.hostname)) {
+        const unwrapped = target.searchParams.get('uddg');
+        if (!unwrapped) return;
+        target = new URL(unwrapped);
       }
-      const finalTarget = new URL(href, target);
-      if (finalTarget.protocol !== 'https:' || !finalTarget.hostname ||
-          /(^|\.)duckduckgo\.com$/i.test(finalTarget.hostname) ||
-          /(^|\.)bing\.com$/i.test(finalTarget.hostname)) return;
+
+      if (target.protocol !== 'https:' || !target.hostname ||
+          /(^|\.)duckduckgo\.com$/i.test(target.hostname) ||
+          /(^|\.)bing\.com$/i.test(target.hostname)) return;
       const title = cleanSearchText(rawTitle);
-      if (!title || found.some(item => item.url === finalTarget.href)) return;
+      if (!title || title.length < 3 || found.some(item => item.url === target.href)) return;
       found.push({
-        title: title.slice(0, 300), url: finalTarget.href,
-        domain: finalTarget.hostname.toLowerCase().replace(/^www\./, ''),
+        title: title.slice(0, 300), url: target.href,
+        domain: target.hostname.toLowerCase().replace(/^www\./, ''),
         snippet: cleanSearchText(rawSnippet).slice(0, 700),
         foundBy: [query], providers: [provider]
       });
     } catch (_) {}
   };
-  const readAnchors = (fragment, requireHeading = false) => {
-    for (const match of fragment.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
-      const href = match[1].match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
-      if (!href) continue;
-      const before = fragment.slice(Math.max(0, match.index - 500), match.index);
-      if (requireHeading && !/<h2\b/i.test(before)) continue;
-      add(href[1] || href[2] || href[3], match[2]);
-    }
-  };
+
+  const anchors = [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)];
   if (provider === 'Bing') {
-    const blocks = [...html.matchAll(/<li\b[^>]*class=["'][^"']*\bb_algo\b[^"']*["'][^>]*>([\s\S]*?)(?=<li\b[^>]*class=["'][^"']*\bb_algo\b|<\/(?:ol|ul)>|$)/gi)];
-    for (const block of blocks) readAnchors(block[1], true);
-    if (!found.length) {
-      for (const heading of html.matchAll(/<h2\b[^>]*>([\s\S]*?)<\/h2>/gi)) readAnchors(heading[1]);
+    // Bing result markup varies; use organic h2 anchors first, then b_algo-contained links.
+    for (const heading of html.matchAll(/<h2\b[^>]*>([\s\S]*?)<\/h2>/gi)) {
+      for (const link of heading[1].matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+        const href = link[1].match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+        if (href) add(href[1] || href[2] || href[3], link[2]);
+      }
     }
-    if (!found.length && html.toLowerCase().includes('b_algo')) {
-      for (const anchor of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
-        const before = html.slice(Math.max(0, anchor.index - 2500), anchor.index);
-        if (before.lastIndexOf('b_algo') > before.lastIndexOf('</li>')) {
-          const href = anchor[1].match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
-          if (href) add(href[1] || href[2] || href[3], anchor[2]);
-        }
+    if (!found.length) {
+      for (const link of anchors) {
+        const before = html.slice(Math.max(0, link.index - 5000), link.index);
+        const lastResult = Math.max(before.lastIndexOf('b_algo'), before.lastIndexOf('b_title'));
+        const lastClose = Math.max(before.lastIndexOf('</li>'), before.lastIndexOf('</h2>'));
+        if (lastResult <= lastClose) continue;
+        const href = link[1].match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+        if (href) add(href[1] || href[2] || href[3], link[2]);
       }
     }
   } else {
-    for (const anchor of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
-      const href = anchor[1].match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+    for (const link of anchors) {
+      const href = link[1].match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
       if (!href) continue;
-      const classMatch = anchor[1].match(/\bclass\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
-      const classes = classMatch ? (classMatch[1] || classMatch[2] || '') : '';
       const rawHref = href[1] || href[2] || href[3] || '';
-      const before = html.slice(Math.max(0, anchor.index - 1800), anchor.index);
-      const lastDiv = before.lastIndexOf('<div');
-      const resultContainer = lastDiv >= 0 && /class=["'][^"']*(?:result|web-result)[^"']*["']/i.test(before.slice(lastDiv));
-      if (!/result__a|result-link/i.test(classes) && !/(?:^|[?&])uddg=/.test(rawHref) && !resultContainer) continue;
-      add(rawHref, anchor[2]);
+      const cls = (link[1].match(/\bclass\s*=\s*(?:"([^"]*)"|'([^']*)')/i) || []);
+      const classes = cls[1] || cls[2] || '';
+      if (!/result__a|result-link/i.test(classes) && !/(?:^|[?&])uddg=/.test(rawHref)) continue;
+      add(rawHref, link[2]);
     }
   }
   return found;
