@@ -287,7 +287,7 @@ async function fetchPageWithFallback(rawUrl) {
     if (text.length < 150) throw new Error('মূল পৃষ্ঠা ও বিকল্প পাঠ—দুটিই পর্যাপ্ত লেখা দেয়নি: ' + directError.message);
     const heading = content.match(/^#\\s+(.+)$/m);
     console.warn('[SONU-SEARCH] page_read_fallback_success', JSON.stringify({
-      domain: original.hostname.toLowerCase().replace(/^www\\./, ''),
+      domain: original.hostname.toLowerCase().replace(/^www\./, ''),
       method: 'jina_reader',
       chars: text.length
     }));
@@ -304,7 +304,7 @@ async function fetchPageWithFallback(rawUrl) {
 function unwrapSearchRedirect(rawHref) {
   let target = new URL(String(rawHref || ''), 'https://www.bing.com');
   for (let hop = 0; hop < 3; hop++) {
-    const host = target.hostname.toLowerCase().replace(/^www\\./, '');
+    const host = target.hostname.toLowerCase().replace(/^www\./, '');
     if (host !== 'translate.google.com' && host !== 'translate.googleusercontent.com') break;
     const wrapped = target.searchParams.get('u') || target.searchParams.get('url');
     if (!wrapped) break;
@@ -323,7 +323,7 @@ function extractSearchResults(html, provider, query) {
       let href = String(rawHref || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
       let target = unwrapSearchRedirect(href);
       if (!['https:', 'http:'].includes(target.protocol) || !target.hostname ||
-          /(^|\\.)translate\\.google(?:usercontent)?\\.com$/i.test(target.hostname)) return;
+          /(^|\.)translate\.google(?:usercontent)?\.com$/i.test(target.hostname)) return;
 
       // Unwrap common Bing redirect URLs, including its base64url "u=a1..." form.
       if (/(^|\.)bing\.com$/i.test(target.hostname)) {
@@ -427,7 +427,7 @@ async function searchWithProvider(provider, query) {
       try {
         const url = unwrapSearchRedirect(item.link);
         if (url.protocol !== 'https:' || !item.title ||
-            /(^|\\.)translate\\.google(?:usercontent)?\\.com$/i.test(url.hostname)) return null;
+            /(^|\.)translate\.google(?:usercontent)?\.com$/i.test(url.hostname)) return null;
         return {
           title: cleanSearchText(item.title).slice(0, 300),
           url: url.href,
@@ -628,7 +628,7 @@ function isRelevantStudyItem(item, prompt, page = null) {
   if (/কর্মশিক্ষা|কর্ম শিক্ষা|work education/i.test(String(prompt || ''))) {
     // This is deliberately a permissive discovery screen, not source approval.
     // Gemini still has to read and semantically verify each original page.
-    return /কর্ম|শিক্ষা|শিক্ষক|শিক্ষণ|প্রশিক্ষণ|পাঠ্যক্রম|সিলেবাস|বৃত্তিমূলক|ব্যবহারিক|কারিগরি|উৎপাদনশীল|কর্মভিত্তিক|শিল্পকলা|হস্তশিল্প|work|vocational|education|teacher|teaching|training|curriculum|syllabus|pedagogy|supw|productive|craft|skill|experience|wbuttepa|ncte|ncert|scert|wbbse|school|b\\.ed/i.test(titleText);
+    return /কর্ম|শিক্ষা|শিক্ষক|শিক্ষণ|প্রশিক্ষণ|পাঠ্যক্রম|সিলেবাস|বৃত্তিমূলক|ব্যবহারিক|কারিগরি|উৎপাদনশীল|কর্মভিত্তিক|শিল্পকলা|হস্তশিল্প|work|vocational|education|teacher|teaching|training|curriculum|syllabus|pedagogy|supw|productive|craft|skill|experience|wbuttepa|ncte|ncert|scert|wbbse|school|b\.ed/i.test(titleText);
   }
   return matches.length >= 1;
 }
