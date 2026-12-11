@@ -412,7 +412,8 @@ function isRelevantToUserTopic(item, userPrompt, page = null) {
 }
 
 function isStudyIntent(prompt) {
-  return /পড়াশোনা|পড়াশোনা|শিখতে|শেখাও|পাঠ্য|পাঠ্যবই|পাঠ্যক্রম|সিলেবাস|স্কুল|পরীক্ষা|প্রশ্নোত্তর|নোটস|নোট তৈরি|কর্মশিক্ষা|work education|বাংলা সাহিত্য|বাংলা বিষয়|বাংলা বিষয়|সাহিত্য|কবিতা|গল্পের ব্যাখ্যা|উপন্যাস|লেখক পরিচিতি|ব্যাকরণ|শিক্ষা বিষয়|শিক্ষা বিষয়|শিক্ষামূলক|অধ্যায়|অধ্যায়|chapter|textbook|study|learn|homework|assignment|curriculum|syllabus|literature|poem|poetry|grammar|work education/i.test(String(prompt || ''));
+  // Detect study requests phrased naturally, including topic-only questions.
+  return /পড়াশোনা|পড়াশোনা|শিখতে|শেখাও|বুঝিয়ে দাও|বুঝিয়ে দাও|ব্যাখ্যা কর|ব্যাখ্যা করে|উদাহরণসহ|পাঠ্য|পাঠ্যবই|পাঠ্যক্রম|সিলেবাস|স্কুল|পরীক্ষা|প্রশ্নোত্তর|নোটস|নোট তৈরি|কর্মশিক্ষা|কর্ম শিক্ষা|work education|বাংলা সাহিত্য|বাংলা বিষয়|বাংলা বিষয়|সাহিত্য|সাহিত্যিক|কবিতা|কবিতার|কবির|ছোটগল্প|গল্প|উপন্যাস|নাটক|প্রবন্ধ|লেখক পরিচিতি|লেখক|কবি|জীবনী|অবদান|বৈশিষ্ট্য|ব্যাকরণ|সমাস|সন্ধি|কারক|বিভক্তি|শব্দার্থ|ভাবসম্প্রসারণ|রচনা|অনুচ্ছেদ|সারাংশ|শিক্ষা বিষয়|শিক্ষা বিষয়|শিক্ষামূলক|অধ্যায়|অধ্যায়|গণিত|অঙ্ক|সমীকরণ|সূত্র|জ্যামিতি|বীজগণিত|শতকরা|বিজ্ঞান|পদার্থবিজ্ঞান|রসায়ন|রসায়ন|জীববিজ্ঞান|ইতিহাস|ভূগোল|chapter|textbook|study|learn|homework|assignment|curriculum|syllabus|literature|short story|novel|poem|poetry|author|writer|biography|contribution|characteristics|grammar|work education|mathematics|science|physics|chemistry|biology|history|geography/i.test(String(prompt || ''));
 }
 
 async function searchWeb(queriesInput, userPrompt = '') {
