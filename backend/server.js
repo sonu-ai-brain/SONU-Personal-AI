@@ -622,12 +622,11 @@ function isRelevantStudyItem(item, prompt, page = null) {
   const titleText = [item.title, item.snippet].filter(Boolean).join(' ').toLowerCase();
   const pageText = [page?.pageTitle, page?.description, page?.text].filter(Boolean).join(' ').toLowerCase();
   const evidence = page ? pageText : titleText;
-  const titleMatch = anchors.some(x => x.length > 5 && titleText.includes(x));
-  const matches = anchors.filter(x => evidence.includes(x));
-  if (titleMatch) return true;
+
+  // West Bengal Work Education needs a stricter first-pass source check.
+  // Do this BEFORE generic anchor matching so a phrase such as "work education"
+  // cannot admit unrelated, non-authoritative answer sites.
   if (/কর্মশিক্ষা|কর্ম শিক্ষা|work education/i.test(String(prompt || ''))) {
-    // Require subject-specific evidence in the search title/snippet.
-    // Generic matches such as "work from home" or "work in physics" are not enough.
     const specificWorkEducation = /কর্মশিক্ষা|কর্ম শিক্ষা|কর্ম ও বৃত্তিমূলক শিক্ষা|work education|work & vocational education|work and vocational education|vocational education|socially useful productive work|\bsupw\b|work experience education|karmashiksha|art and work education|exposure stage|involvement stage/i;
     if (!specificWorkEducation.test(titleText)) return false;
     const host = String(item.domain || '').toLowerCase().replace(/^www\./, '');
@@ -635,6 +634,10 @@ function isRelevantStudyItem(item, prompt, page = null) {
       ['scertwb.org','ncert.nic.in','ncte.gov.in','wbbse.wb.gov.in','banglarshiksha.wb.gov.in','wbhed.gov.in'].includes(host);
     return credibleDomain || /wbbse|scert|ncert|ncte|wbhed|banglarshiksha/i.test(titleText);
   }
+
+  const titleMatch = anchors.some(x => x.length > 5 && titleText.includes(x));
+  if (titleMatch) return true;
+  const matches = anchors.filter(x => evidence.includes(x));
   return matches.length >= 1;
 }
 async function reviewReadablePagesWithGemini(pages, prompt, requestId) {
