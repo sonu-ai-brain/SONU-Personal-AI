@@ -623,14 +623,15 @@ async function searchWeb(queriesInput, userPrompt = '') {
   const readable = pages.filter(p => p.read && p.text && p.text.length > 100);
   // Preserve readable pages in every language. Semantic relevance is assessed by
   // Gemini from original page text, not Bengali/English token matching.
+  // These are readable candidates only; semantic relevance is decided by Gemini.
   const relevantReadable = readable;
-  const irrelevantReadable = readable.length - relevantReadable.length;
+  const irrelevantReadable = 0;
   pageOutcomes.forEach((outcome, index) => {
     if (outcome.status === 'rejected') console.warn('[SONU-SEARCH] page_read_failed', JSON.stringify({ domain: selected[index]?.domain || 'unknown', error: String(outcome.reason?.message || outcome.reason || 'unknown').slice(0, 160) }));
   });
   const domains = [...new Set(relevantReadable.map(p => p.domain))];
-  // Only text extracted from successfully opened, topic-relevant original pages is evidence.
-  // Search snippets and unreadable URLs are discovery metadata, never factual evidence.
+  // Only text extracted from successfully opened original pages is passed as evidence candidates.
+  // Gemini must independently judge semantic relevance; search snippets and unreadable URLs are not evidence.
   const evidence = relevantReadable.map((p, i) => [
     (i + 1) + '. ' + (p.pageTitle || p.title),
     'প্রকৃত প্রকাশক ডোমেইন: ' + p.domain,
@@ -655,14 +656,14 @@ async function searchWeb(queriesInput, userPrompt = '') {
     'ব্যবহৃত সার্চ প্রশ্ন: ' + queries.join(' || '),
     'Google News: ' + JSON.stringify(providerStats['Google News']),
     'Bing: ' + JSON.stringify(providerStats.Bing),
-    'সার্চ ফলাফল: ' + rawCandidates.length + '; বিষয়-প্রাসঙ্গিক ফলাফল: ' + candidates.length + '; মূল পৃষ্ঠা পড়ার চেষ্টা: ' + pages.length +
-      '; পাঠযোগ্য মূল পৃষ্ঠা: ' + relevantReadable.length + '; স্বাধীন প্রাসঙ্গিক ডোমেইন: ' +
-      domains.length + ' (' + domains.join(', ') + ').',
+    'সার্চ ফলাফল: ' + rawCandidates.length + '; বাছাই করা প্রার্থী: ' + candidates.length + '; মূল পৃষ্ঠা পড়ার চেষ্টা: ' + pages.length +
+      '; পাঠযোগ্য প্রার্থী পৃষ্ঠা: ' + relevantReadable.length + '; পাঠযোগ্য প্রার্থী ডোমেইন: ' +
+      domains.length + ' (' + domains.join(', ') + '). প্রাসঙ্গিকতা এখনো মডেলকে অর্থ অনুযায়ী যাচাই করতে হবে.',
     'সার্চ সমস্যা: ' + (searchErrors.join(' | ') || 'কোনোটি নেই'),
-    'শুধু নিচের পাঠযোগ্য, বিষয়-প্রাসঙ্গিক মূল পৃষ্ঠার লেখা প্রমাণ হিসেবে ব্যবহার করা যাবে। সার্চ স্নিপেট এই ফলাফলে বাদ দেওয়া হয়েছে; unreadable লিংক কোনো দাবির প্রমাণ নয়।',
+    'নিচের পাঠযোগ্য মূল পৃষ্ঠাগুলো কেবল প্রার্থী উৎস; সবগুলো যে প্রশ্নের সঙ্গে প্রাসঙ্গিক, তা ধরে নেবে না। প্রতিটি পৃষ্ঠার ভাষা ও বক্তব্য বুঝে প্রশ্নের সঙ্গে অর্থগত সম্পর্ক যাচাই করবে; অপ্রাসঙ্গিক পৃষ্ঠা বাদ দেবে। সার্চ স্নিপেট ও unreadable লিংক কোনো দাবির প্রমাণ নয়।',
     'একই প্রকাশকের একাধিক URL স্বাধীন উৎস নয়; একই প্রেস বিজ্ঞপ্তি কপি করা সংবাদমাধ্যমও স্বাধীন প্রমাণ নয়। প্রাথমিক নথি, প্রত্যক্ষ ডেটা ও স্বাধীন প্রতিবেদনকে দাবির ধরন অনুযায়ী বিচার করবে।',
     'দুইটি স্বাধীন প্রাসঙ্গিক ডোমেইনের পাঠযোগ্য মূল পৃষ্ঠা না থাকলে গুরুত্বপূর্ণ বা বিতর্কিত দাবিকে নিশ্চিত বলে ঘোষণা করবে না; প্রমাণ অপর্যাপ্ত বলে জানাবে।',
-    'পাঠযোগ্য মূল পৃষ্ঠার প্রমাণ:',
+    'পাঠযোগ্য মূল পৃষ্ঠার প্রার্থী লেখা (প্রাসঙ্গিকতা Gemini-কে যাচাই করতে হবে):',
     evidence || 'কোনো পাঠযোগ্য বিষয়-প্রাসঙ্গিক মূল পৃষ্ঠার প্রমাণ পাওয়া যায়নি।',
     'শুধু আবিষ্কৃত কিন্তু যাচাই করা যায়নি এমন লিংক (প্রমাণ নয়):',
     unreadableSources || 'এমন লিংক নেই.'
@@ -768,6 +769,7 @@ async function buildSystem() {
     'পড়াশোনার প্রশ্নে search_web ব্যবহার করবে। প্রশ্নের নির্দিষ্ট বিষয়, উদ্ধৃত রচনার নাম ও লেখকের নাম ধরে লক্ষ্যভিত্তিক সার্চ করবে; Google News-কে পাঠ্যবই বা শিক্ষাসূত্র হিসেবে ব্যবহার করবে না। বাংলা সাহিত্যে মূল রচনা/প্রাথমিক পাঠ, Wikisource, বিশ্বভারতী, Sahitya Akademi ও Banglapedia; শিক্ষাবিষয়ে সরকারি শিক্ষাবোর্ড, শিক্ষা দপ্তর, NCERT ও বিশ্ববিদ্যালয়কে অগ্রাধিকার দেবে.',
     'বাংলা সাহিত্য বিষয়ে লেখক, রচনার নাম, প্রকাশকাল, চরিত্র, কাহিনি, উদ্ধৃতি ও সাহিত্য-ইতিহাস যাচাই করবে। মূল রচনা বা নির্ভরযোগ্য গ্রন্থ/প্রাতিষ্ঠানিক উৎস না পেলে উদ্ধৃতি বা তথ্য বানাবে না; ব্যাখ্যা ও তথ্যকে আলাদা করবে।',
     'Study Mode-এ HTTP 200 বা সার্চ রেজাল্ট পাওয়া প্রাসঙ্গিকতার প্রমাণ নয়। মূল পৃষ্ঠার শিরোনাম ও লেখার সঙ্গে ব্যবহারকারীর নির্দিষ্ট বিষয় মিলিয়ে দেখবে; বিষয় না মিললে বাদ দেবে।',
+    'ওয়েব অনুসন্ধান থেকে দেওয়া প্রতিটি পাঠযোগ্য পৃষ্ঠা প্রথমে কেবল প্রার্থী উৎস। সব পৃষ্ঠা প্রাসঙ্গিক ধরে নেবে না; মূল পৃষ্ঠার ভাষা শনাক্ত/বোঝার চেষ্টা করবে, প্রয়োজনে অর্থ অনুবাদ করে প্রশ্নের বিষয়, ব্যক্তি, রচনা, স্থান ও দাবির সঙ্গে তুলনা করবে। অর্থগতভাবে সম্পর্কহীন পৃষ্ঠা বাদ দেবে এবং কেবল যাচাইকৃত প্রাসঙ্গিক পৃষ্ঠা থেকেই তথ্য উদ্ধৃত করবে.',
     'মূল গল্পের পাঠে যাচাই না করে কোনো চরিত্রের মৃত্যু, হারিয়ে যাওয়া, ঘটনা, উদ্ধৃতি বা প্রকাশকাল নিশ্চিতভাবে বলবে না। অনিরীক্ষিত সার্চ শিরোনাম বা স্নিপেটকে প্রমাণ হিসেবে ব্যবহার করবে না.',
     'কর্মশিক্ষা বিষয়ে সংজ্ঞা, উদ্দেশ্য, উপকরণ, নিরাপত্তা, কাজের ধাপ, ব্যবহারিক প্রয়োগ, প্রকল্প ও মূল্যায়ন পরিষ্কারভাবে শেখাবে। ব্যবহারকারীর শ্রেণি/বোর্ড জানা না থাকলে সাধারণভাবে উত্তর দেবে; নির্দিষ্ট সিলেবাসের দাবি করবে না।',
     'শিক্ষাবিষয়ক উত্তর সহজ বাংলায় সাজাবে: (১) সরাসরি উত্তর, (২) সহজ ব্যাখ্যা, (৩) উদাহরণ/ধাপ, (৪) পরীক্ষার উপযোগী সংক্ষিপ্ত উত্তর, (৫) নির্ভরযোগ্য সূত্র ও লিংক। প্রশ্ন ছোট হলে অযথা সব বিভাগ যোগ করবে না।',
