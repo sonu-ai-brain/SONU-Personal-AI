@@ -1082,6 +1082,239 @@ function auth(req, res, next) {
   if (supplied.length === expected.length && crypto.timingSafeEqual(supplied, expected)) return next();
   return res.status(401).json({ error: 'অ্যাক্সেস কী ভুল।' });
 }
+
+function facebookConfig() {
+  const appId = process.env.META_APP_ID || '';
+  const appSecret = process.env.META_APP_SECRET || '';
+  const redirectUri = process.env.META_REDIRECT_URI || (process.env.RENDER_EXTERNAL_URL
+    ? process.env.RENDER_EXTERNAL_URL.replace(/\/+$/, '') + '/api/facebook/callback' : '');
+  const graphVersion = process.env.META_GRAPH_VERSION || 'v27.0';
+  return { appId, appSecret, redirectUri, graphVersion };
+}
+function facebookEncryptionKey() {
+  const raw = process.env.META_TOKEN_ENCRYPTION_KEY || '';
+  let key;
+  try {
+    key = /^[a-f0-9]{64}$/i.test(raw) ? Buffer.from(raw, 'hex') : Buffer.from(raw, 'base64');
+  } catch (_) { key = Buffer.alloc(0); }
+  if (key.length !== 32) throw new Error('META_TOKEN_ENCRYPTION_KEY must decode to exactly 32 bytes.');
+  return key;
+}
+function encryptFacebookToken(token) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', facebookEncryptionKey(), iv);
+  const ciphertext = Buffer.concat([cipher.update(String(token), 'utf8'), cipher.final()]);
+  return {
+    token_ciphertext: ciphertext.toString('base64'),
+    token_iv: iv.toString('base64'),
+    token_tag: cipher.getAuthTag().toString('base64')
+  };
+}
+function facebookReady() {
+  const cfg = facebookConfig();
+  if (!cfg.appId || !cfg.appSecret || !cfg.redirectUri || !process.env.META_TOKEN_ENCRYPTION_KEY) return false;
+  try { facebookEncryptionKey(); return true; } catch (_) { return false; }
+}
+async function facebookGraph(pathname, params = {}) {
+  const { graphVersion } = facebookConfig();
+  const url = new URL('https://graph.facebook.com/' + graphVersion + '/' + pathname.replace(/^\/+/, ''));
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null) url.searchParams.set(key, String(value));
+  }
+  const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data.error) {
+    const message = data.error?.message || 'Meta Graph API request failed (' + response.status + ')';
+    throw new Error(message.slice(0, 300));
+  }
+  return data;
+}
+function facebookSafeError(error) {
+  return String(error?.message || 'Facebook সংযোগে সমস্যা হয়েছে।').replace(/access_token=[^&\s]+/gi, 'access_token=[hidden]').slice(0, 300);
+}
+app.get('/api/facebook/status', auth, async (_req, res) => {
+  try {
+    if (!databaseConfigured) return res.status(503).json({ error: 'Facebook সংযোগের ডেটাবেস প্রস্তুত নয়।' });
+    const rows = await dbRequest('sonu_facebook_connections', 'GET', {
+      select: 'id,account_type,facebook_user_id,display_name,page_id,page_name,token_expires_at,granted_scopes,page_tasks,is_selected,updated_at',
+      owner_id: 'eq.' + SONU_OWNER_ID,
+      order: 'account_type.asc,page_name.asc'
+    });
+    res.json({
+      configured: facebookReady(),
+      profile: rows.filter(row => row.account_type === 'profile').map(row => ({
+        connected: true, name: row.display_name, userId: row.facebook_user_id,
+        expiresAt: row.token_expires_at, scopes: row.granted_scopes
+      })),
+      pages: rows.filter(row => row.account_type === 'page').map(row => ({
+        id: row.page_id, name: row.page_name, selected: row.is_selected,
+        tasks: row.page_tasks, scopes: row.granted_scopes, expiresAt: row.token_expires_at
+      }))
+    });
+  } catch (error) {
+    console.error('[SONU-FACEBOOK] status_failed', facebookSafeError(error));
+    res.status(503).json({ error: 'Facebook সংযোগের অবস্থা পড়া যায়নি।' });
+  }
+});
+app.get('/api/facebook/connect', auth, async (req, res) => {
+  try {
+    if (!facebookReady()) return res.status(503).json({
+      error: 'Render-এ META_APP_ID, META_APP_SECRET, META_REDIRECT_URI এবং 32-byte META_TOKEN_ENCRYPTION_KEY সেট করতে হবে।'
+    });
+    if (!databaseConfigured) return res.status(503).json({ error: 'Supabase database সংযোগ নেই।' });
+    const type = String(req.query.type || '');
+    if (!['page', 'profile'].includes(type)) return res.status(400).json({ error: 'type অবশ্যই page অথবা profile হবে।' });
+    const cfg = facebookConfig();
+    const state = crypto.randomBytes(32).toString('hex');
+    const stateHash = crypto.createHash('sha256').update(state).digest('hex');
+    await dbRequest('sonu_facebook_oauth_states', 'POST', { select: 'state_hash' }, [{
+      state_hash: stateHash, owner_id: SONU_OWNER_ID, account_type: type,
+      expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString()
+    }]);
+    const scope = type === 'page'
+      ? 'public_profile,pages_show_list,pages_read_engagement,pages_manage_posts'
+      : 'public_profile';
+    const url = new URL('https://www.facebook.com/' + cfg.graphVersion + '/dialog/oauth');
+    url.searchParams.set('client_id', cfg.appId);
+    url.searchParams.set('redirect_uri', cfg.redirectUri);
+    url.searchParams.set('response_type', 'code');
+    url.searchParams.set('state', state);
+    url.searchParams.set('scope', scope);
+    res.json({ ok: true, authorizationUrl: url.toString(), accountType: type });
+  } catch (error) {
+    console.error('[SONU-FACEBOOK] connect_start_failed', facebookSafeError(error));
+    res.status(503).json({ error: 'Facebook Login শুরু করা যায়নি। সার্ভার সেটিংস পরীক্ষা করুন।' });
+  }
+});
+app.get('/api/facebook/callback', async (req, res) => {
+  const finish = (ok, message) => res.status(ok ? 200 : 400).type('html').send(
+    '<!doctype html><html lang="bn"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SONU Facebook</title><body style="font-family:sans-serif;background:#07123c;color:white;padding:28px;text-align:center"><h2>' +
+    (ok ? 'SONU সংযোগ সম্পন্ন' : 'Facebook সংযোগ সম্পন্ন হয়নি') +
+    '</h2><p>' + String(message).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])) +
+    '</p><p>এখন এই পৃষ্ঠা বন্ধ করে SONU অ্যাপে ফিরে যান।</p></body></html>'
+  );
+  try {
+    if (req.query.error) return finish(false, 'Meta অনুমতি দেয়নি বা Login বাতিল হয়েছে।');
+    const code = String(req.query.code || '');
+    const state = String(req.query.state || '');
+    if (!code || !/^[a-f0-9]{64}$/i.test(state)) return finish(false, 'OAuth response বা state অবৈধ।');
+    const stateHash = crypto.createHash('sha256').update(state).digest('hex');
+    const states = await dbRequest('sonu_facebook_oauth_states', 'GET', {
+      select: 'state_hash,owner_id,account_type,expires_at',
+      state_hash: 'eq.' + stateHash,
+      limit: '1'
+    });
+    const pending = states[0];
+    if (!pending || new Date(pending.expires_at).getTime() < Date.now()) {
+      return finish(false, 'নিরাপত্তার মেয়াদ শেষ হয়েছে। SONU থেকে আবার সংযোগ শুরু করুন।');
+    }
+    await dbRequest('sonu_facebook_oauth_states', 'DELETE', { state_hash: 'eq.' + stateHash });
+    const cfg = facebookConfig();
+    const shortToken = await facebookGraph('oauth/access_token', {
+      client_id: cfg.appId, client_secret: cfg.appSecret,
+      redirect_uri: cfg.redirectUri, code
+    });
+    let accessToken = shortToken.access_token;
+    let expiresIn = Number(shortToken.expires_in || 0);
+    try {
+      const longToken = await facebookGraph('oauth/access_token', {
+        grant_type: 'fb_exchange_token', client_id: cfg.appId,
+        client_secret: cfg.appSecret, fb_exchange_token: accessToken
+      });
+      if (longToken.access_token) accessToken = longToken.access_token;
+      if (longToken.expires_in) expiresIn = Number(longToken.expires_in);
+    } catch (exchangeError) {
+      console.warn('[SONU-FACEBOOK] long_token_exchange_unavailable', facebookSafeError(exchangeError));
+    }
+    const me = await facebookGraph('me', { fields: 'id,name', access_token: accessToken });
+    const expiresAt = expiresIn > 0 ? new Date(Date.now() + expiresIn * 1000).toISOString() : null;
+    if (pending.account_type === 'profile') {
+      const encrypted = encryptFacebookToken(accessToken);
+      await dbRequest('sonu_facebook_connections', 'DELETE', {
+        owner_id: 'eq.' + pending.owner_id, account_type: 'eq.profile'
+      });
+      await dbRequest('sonu_facebook_connections', 'POST', { select: 'id' }, [{
+        owner_id: pending.owner_id, account_type: 'profile',
+        facebook_user_id: String(me.id), display_name: String(me.name || ''),
+        ...encrypted, token_expires_at: expiresAt, granted_scopes: ['public_profile']
+      }]);
+      return finish(true, 'ব্যক্তিগত Profile-এর মৌলিক Login সংযোগ হয়েছে। ব্যক্তিগত পোস্ট বা Messenger পরিচালনার অনুমতি এতে পাওয়া যায়নি।');
+    }
+    const pages = [];
+    let next = new URL('https://graph.facebook.com/' + cfg.graphVersion + '/me/accounts');
+    next.searchParams.set('fields', 'id,name,access_token,tasks');
+    next.searchParams.set('limit', '100');
+    next.searchParams.set('access_token', accessToken);
+    for (let pageNo = 0; pageNo < 5 && next; pageNo++) {
+      const response = await fetch(next, { signal: AbortSignal.timeout(15000) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data.error) throw new Error(data.error?.message || 'Managed Pages could not be listed.');
+      pages.push(...(data.data || []));
+      next = data.paging?.next ? new URL(data.paging.next) : null;
+    }
+    if (!pages.length) return finish(false, 'আপনার অ্যাকাউন্টে API-তে দেখানোর মতো কোনো পরিচালিত Page পাওয়া যায়নি। Page access ও permissions পরীক্ষা করুন।');
+    for (const page of pages) {
+      if (!page.id || !page.access_token) continue;
+      const encrypted = encryptFacebookToken(page.access_token);
+      const existing = await dbRequest('sonu_facebook_connections', 'GET', {
+        select: 'id', owner_id: 'eq.' + pending.owner_id,
+        account_type: 'eq.page', page_id: 'eq.' + String(page.id), limit: '1'
+      });
+      const payload = {
+        owner_id: pending.owner_id, account_type: 'page',
+        facebook_user_id: String(me.id), display_name: String(me.name || ''),
+        page_id: String(page.id), page_name: String(page.name || ''),
+        ...encrypted, token_expires_at: expiresAt,
+        granted_scopes: ['pages_show_list','pages_read_engagement','pages_manage_posts'],
+        page_tasks: Array.isArray(page.tasks) ? page.tasks : []
+      };
+      if (existing.length) await dbRequest('sonu_facebook_connections', 'PATCH', {
+        id: 'eq.' + existing[0].id
+      }, { ...payload, updated_at: new Date().toISOString() });
+      else await dbRequest('sonu_facebook_connections', 'POST', {}, [payload]);
+    }
+    return finish(true, pages.length + 'টি পরিচালিত Page পাওয়া গেছে। SONU অ্যাপে ফিরে একটি Page নির্বাচন করুন।');
+  } catch (error) {
+    console.error('[SONU-FACEBOOK] callback_failed', facebookSafeError(error));
+    return finish(false, 'Meta সংযোগ বা অনুমতি যাচাই করা যায়নি। SONU সার্ভারের লগ পরীক্ষা করতে হবে।');
+  }
+});
+app.post('/api/facebook/pages/:pageId/select', auth, async (req, res) => {
+  try {
+    const pageId = String(req.params.pageId || '');
+    if (!/^\d{5,30}$/.test(pageId)) return res.status(400).json({ error: 'Page ID অবৈধ।' });
+    const rows = await dbRequest('sonu_facebook_connections', 'GET', {
+      select: 'id,page_id,page_name,page_tasks',
+      owner_id: 'eq.' + SONU_OWNER_ID, account_type: 'eq.page',
+      page_id: 'eq.' + pageId, limit: '1'
+    });
+    if (!rows.length) return res.status(404).json({ error: 'সংযুক্ত Page পাওয়া যায়নি।' });
+    await dbRequest('sonu_facebook_connections', 'PATCH', {
+      owner_id: 'eq.' + SONU_OWNER_ID, account_type: 'eq.page'
+    }, { is_selected: false });
+    await dbRequest('sonu_facebook_connections', 'PATCH', {
+      id: 'eq.' + rows[0].id, owner_id: 'eq.' + SONU_OWNER_ID
+    }, { is_selected: true, updated_at: new Date().toISOString() });
+    res.json({ ok: true, selectedPage: { id: pageId, name: rows[0].page_name, tasks: rows[0].page_tasks } });
+  } catch (error) {
+    console.error('[SONU-FACEBOOK] page_select_failed', facebookSafeError(error));
+    res.status(503).json({ error: 'Page নির্বাচন সংরক্ষণ করা যায়নি।' });
+  }
+});
+app.delete('/api/facebook/connections/:type', auth, async (req, res) => {
+  const type = String(req.params.type || '');
+  if (!['page','profile'].includes(type)) return res.status(400).json({ error: 'Connection type অবৈধ।' });
+  try {
+    await dbRequest('sonu_facebook_connections', 'DELETE', {
+      owner_id: 'eq.' + SONU_OWNER_ID, account_type: 'eq.' + type
+    });
+    res.json({ ok: true, disconnected: type });
+  } catch (error) {
+    console.error('[SONU-FACEBOOK] disconnect_failed', facebookSafeError(error));
+    res.status(503).json({ error: 'Facebook সংযোগ বিচ্ছিন্ন করা যায়নি।' });
+  }
+});
+
 app.get('/api/health', (req, res) => {
   const supplied = Buffer.from(req.get('x-access-key') || '');
   const expected = Buffer.from(ACCESS_KEY);
