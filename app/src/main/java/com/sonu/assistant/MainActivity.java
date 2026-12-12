@@ -702,6 +702,7 @@ public class MainActivity extends Activity {
     private boolean handleDeviceCommand(String question) {
         String q = question.toLowerCase(Locale.ROOT).trim();
         boolean wantsSearch = q.matches(".*(সার্চ|খুঁজে দাও|খুঁজে দেখ|search).*");
+        boolean wantsOpen = q.matches(".*(খুলে দাও|খুলুন|খোলো|খুলে ফেল|চালু করো|চালু করুন|open|launch).*");
         String target = null;
         if (q.contains("ইউটিউব") || q.contains("youtube")) target = "youtube";
         else if (q.contains("ফেসবুক") || q.contains("facebook")) target = "facebook";
@@ -713,6 +714,10 @@ public class MainActivity extends Activity {
         else if (q.contains("সেটিংস") || q.contains("settings")) target = "settings";
         else if (q.contains("ব্রাউজার") || q.contains("browser") || q.contains("ক্রোম") || q.contains("chrome") || q.contains("গুগল") || q.contains("google")) target = "browser";
         if (target == null) return false;
+        // Facebook mentions in questions/tasks must go to the AI backend.
+        // Open the Facebook app only when the user explicitly asks to open it,
+        // or asks for a Facebook search handled by the dedicated search flow.
+        if ("facebook".equals(target) && !wantsSearch && !wantsOpen) return false;
 
         final String selected = target;
         final boolean search = wantsSearch;
