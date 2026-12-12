@@ -1,6 +1,13 @@
 name: SONU Android PR checks
 
 on:
+  push:
+    branches: [ "fix/handsfree-recognizer-restart" ]
+    paths:
+      - "app/**"
+      - "*.gradle"
+      - "gradle.properties"
+      - ".github/workflows/sonu-android-pr-checks.yml"
   pull_request:
     branches: [ "main" ]
     paths:
