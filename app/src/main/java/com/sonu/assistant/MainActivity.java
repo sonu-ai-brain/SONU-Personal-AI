@@ -783,7 +783,7 @@ public class MainActivity extends Activity {
             int marker = current.lastIndexOf(markerText);
             if (marker < 0) return;
             currentProgressMessage = message;
-            chat.setText(current.substring(0, marker) + "সোনু: " + message + "\\n\\n");
+            chat.setText(current.substring(0, marker) + "সোনু: " + message + "\n\n");
             scroll.post(() -> scroll.fullScroll(ScrollView.FOCUS_DOWN));
         });
     }
