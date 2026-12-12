@@ -1110,6 +1110,16 @@ function encryptFacebookToken(token) {
     token_tag: cipher.getAuthTag().toString('base64')
   };
 }
+function decryptFacebookToken(row) {
+  const decipher = crypto.createDecipheriv(
+    'aes-256-gcm', facebookEncryptionKey(), Buffer.from(row.token_iv, 'base64')
+  );
+  decipher.setAuthTag(Buffer.from(row.token_tag, 'base64'));
+  return Buffer.concat([
+    decipher.update(Buffer.from(row.token_ciphertext, 'base64')),
+    decipher.final()
+  ]).toString('utf8');
+}
 function facebookReady() {
   const cfg = facebookConfig();
   if (!cfg.appId || !cfg.appSecret || !cfg.redirectUri || !process.env.META_TOKEN_ENCRYPTION_KEY) return false;
@@ -1136,16 +1146,37 @@ app.get('/api/facebook/status', auth, async (_req, res) => {
   try {
     if (!databaseConfigured) return res.status(503).json({ error: 'Facebook সংযোগের ডেটাবেস প্রস্তুত নয়।' });
     const rows = await dbRequest('sonu_facebook_connections', 'GET', {
-      select: 'id,account_type,facebook_user_id,display_name,page_id,page_name,token_expires_at,granted_scopes,page_tasks,is_selected,updated_at',
+      select: 'id,account_type,facebook_user_id,display_name,page_id,page_name,token_ciphertext,token_iv,token_tag,token_expires_at,granted_scopes,page_tasks,is_selected,updated_at',
       owner_id: 'eq.' + SONU_OWNER_ID,
       order: 'account_type.asc,page_name.asc'
     });
+    const profileRows = rows.filter(row => row.account_type === 'profile');
+    const profiles = [];
+    for (const row of profileRows) {
+      try {
+        const token = decryptFacebookToken(row);
+        const me = await facebookGraph('me', { fields: 'id,name', access_token: token });
+        const permissionData = await facebookGraph('me/permissions', { access_token: token });
+        const permissions = (permissionData.data || [])
+          .filter(item => item.status === 'granted')
+          .map(item => item.permission);
+        profiles.push({
+          connected: true, verified: true, name: me.name || row.display_name,
+          userId: String(me.id || row.facebook_user_id),
+          expiresAt: row.token_expires_at, scopes: permissions
+        });
+      } catch (verifyError) {
+        console.warn('[SONU-FACEBOOK] profile_verify_failed', facebookSafeError(verifyError));
+        profiles.push({
+          connected: true, verified: false, name: row.display_name,
+          userId: row.facebook_user_id, expiresAt: row.token_expires_at,
+          scopes: row.granted_scopes || [], verificationError: 'Facebook token যাচাই করা যায়নি; পুনরায় সংযোগ করুন।'
+        });
+      }
+    }
     res.json({
       configured: facebookReady(),
-      profile: rows.filter(row => row.account_type === 'profile').map(row => ({
-        connected: true, name: row.display_name, userId: row.facebook_user_id,
-        expiresAt: row.token_expires_at, scopes: row.granted_scopes
-      })),
+      profile: profiles,
       pages: rows.filter(row => row.account_type === 'page').map(row => ({
         id: row.page_id, name: row.page_name, selected: row.is_selected,
         tasks: row.page_tasks, scopes: row.granted_scopes, expiresAt: row.token_expires_at
@@ -1233,10 +1264,15 @@ app.get('/api/facebook/callback', async (req, res) => {
       await dbRequest('sonu_facebook_connections', 'DELETE', {
         owner_id: 'eq.' + pending.owner_id, account_type: 'eq.profile'
       });
+      const permissionData = await facebookGraph('me/permissions', { access_token: accessToken });
+      const grantedScopes = (permissionData.data || [])
+        .filter(item => item.status === 'granted')
+        .map(item => item.permission);
       await dbRequest('sonu_facebook_connections', 'POST', { select: 'id' }, [{
         owner_id: pending.owner_id, account_type: 'profile',
         facebook_user_id: String(me.id), display_name: String(me.name || ''),
-        ...encrypted, token_expires_at: expiresAt, granted_scopes: ['public_profile']
+        ...encrypted, token_expires_at: expiresAt,
+        granted_scopes: grantedScopes.length ? grantedScopes : ['public_profile']
       }]);
       return finish(true, 'ব্যক্তিগত Profile-এর মৌলিক Login সংযোগ হয়েছে। ব্যক্তিগত পোস্ট বা Messenger পরিচালনার অনুমতি এতে পাওয়া যায়নি।');
     }
