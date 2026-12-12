@@ -590,46 +590,80 @@ public class MainActivity extends Activity {
         }, 1400);
     }
 
-    // Restore the phone's proven Google speech popup recognizer for Bengali input.
+    // Use Android's in-app SpeechRecognizer rather than launching a one-shot
+    // speech popup. In hands-free mode it continuously restarts after each result.
+    private Intent createBengaliSpeechIntent() {
+        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-IN");
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "bn-IN");
+        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+        intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
+        return intent;
+    }
+
     private void listen() {
-        if (busy || (!handsFree && isFinishing())) return;
+        if (busy || isFinishing()) return;
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, VOICE);
             return;
         }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            Toast.makeText(this, "এই ফোনে Speech Recognition পাওয়া যাচ্ছে না", Toast.LENGTH_LONG).show();
+            if (status != null) status.setText("এই ফোনে Speech Recognition পাওয়া যাচ্ছে না");
+            Toast.makeText(this, "Google Speech Services ইনস্টল/সক্রিয় করুন", Toast.LENGTH_LONG).show();
             return;
         }
-        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-IN");
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "bn-IN");
-        intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "সোনুকে বাংলায় আপনার কথা বলুন");
-        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
         try {
-            startActivityForResult(intent, VOICE);
+            if (speechRecognizer == null) {
+                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
+                speechRecognizer.setRecognitionListener(new RecognitionListener() {
+                    @Override public void onReadyForSpeech(Bundle params) {
+                        listening = true;
+                        if (status != null) status.setText(handsFree
+                                ? "হ্যান্ডস-ফ্রি চালু — ‘সোনু’ বলুন" : "শুনছি...");
+                    }
+                    @Override public void onBeginningOfSpeech() {
+                        if (status != null) status.setText("কথা শুনছি...");
+                    }
+                    @Override public void onRmsChanged(float rmsdB) { }
+                    @Override public void onBufferReceived(byte[] buffer) { }
+                    @Override public void onEndOfSpeech() { }
+                    @Override public void onError(int error) {
+                        listening = false;
+                        if (handsFree && !busy) retryHandsFreeListening();
+                        else if (status != null) status.setText(speechErrorText(error));
+                    }
+                    @Override public void onResults(Bundle results) {
+                        listening = false;
+                        ArrayList<String> matches = results == null ? null :
+                                results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                        if (matches != null && !matches.isEmpty()) {
+                            handleRecognizedSpeech(matches);
+                            if (handsFree && !busy && !awaitingWakeCommand) retryHandsFreeListening();
+                        } else if (handsFree) retryHandsFreeListening();
+                        else if (status != null) status.setText("কথা শনাক্ত হয়নি—আবার মাইক চাপুন");
+                    }
+                    @Override public void onPartialResults(Bundle partialResults) { }
+                    @Override public void onEvent(int eventType, Bundle params) { }
+                });
+            }
+            if (!listening) {
+                listening = true;
+                speechRecognizer.startListening(createBengaliSpeechIntent());
+            }
         } catch (Exception e) {
-            Toast.makeText(this, "ভয়েস পরিষেবা চালু করা গেল না", Toast.LENGTH_LONG).show();
+            listening = false;
+            if (status != null) status.setText("ভয়েস চালু করা যায়নি");
+            if (handsFree) retryHandsFreeListening();
         }
     }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == VOICE) {
-            listening = false;
-            if (resultCode == RESULT_OK && data != null) {
-                ArrayList<String> results = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-                handleRecognizedSpeech(results);
-            } else if (handsFree && !busy) {
-                retryHandsFreeListening();
-            } else if (status != null) {
-                status.setText("কথা শোনা যায়নি—আবার মাইক চাপুন");
-            }
-        }
+        // Voice results are now delivered by the in-app RecognitionListener.
     }
 
     private void handleRecognizedSpeech(ArrayList<String> results) {
@@ -964,6 +998,41 @@ public class MainActivity extends Activity {
                 label = "ফোনের Settings";
                 intent = new Intent(android.provider.Settings.ACTION_SETTINGS);
             } else { label = "ওয়েব ব্রাউজার"; intent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com")); }
+
+            if ("calculator".equals(target)) {
+                String[] calculatorPackages = {
+                        "com.google.android.calculator",
+                        "com.android.calculator2",
+                        "com.miui.calculator",
+                        "com.vivo.calculator",
+                        "com.oneplus.calculator",
+                        "com.sec.android.app.popupcalculator"
+                };
+                for (String candidate : calculatorPackages) {
+                    Intent calculatorIntent = getPackageManager().getLaunchIntentForPackage(candidate);
+                    if (calculatorIntent != null) {
+                        startActivity(calculatorIntent);
+                        String answer = "ক্যালকুলেটর খোলা হচ্ছে।";
+                        appendChat("সোনু", answer);
+                        addMessage("assistant", answer);
+                        return;
+                    }
+                }
+                Intent calculatorIntent = new Intent(Intent.ACTION_MAIN);
+                calculatorIntent.addCategory(Intent.CATEGORY_APP_CALCULATOR);
+                calculatorIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                try {
+                    startActivity(calculatorIntent);
+                    String answer = "ক্যালকুলেটর খোলা হচ্ছে।";
+                    appendChat("সোনু", answer);
+                    addMessage("assistant", answer);
+                } catch (Exception noCalculator) {
+                    String answer = "এই ফোনে কোনো ক্যালকুলেটর অ্যাপ খুঁজে পাওয়া যায়নি।";
+                    appendChat("সোনু", answer);
+                    addMessage("assistant", answer);
+                }
+                return;
+            }
 
             if ("whatsapp".equals(target)) {
                 String[] packages = {"com.whatsapp", "com.whatsapp.w4b"};
