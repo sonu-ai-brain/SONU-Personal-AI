@@ -550,7 +550,7 @@ public class MainActivity extends Activity {
             listen();
         } else {
             awaitingWakeCommand = false;
-            mainHandler.removeCallbacksAndMessages(null);
+            mainHandler.removeCallbacks(handsFreeRetry);
             listening = false;
             if (speechRecognizer != null) speechRecognizer.cancel();
             if (status != null) status.setText("মাইক্রোফোন বন্ধ");
@@ -584,11 +584,16 @@ public class MainActivity extends Activity {
 
     private void retryHandsFreeListening() {
         if (!handsFree || busy || isFinishing()) return;
-        mainHandler.removeCallbacksAndMessages(null);
-        mainHandler.postDelayed(() -> {
-            if (handsFree && !busy && !isFinishing()) listen();
-        }, 1400);
+        // Some Android speech services cannot restart reliably after ERROR_*.
+        // Release the old recognizer and create a fresh session for the retry.
+        mainHandler.removeCallbacks(handsFreeRetry);
+        resetSpeechRecognizer();
+        mainHandler.postDelayed(handsFreeRetry, 1100);
     }
+
+    private final Runnable handsFreeRetry = () -> {
+        if (handsFree && !busy && !isFinishing()) listen();
+    };
 
     // Use Android's in-app SpeechRecognizer rather than launching a one-shot
     // speech popup. In hands-free mode it continuously restarts after each result.
@@ -632,8 +637,12 @@ public class MainActivity extends Activity {
                     @Override public void onEndOfSpeech() { }
                     @Override public void onError(int error) {
                         listening = false;
-                        if (handsFree && !busy) retryHandsFreeListening();
-                        else if (status != null) status.setText(speechErrorText(error));
+                        if (handsFree && !busy) {
+                            if (status != null) status.setText("ভয়েস সেবা আবার চালু হচ্ছে...");
+                            retryHandsFreeListening();
+                        } else if (status != null) {
+                            status.setText(speechErrorText(error));
+                        }
                     }
                     @Override public void onResults(Bundle results) {
                         listening = false;
