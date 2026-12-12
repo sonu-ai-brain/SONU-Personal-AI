@@ -55,6 +55,7 @@ public class MainActivity extends Activity {
     private boolean listening = false;
     private long speechGeneration = 0;
     private int consecutiveSpeechErrors = 0;
+    private boolean recreateRecognizerOnRetry = false;
     private String currentProgressMessage = "";
     private TextView handsFreeButton;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -598,16 +599,17 @@ public class MainActivity extends Activity {
         if (!handsFree || busy || isFinishing()) return;
         consecutiveSpeechErrors = Math.min(consecutiveSpeechErrors + 1, 4);
         long delay = Math.min(8000L, 1000L * (1L << Math.min(consecutiveSpeechErrors - 1, 3)));
-        mainHandler.removeCallbacks(handsFreeRetry);
-        mainHandler.postDelayed(() -> {
-            if (!handsFree || busy || isFinishing()) return;
-            resetSpeechRecognizer();
-            listen();
-        }, delay);
+        recreateRecognizerOnRetry = true;
+        scheduleHandsFreeListening(delay);
     }
 
     private final Runnable handsFreeRetry = () -> {
-        if (handsFree && !busy && !isFinishing()) listen();
+        if (!handsFree || busy || isFinishing()) return;
+        if (recreateRecognizerOnRetry) {
+            recreateRecognizerOnRetry = false;
+            resetSpeechRecognizer();
+        }
+        listen();
     };
 
     private Intent createBengaliSpeechIntent() {
