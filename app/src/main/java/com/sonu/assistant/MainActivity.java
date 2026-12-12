@@ -83,16 +83,12 @@ public class MainActivity extends Activity {
                     @Override public void onStart(String utteranceId) { }
                     @Override public void onDone(String utteranceId) {
                         if ("sonu".equals(utteranceId) || "wake_prompt".equals(utteranceId)) {
-                            mainHandler.post(() -> {
-                                if (handsFree && !busy) mainHandler.postDelayed(() -> {
-                                    if (handsFree && !busy) listen();
-                                }, 700);
-                            });
+                            mainHandler.post(() -> scheduleHandsFreeListening(700));
                         }
                     }
                     @Override public void onError(String utteranceId) {
-                        if ("sonu".equals(utteranceId) && handsFree) {
-                            mainHandler.postDelayed(() -> { if (handsFree && !busy) listen(); }, 1000);
+                        if (("sonu".equals(utteranceId) || "wake_prompt".equals(utteranceId)) && handsFree) {
+                            mainHandler.post(() -> scheduleHandsFreeListening(1000));
                         }
                     }
                 });
@@ -582,17 +578,22 @@ public class MainActivity extends Activity {
         }
     }
 
+    // Reuse the current recognizer after a completed result; only recreate it
+    // after an actual recognition error.
+    private void scheduleHandsFreeListening(long delayMs) {
+        if (!handsFree || busy || awaitingWakeCommand || isFinishing()) return;
+        mainHandler.removeCallbacks(handsFreeRetry);
+        mainHandler.postDelayed(handsFreeRetry, delayMs);
+    }
+
     private void retryHandsFreeListening() {
         if (!handsFree || busy || isFinishing()) return;
-        // Some Android speech services cannot restart reliably after ERROR_*.
-        // Release the old recognizer and create a fresh session for the retry.
-        mainHandler.removeCallbacks(handsFreeRetry);
         resetSpeechRecognizer();
-        mainHandler.postDelayed(handsFreeRetry, 1100);
+        scheduleHandsFreeListening(1400);
     }
 
     private final Runnable handsFreeRetry = () -> {
-        if (handsFree && !busy && !isFinishing()) listen();
+        if (handsFree && !busy && !awaitingWakeCommand && !isFinishing()) listen();
     };
 
     // Use Android's in-app SpeechRecognizer rather than launching a one-shot
@@ -650,9 +651,14 @@ public class MainActivity extends Activity {
                                 results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                         if (matches != null && !matches.isEmpty()) {
                             handleRecognizedSpeech(matches);
-                            if (handsFree && !busy && !awaitingWakeCommand) retryHandsFreeListening();
-                        } else if (handsFree) retryHandsFreeListening();
-                        else if (status != null) status.setText("কথা শনাক্ত হয়নি—আবার মাইক চাপুন");
+                            if (handsFree && !busy && !awaitingWakeCommand) {
+                                scheduleHandsFreeListening(700);
+                            }
+                        } else if (handsFree) {
+                            scheduleHandsFreeListening(700);
+                        } else if (status != null) {
+                            status.setText("কথা শনাক্ত হয়নি—আবার মাইক চাপুন");
+                        }
                     }
                     @Override public void onPartialResults(Bundle partialResults) { }
                     @Override public void onEvent(int eventType, Bundle params) { }
@@ -695,21 +701,20 @@ public class MainActivity extends Activity {
             boolean wakeDetected = !command.equals(spoken);
             if (handsFree && !awaitingWakeCommand && !wakeDetected) {
                 if (status != null) status.setText("‘সোনু’ বলে নির্দেশ দিন");
-                retryHandsFreeListening();
                 return;
             }
             if (handsFree && wakeDetected && command.trim().isEmpty()) {
                 awaitingWakeCommand = true;
                 if (status != null) status.setText("সোনু শুনছে—নির্দেশ দিন");
                 if (ttsReady) tts.speak("বলুন, কী করতে হবে?", TextToSpeech.QUEUE_FLUSH, null, "wake_prompt");
-                else retryHandsFreeListening();
+                else scheduleHandsFreeListening(700);
                 return;
             }
             awaitingWakeCommand = false;
             input.setText(command.trim().isEmpty() ? spoken : command.trim());
             send();
         } else if (handsFree) {
-            retryHandsFreeListening();
+            scheduleHandsFreeListening(700);
         } else if (status != null) {
             status.setText("কথা বলার জন্য মাইক্রোফোন চাপুন");
         }
@@ -1120,8 +1125,11 @@ public class MainActivity extends Activity {
                 }
                 tts.speak(cleanSpeechText(answer), TextToSpeech.QUEUE_FLUSH, null, "sonu");
             } else if (handsFree) {
-                mainHandler.postDelayed(() -> { if (handsFree && !busy) listen(); }, 900);
+                scheduleHandsFreeListening(900);
             }
+        } else if (handsFree) {
+            // Keep hands-free listening alive even when Cloud/Local AI fails.
+            scheduleHandsFreeListening(900);
         }
     }
 
