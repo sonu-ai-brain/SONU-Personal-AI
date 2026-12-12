@@ -136,6 +136,7 @@ public class MainActivity extends Activity {
         header.setBackground(panel(Color.rgb(7,16,72),Color.rgb(50,125,255),20));
         TextView menu=text("☰",27,Color.WHITE,true); menu.setGravity(Gravity.CENTER);
         header.addView(menu,new LinearLayout.LayoutParams(dp(48),dp(52)));
+        menu.setOnClickListener(v -> showFacebookMenu());
         LinearLayout brand=new LinearLayout(this); brand.setOrientation(LinearLayout.VERTICAL); brand.setGravity(Gravity.CENTER);
         TextView logo=text("👑 SONU",34,Color.rgb(255,220,115),true); logo.setGravity(Gravity.CENTER);
         TextView tagline=text("Your Personal AI Assistant",13,Color.WHITE,false); tagline.setGravity(Gravity.CENTER);
@@ -935,6 +936,124 @@ public class MainActivity extends Activity {
                 mainHandler.postDelayed(() -> { if (handsFree && !busy) listen(); }, 900);
             }
         }
+    }
+
+    private void showFacebookMenu() {
+        String[] choices = {"Facebook Page যুক্ত করুন", "ব্যক্তিগত Profile যুক্ত করুন", "Facebook সংযোগের অবস্থা"};
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("SONU Facebook")
+                .setItems(choices, (dialog, which) -> {
+                    if (which == 0) openFacebookConnect("page");
+                    else if (which == 1) openFacebookConnect("profile");
+                    else checkFacebookStatus();
+                })
+                .setNegativeButton("বন্ধ", null)
+                .show();
+    }
+
+    private void openFacebookConnect(String type) {
+        String base = prefs.getString("cloud_url", "").trim();
+        String key = prefs.getString("cloud_access_key", "");
+        if (base.isEmpty() || key.isEmpty()) {
+            Toast.makeText(this, "আগে Cloud Backend URL ও ACCESS_KEY সেট করুন।", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Toast.makeText(this, "Facebook Login প্রস্তুত হচ্ছে...", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            HttpURLConnection connection = null;
+            try {
+                URL url = new URL(base + "/api/facebook/connect?type=" + URLEncoder.encode(type, "UTF-8"));
+                connection = (HttpURLConnection) url.openConnection();
+                connection.setRequestMethod("GET");
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(20000);
+                connection.setRequestProperty("x-access-key", key);
+                int code = connection.getResponseCode();
+                InputStream stream = code >= 200 && code < 300
+                        ? connection.getInputStream() : connection.getErrorStream();
+                StringBuilder raw = new StringBuilder();
+                if (stream != null) try (BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) raw.append(line);
+                }
+                JSONObject data = new JSONObject(raw.toString());
+                if (code < 200 || code >= 300) throw new Exception(data.optString("error", "Facebook Login শুরু করা যায়নি।"));
+                String authUrl = data.optString("authorizationUrl", "");
+                if (!authUrl.startsWith("https://www.facebook.com/")) throw new Exception("Meta Login URL সঠিক নয়।");
+                runOnUiThread(() -> {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)));
+                    } catch (Exception e) {
+                        Toast.makeText(this, "ব্রাউজার খোলা যায়নি।", Toast.LENGTH_LONG).show();
+                    }
+                });
+            } catch (Exception e) {
+                String message = e.getMessage() == null ? "Facebook সংযোগ শুরু হয়নি।" : e.getMessage();
+                runOnUiThread(() -> new android.app.AlertDialog.Builder(this)
+                        .setTitle("Facebook সংযোগ")
+                        .setMessage(message)
+                        .setPositiveButton("ঠিক আছে", null)
+                        .show());
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        }).start();
+    }
+
+    private void checkFacebookStatus() {
+        String base = prefs.getString("cloud_url", "").trim();
+        String key = prefs.getString("cloud_access_key", "");
+        if (base.isEmpty() || key.isEmpty()) {
+            Toast.makeText(this, "Cloud Backend URL ও ACCESS_KEY সেট করুন।", Toast.LENGTH_LONG).show();
+            return;
+        }
+        new Thread(() -> {
+            HttpURLConnection connection = null;
+            try {
+                connection = (HttpURLConnection) new URL(base + "/api/facebook/status").openConnection();
+                connection.setRequestMethod("GET");
+                connection.setConnectTimeout(12000);
+                connection.setReadTimeout(15000);
+                connection.setRequestProperty("x-access-key", key);
+                int code = connection.getResponseCode();
+                InputStream stream = code >= 200 && code < 300
+                        ? connection.getInputStream() : connection.getErrorStream();
+                StringBuilder raw = new StringBuilder();
+                if (stream != null) try (BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) raw.append(line);
+                }
+                JSONObject data = new JSONObject(raw.toString());
+                if (code < 200 || code >= 300) throw new Exception(data.optString("error", "Status পাওয়া যায়নি।"));
+                JSONArray pages = data.optJSONArray("pages");
+                JSONObject profile = data.optJSONArray("profile") != null && data.optJSONArray("profile").length() > 0
+                        ? data.optJSONArray("profile").getJSONObject(0) : null;
+                StringBuilder message = new StringBuilder();
+                message.append("Meta App প্রস্তুত: ").append(data.optBoolean("configured") ? "হ্যাঁ" : "না");
+                message.append("\\n\\nব্যক্তিগত Profile: ");
+                message.append(profile == null ? "সংযুক্ত নয়" : profile.optString("name", "সংযুক্ত"));
+                message.append("\\n\\nFacebook Page:");
+                if (pages == null || pages.length() == 0) message.append("\\nকোনো Page সংযুক্ত নেই");
+                else for (int i = 0; i < pages.length(); i++) {
+                    JSONObject page = pages.getJSONObject(i);
+                    message.append("\\n• ").append(page.optString("name", "Page"));
+                    if (page.optBoolean("selected")) message.append(" (নির্বাচিত)");
+                }
+                String result = message.toString();
+                runOnUiThread(() -> new android.app.AlertDialog.Builder(this)
+                        .setTitle("Facebook সংযোগের অবস্থা")
+                        .setMessage(result)
+                        .setPositiveButton("ঠিক আছে", null)
+                        .show());
+            } catch (Exception e) {
+                String message = e.getMessage() == null ? "Facebook status পড়া যায়নি।" : e.getMessage();
+                runOnUiThread(() -> Toast.makeText(this, message, Toast.LENGTH_LONG).show());
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        }).start();
     }
 
     private void configureCloud() {
