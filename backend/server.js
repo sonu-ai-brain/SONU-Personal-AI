@@ -82,7 +82,9 @@ const tools = [
   { name: 'calculate', description: 'সাধারণ গাণিতিক হিসাব করে। expression-এ সংখ্যা, +, -, *, /, %, ^ এবং বন্ধনী ব্যবহার করা যায়।',
     input_schema: { type: 'object', properties: { expression: { type: 'string', description: 'যেমন (1250 + 350) / 4' } }, required: ['expression'] } },
   { name: 'search_web', description: 'একটি বিষয়ে একাধিক আলাদা সার্চ প্রশ্ন চালিয়ে বিভিন্ন উৎস সংগ্রহ করে এবং মূল ওয়েবপেজ পড়ে প্রমাণ একত্র করে। গুরুত্বপূর্ণ বা নির্ভুল তথ্যের জন্য ব্যবহার করবে.',
-    input_schema: { type: 'object', properties: { queries: { type: 'array', items: { type: 'string' }, minItems: 2, maxItems: 4, description: 'একই বিষয় যাচাইয়ের জন্য 2-4টি ভিন্ন সার্চ প্রশ্ন' } }, required: ['queries'] } }
+    input_schema: { type: 'object', properties: { queries: { type: 'array', items: { type: 'string' }, minItems: 2, maxItems: 4, description: 'একই বিষয় যাচাইয়ের জন্য 2-4টি ভিন্ন সার্চ প্রশ্ন' } }, required: ['queries'] } },
+  { name: 'get_facebook_page_posts', description: 'ব্যবহারকারীর SONU-তে নির্বাচিত এবং অনুমোদিত Facebook Page-এর সাম্প্রতিক পোস্টগুলো শুধু পড়ে দেখায়। ব্যক্তিগত Profile-এর পোস্ট পড়তে ব্যবহার করা যাবে না।',
+    input_schema: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 10, description: 'সর্বোচ্চ কতটি সাম্প্রতিক পোস্ট দেখাবে (১ থেকে ১০)' } } } }
 ];
 
 function calculateExpression(source) {
@@ -930,6 +932,31 @@ async function searchWeb(queriesInput, userPrompt = '') {
 
 async function runTool(name, input, userPrompt = '') {
   switch (name) {
+    case 'get_facebook_page_posts': {
+      try {
+        if (!databaseConfigured) return 'Facebook Page পড়ার জন্য ডেটাবেস প্রস্তুত নেই।';
+        const rows = await dbRequest('sonu_facebook_connections', 'GET', {
+          select: 'id,page_id,page_name,token_ciphertext,token_iv,token_tag,granted_scopes,is_selected',
+          owner_id: 'eq.' + SONU_OWNER_ID, account_type: 'eq.page', is_selected: 'eq.true', limit: '1'
+        });
+        if (!rows.length) return 'SONU-তে কোনো Facebook Page নির্বাচিত নেই। আগে Facebook Page সংযোগ করে একটি Page নির্বাচন করুন।';
+        const page = rows[0];
+        const scopes = Array.isArray(page.granted_scopes) ? page.granted_scopes : [];
+        if (!scopes.includes('pages_read_engagement')) return 'নির্বাচিত Page-এর জন্য pages_read_engagement অনুমতি দেওয়া নেই। Facebook Page পুনরায় সংযুক্ত করে প্রয়োজনীয় অনুমতি দিন।';
+        const token = decryptFacebookToken(page);
+        const limit = Math.max(1, Math.min(10, Number.parseInt(input?.limit, 10) || 5));
+        const data = await facebookGraph(page.page_id + '/posts', { fields: 'id,message,created_time,permalink_url', limit, access_token: token });
+        const posts = (Array.isArray(data.data) ? data.data : []).map(post => ({
+          id: post.id, message: String(post.message || '(লেখাবিহীন পোস্ট)').slice(0, 1500),
+          created_time: post.created_time || null, permalink_url: post.permalink_url || null
+        }));
+        console.info('[SONU-FACEBOOK] page_posts_read', { pageId: page.page_id, count: posts.length });
+        return posts.length ? JSON.stringify({ page: page.page_name, count: posts.length, posts }) : 'নির্বাচিত Facebook Page-এ API থেকে দেখার মতো সাম্প্রতিক পোস্ট পাওয়া যায়নি।';
+      } catch (error) {
+        console.warn('[SONU-FACEBOOK] page_posts_read_failed', facebookSafeError(error));
+        return 'Facebook Page-এর পোস্ট পড়া যায়নি: ' + facebookSafeError(error);
+      }
+    }
     case 'search_web': {
       const count = Array.isArray(input?.queries) ? input.queries.length : 0;
       console.log('[SONU-SEARCH] tool_called', JSON.stringify({ queryCount: count }));
@@ -1022,6 +1049,7 @@ async function buildSystem() {
     'বহুভাষিক বোঝাপড়া: প্রশ্ন, নাম, নথি বা ওয়েবপেজ যে ভাষা বা লিপিতেই লেখা থাকুক, সম্ভব হলে তার অর্থ ও প্রসঙ্গ বুঝে বিশ্লেষণ করবে। বাংলা/ইংরেজি শব্দের হুবহু মিল না থাকাকে অপ্রাসঙ্গিকতার প্রমাণ ধরবে না। মূল উৎসের ভাষা শনাক্ত করার চেষ্টা করবে; প্রয়োজন হলে অর্থ অনুবাদ করে তুলনা করবে, তবে মূল বক্তব্য ও নাম বিকৃত করবে না.',
     'বহুভাষিক ওয়েব গবেষণায় মূল প্রশ্নের ভাষা, অর্থ-সমতুল্য ইংরেজি অনুসন্ধান এবং বিষয়/অঞ্চলের প্রাসঙ্গিক উৎস-ভাষায় অনুসন্ধান করবে। অন্য ভাষার পাঠযোগ্য মূল পৃষ্ঠাও প্রমাণ হিসেবে বিবেচনা করবে; পৃষ্ঠাটি আসলেই প্রশ্নের বিষয় নিয়ে কি না অর্থগতভাবে যাচাই করবে.',
     'কোনো ভাষা বুঝতে অনিশ্চয়তা থাকলে অনুবাদ বা ব্যাখ্যাকে নিশ্চিত মূল উদ্ধৃতি হিসেবে দেখাবে না। অপ্রাপ্য, স্ক্যান করা, লগইন-নির্ভর বা পাঠ-অযোগ্য পৃষ্ঠা পড়েছে বলে দাবি করবে না।',
+    'Facebook ব্যবহারে: ব্যবহারকারী Facebook Page-এর সাম্প্রতিক পোস্ট দেখতে চাইলে get_facebook_page_posts টুল ব্যবহার করবে; এটি কেবল SONU-তে নির্বাচিত Page এবং অনুমোদিত pages_read_engagement অনুমতিতে কাজ করে। ব্যক্তিগত Facebook Profile-এর পোস্ট, Messenger, বন্ধুদের তথ্য বা অন্য ব্যক্তিগত ডেটা এই সংযোগে পড়া যায় না। কোনো কাজের API অনুমতি না থাকলে তা স্পষ্ট বলবে; শুধু Facebook অ্যাপ খোলাকে কাজ সম্পন্ন বলা যাবে না.',
     'প্রশ্নের সরাসরি উত্তর আগে দেবে। অপ্রয়োজনীয় ভূমিকা, অসংলগ্ন বা অসম্পূর্ণ বাক্য এবং একই কথা বারবার বলবে না।',
     'কথোপকথন ও উত্তর সর্বদা বাংলায় রাখবে, এমনকি প্রশ্ন বা পড়া উৎস অন্য ভাষায় হলেও। পড়ার সময় বা সাধারণ উত্তরে কমা, হাইফেন, ড্যাশ, পূর্ণচ্ছেদ, কোলন, URL বা ওয়েবসাইটের লিংকের নাম মুখে বলবে না; বিরামচিহ্ন কেবল লেখার বিরতি নির্দেশ করে। ব্যবহারকারী স্পষ্টভাবে উৎস বা লিংক জানতে চাইলে তখন উৎসের নাম ও লিংক দেবে।',
     'ব্যবহারকারী পড়াশোনা, বাংলা সাহিত্য, কর্মশিক্ষা (Work Education), পাঠ্যবই, ব্যাকরণ, কবিতা, গল্প, উপন্যাস, লেখক বা কোনো শিক্ষাবিষয়ক প্রশ্ন করলে তাকে শিক্ষার্থী হিসেবে সাহায্য করবে। প্রশ্নের উত্তর, সহজ ব্যাখ্যা, উদাহরণ, সংক্ষিপ্ত নোট, গুরুত্বপূর্ণ প্রশ্নোত্তর এবং প্রয়োজনে ধাপে ধাপে শেখাবে।',
