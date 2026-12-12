@@ -619,7 +619,8 @@ public class MainActivity extends Activity {
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-IN");
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "bn-IN");
         intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
-        intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
+        // Interim transcripts help the user see what Bengali Speech Recognition hears.
+        intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
         return intent;
     }
 
@@ -690,7 +691,14 @@ public class MainActivity extends Activity {
                             status.setText("কথা শনাক্ত হয়নি—আবার মাইক চাপুন");
                         }
                     }
-                    @Override public void onPartialResults(Bundle partialResults) { }
+                    @Override public void onPartialResults(Bundle partialResults) {
+                        if (!isCurrentSession() || !handsFree || status == null) return;
+                        ArrayList<String> partial = partialResults == null ? null :
+                                partialResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                        if (partial != null && !partial.isEmpty()) {
+                            status.setText("শুনছি: " + partial.get(0));
+                        }
+                    }
                     @Override public void onEvent(int eventType, Bundle params) { }
                 });
             }
@@ -729,7 +737,8 @@ public class MainActivity extends Activity {
             String command = stripSonuWakeWord(spoken);
             boolean wakeDetected = !command.equals(spoken);
             if (handsFree && !awaitingWakeCommand && !wakeDetected) {
-                if (status != null) status.setText("‘সোনু’ বলে নির্দেশ দিন");
+                if (status != null) status.setText("শোনা গেছে: " + spoken +
+                        " — নির্দেশের আগে ‘সোনু’ বলুন");
                 return;
             }
             if (handsFree && wakeDetected && command.trim().isEmpty()) {
@@ -751,7 +760,8 @@ public class MainActivity extends Activity {
 
     private String stripSonuWakeWord(String value) {
         if (value == null) return "";
-        return value.replaceFirst("(?i)^\\s*(?:সোনু|sonu)(?:[,،:ঃ.!?\\s-]+|$)", "").trim();
+        // Accept common Bengali/English variants returned by on-device speech recognition.
+        return value.replaceFirst("(?i)^\\s*(?:সোনু|সনু|সোনো|sonu|sono)(?:[,،:ঃ.!?\\s-]+|$)", "").trim();
     }
 
     @Override
