@@ -35,6 +35,7 @@ import java.util.*;
 public class MainActivity extends Activity {
     private static final int VOICE = 12;
     private static final int NOTIFICATIONS = 13;
+    private static final int CAMERA_PERMISSION = 14;
     private static final int MAX_HISTORY = 8;
     private EditText input;
     private TextView chat, status, aiStatus;
@@ -47,6 +48,9 @@ public class MainActivity extends Activity {
     private boolean ttsReady = false;
     private boolean busy = false;
     private boolean handsFree = false;
+    private boolean awaitingWakeCommand = false;
+    private Boolean pendingTorchState = null;
+    private boolean torchEnabled = false;
     private SpeechRecognizer speechRecognizer;
     private boolean listening = false;
     private TextView handsFreeButton;
@@ -78,7 +82,7 @@ public class MainActivity extends Activity {
                 tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                     @Override public void onStart(String utteranceId) { }
                     @Override public void onDone(String utteranceId) {
-                        if ("sonu".equals(utteranceId)) {
+                        if ("sonu".equals(utteranceId) || "wake_prompt".equals(utteranceId)) {
                             mainHandler.post(() -> {
                                 if (handsFree && !busy) mainHandler.postDelayed(() -> {
                                     if (handsFree && !busy) listen();
@@ -541,9 +545,11 @@ public class MainActivity extends Activity {
         handsFree = !handsFree;
         updateHandsFreeButton();
         if (handsFree) {
-            Toast.makeText(this, "হ্যান্ডস-ফ্রি চালু। প্রস্তুত হলে কথা বলুন; বন্ধ করতে বোতাম চাপুন বা ‘হ্যান্ডস-ফ্রি বন্ধ’ বলুন।", Toast.LENGTH_LONG).show();
+            awaitingWakeCommand = false;
+            Toast.makeText(this, "হ্যান্ডস-ফ্রি চালু। নির্দেশ দেওয়ার আগে ‘সোনু’ বলুন। বন্ধ করতে বোতাম চাপুন বা ‘হ্যান্ডস-ফ্রি বন্ধ’ বলুন।", Toast.LENGTH_LONG).show();
             listen();
         } else {
+            awaitingWakeCommand = false;
             mainHandler.removeCallbacksAndMessages(null);
             listening = false;
             if (speechRecognizer != null) speechRecognizer.cancel();
@@ -634,6 +640,7 @@ public class MainActivity extends Activity {
                     lower.contains("হ্যান্ডস-ফ্রি বন্ধ") || lower.equals("বন্ধ করো") ||
                     lower.equals("থামো"))) {
                 handsFree = false;
+                awaitingWakeCommand = false;
                 updateHandsFreeButton();
                 resetSpeechRecognizer();
                 mainHandler.removeCallbacksAndMessages(null);
@@ -641,13 +648,33 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "হ্যান্ডস-ফ্রি বন্ধ হয়েছে", Toast.LENGTH_SHORT).show();
                 return;
             }
-            input.setText(spoken);
+            String command = stripSonuWakeWord(spoken);
+            boolean wakeDetected = !command.equals(spoken);
+            if (handsFree && !awaitingWakeCommand && !wakeDetected) {
+                if (status != null) status.setText("‘সোনু’ বলে নির্দেশ দিন");
+                retryHandsFreeListening();
+                return;
+            }
+            if (handsFree && wakeDetected && command.trim().isEmpty()) {
+                awaitingWakeCommand = true;
+                if (status != null) status.setText("সোনু শুনছে—নির্দেশ দিন");
+                if (ttsReady) tts.speak("বলুন, কী করতে হবে?", TextToSpeech.QUEUE_FLUSH, null, "wake_prompt");
+                else retryHandsFreeListening();
+                return;
+            }
+            awaitingWakeCommand = false;
+            input.setText(command.trim().isEmpty() ? spoken : command.trim());
             send();
         } else if (handsFree) {
             retryHandsFreeListening();
         } else if (status != null) {
             status.setText("কথা বলার জন্য মাইক্রোফোন চাপুন");
         }
+    }
+
+    private String stripSonuWakeWord(String value) {
+        if (value == null) return "";
+        return value.replaceFirst("(?i)^\\s*(?:সোনু|sonu)(?:[,،:ঃ.!?\\s-]+|$)", "").trim();
     }
 
     @Override
@@ -660,6 +687,15 @@ public class MainActivity extends Activity {
                 grantResults[0] == PackageManager.PERMISSION_GRANTED) {
             ReminderScheduler.sync(this);
             Toast.makeText(this, "নোটিফিকেশন অনুমতি চালু হয়েছে", Toast.LENGTH_SHORT).show();
+        } else if (requestCode == CAMERA_PERMISSION) {
+            Boolean requestedState = pendingTorchState;
+            pendingTorchState = null;
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED &&
+                    requestedState != null) {
+                setTorch(requestedState);
+            } else {
+                Toast.makeText(this, "Camera অনুমতি ছাড়া টর্চ চালানো যাবে না", Toast.LENGTH_LONG).show();
+            }
         }
     }
 
@@ -671,8 +707,14 @@ public class MainActivity extends Activity {
 
     private void send() {
         if (busy) return;
-        String question = input.getText().toString().trim();
-        if (question.isEmpty()) return;
+        String question = stripSonuWakeWord(input.getText().toString().trim());
+        if (question.isEmpty()) {
+            input.setText("");
+            String answer = "জি, বলুন—কী করতে হবে?";
+            appendChat("সোনু", answer);
+            if (ttsReady) tts.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "wake_prompt");
+            return;
+        }
         if (handleDeviceCommand(question)) return;
         input.setText("");
         addMessage("user", question);
@@ -710,10 +752,20 @@ public class MainActivity extends Activity {
         else if (q.contains("হোয়াটসঅ্যাপ") || q.contains("হোয়াটসঅ্যাপ") || q.contains("whatsapp")) target = "whatsapp";
         else if (q.contains("জিমেইল") || q.contains("gmail")) target = "gmail";
         else if (q.contains("ম্যাপ") || q.contains("maps") || q.contains("গুগল ম্যাপ")) target = "maps";
+        else if (q.contains("ক্যামেরা") || q.contains("camera") || q.contains("ছবি তুল")) target = "camera";
         else if (q.contains("ক্যালকুলেটর") || q.contains("calculator")) target = "calculator";
         else if (q.contains("সেটিংস") || q.contains("settings")) target = "settings";
         else if (q.contains("ব্রাউজার") || q.contains("browser") || q.contains("ক্রোম") || q.contains("chrome") || q.contains("গুগল") || q.contains("google")) target = "browser";
-        if (target == null) return false;
+        if (target == null) {
+            if (q.contains("টর্চ") || q.contains("ফ্ল্যাশলাইট") || q.contains("flashlight") || q.contains("torch")) {
+                boolean turnOn = q.matches(".*(জ্বালাও|চালু|অন|on|জ্বলে).*");
+                boolean turnOff = q.matches(".*(নিভাও|বন্ধ|অফ|off).*");
+                if (turnOn || turnOff) setTorch(turnOn);
+                else setTorch(!torchEnabled);
+                return true;
+            }
+            return false;
+        }
         // Facebook mentions in questions/tasks must go to the AI backend.
         // Open the Facebook app only when the user explicitly asks to open it,
         // or asks for a Facebook search handled by the dedicated search flow.
@@ -727,6 +779,7 @@ public class MainActivity extends Activity {
                 selected.equals("whatsapp") ? "WhatsApp" :
                 selected.equals("gmail") ? "Gmail" :
                 selected.equals("maps") ? "Google Maps" :
+                selected.equals("camera") ? "ক্যামেরা" :
                 selected.equals("calculator") ? "ক্যালকুলেটর" :
                 selected.equals("settings") ? "ফোনের Settings" : "Browser / Google";
         String query = q;
@@ -755,6 +808,10 @@ public class MainActivity extends Activity {
         input.setText("");
         addMessage("user", question);
         appendChat("আপনি", question);
+        if (selected.equals("camera") || selected.equals("calculator")) {
+            launchSafeApp(selected);
+            return true;
+        }
         new android.app.AlertDialog.Builder(this)
                 .setTitle("আপনার অনুমতি প্রয়োজন")
                 .setMessage("সোনু কি এখন " + label + " খুলবে?")
@@ -841,6 +898,47 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void setTorch(boolean enabled) {
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            pendingTorchState = enabled;
+            requestPermissions(new String[]{Manifest.permission.CAMERA}, CAMERA_PERMISSION);
+            Toast.makeText(this, "টর্চ ব্যবহারের জন্য Camera অনুমতি দিন", Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            android.hardware.camera2.CameraManager manager =
+                    (android.hardware.camera2.CameraManager) getSystemService(CAMERA_SERVICE);
+            String selectedId = null;
+            for (String id : manager.getCameraIdList()) {
+                android.hardware.camera2.CameraCharacteristics characteristics =
+                        manager.getCameraCharacteristics(id);
+                Boolean hasFlash = characteristics.get(
+                        android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE);
+                Integer facing = characteristics.get(
+                        android.hardware.camera2.CameraCharacteristics.LENS_FACING);
+                if (Boolean.TRUE.equals(hasFlash) &&
+                        (facing == null || facing == android.hardware.camera2.CameraCharacteristics.LENS_FACING_BACK)) {
+                    selectedId = id;
+                    break;
+                }
+            }
+            if (selectedId == null) {
+                Toast.makeText(this, "এই ফোনে LED Flash পাওয়া যায়নি", Toast.LENGTH_LONG).show();
+                return;
+            }
+            manager.setTorchMode(selectedId, enabled);
+            torchEnabled = enabled;
+            String answer = enabled ? "টর্চ জ্বালিয়ে দিয়েছি।" : "টর্চ বন্ধ করেছি।";
+            appendChat("সোনু", answer);
+            addMessage("assistant", answer);
+            if (ttsReady) tts.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "sonu");
+        } catch (SecurityException e) {
+            Toast.makeText(this, "টর্চের Camera অনুমতি পাওয়া যায়নি", Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "টর্চ চালু করা যায়নি: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void launchSafeApp(String target) {
         Intent intent = null;
         String label;
@@ -852,7 +950,13 @@ public class MainActivity extends Activity {
             else if ("whatsapp".equals(target)) { label = "WhatsApp"; }
             else if ("gmail".equals(target)) { label = "Gmail"; packageName = "com.google.android.gm"; }
             else if ("maps".equals(target)) { label = "Google Maps"; packageName = "com.google.android.apps.maps"; }
-            else if ("calculator".equals(target)) {
+            else if ("camera".equals(target)) {
+                label = "ক্যামেরা";
+                intent = new Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA);
+                if (intent.resolveActivity(getPackageManager()) == null) {
+                    intent = new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
+                }
+            } else if ("calculator".equals(target)) {
                 label = "ক্যালকুলেটর";
                 intent = new Intent(Intent.ACTION_MAIN);
                 intent.addCategory(Intent.CATEGORY_APP_CALCULATOR);
