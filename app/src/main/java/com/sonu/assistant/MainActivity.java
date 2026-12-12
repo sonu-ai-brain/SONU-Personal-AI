@@ -983,7 +983,16 @@ public class MainActivity extends Activity {
                 if (!authUrl.startsWith("https://www.facebook.com/")) throw new Exception("Meta Login URL সঠিক নয়।");
                 runOnUiThread(() -> {
                     try {
-                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)));
+                        Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(authUrl));
+                        browserIntent.addCategory(Intent.CATEGORY_BROWSABLE);
+                        browserIntent.setPackage("com.android.chrome");
+                        try {
+                            startActivity(browserIntent);
+                        } catch (android.content.ActivityNotFoundException noChrome) {
+                            Intent fallbackBrowser = new Intent(Intent.ACTION_VIEW, Uri.parse(authUrl));
+                            fallbackBrowser.addCategory(Intent.CATEGORY_BROWSABLE);
+                            startActivity(Intent.createChooser(fallbackBrowser, "Facebook Login ব্রাউজারে খুলুন"));
+                        }
                     } catch (Exception e) {
                         Toast.makeText(this, "ব্রাউজার খোলা যায়নি।", Toast.LENGTH_LONG).show();
                     }
