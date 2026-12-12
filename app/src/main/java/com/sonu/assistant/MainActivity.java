@@ -1073,7 +1073,23 @@ public class MainActivity extends Activity {
                 StringBuilder message = new StringBuilder();
                 message.append("Meta App প্রস্তুত: ").append(data.optBoolean("configured") ? "হ্যাঁ" : "না");
                 message.append("\n\nব্যক্তিগত Profile: ");
-                message.append(profile == null ? "সংযুক্ত নয়" : profile.optString("name", "সংযুক্ত"));
+                if (profile == null) {
+                    message.append("সংযুক্ত নয়");
+                } else {
+                    message.append(profile.optBoolean("verified") ? "যাচাইকৃত" : "সংরক্ষিত, কিন্তু যাচাই হয়নি");
+                    message.append("\nনাম: ").append(profile.optString("name", "অজানা"));
+                    message.append("\nFacebook ID: ").append(profile.optString("userId", "অজানা"));
+                    JSONArray granted = profile.optJSONArray("scopes");
+                    message.append("\nঅনুমতি: ");
+                    if (granted == null || granted.length() == 0) message.append("কোনো অনুমতি ফেরত আসেনি");
+                    else for (int p = 0; p < granted.length(); p++) {
+                        if (p > 0) message.append(", ");
+                        message.append(granted.optString(p));
+                    }
+                    if (!profile.optBoolean("verified")) {
+                        message.append("\n").append(profile.optString("verificationError", "আবার সংযোগ করুন।"));
+                    }
+                }
                 message.append("\n\nFacebook Page:");
                 if (pages == null || pages.length() == 0) message.append("\nকোনো Page সংযুক্ত নেই");
                 else for (int i = 0; i < pages.length(); i++) {
