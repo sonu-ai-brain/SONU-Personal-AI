@@ -1241,28 +1241,38 @@ app.get('/api/facebook/callback', async (req, res) => {
     });
     if (!code || !/^[a-f0-9]{64}$/i.test(state)) return finish(false, 'OAuth response বা state অবৈধ।');
     const stateHash = crypto.createHash('sha256').update(state).digest('hex');
-    const states = await dbRequest('sonu_facebook_oauth_states', 'GET', {
+    // Atomically consume the state before exchanging the one-time Meta code.
+    // Only one concurrent callback can delete and receive this row.
+    const claimTime = new Date();
+    const claimed = await dbRequest('sonu_facebook_oauth_states', 'DELETE', {
       select: 'state_hash,owner_id,account_type,expires_at',
       state_hash: 'eq.' + stateHash,
-      limit: '1'
+      expires_at: 'gt.' + claimTime.toISOString()
     });
-    const pending = states[0];
-    const stateExpiryMs = pending ? new Date(pending.expires_at).getTime() : 0;
-    const stateExpired = !pending || !Number.isFinite(stateExpiryMs) || stateExpiryMs < Date.now();
-    console.info('[SONU-FACEBOOK] oauth_state_lookup', {
-      found: !!pending,
-      expired: stateExpired,
+    const pending = claimed[0];
+    console.info('[SONU-FACEBOOK] oauth_state_claim', {
+      claimed: !!pending,
       accountType: pending?.account_type || null,
       expiresAt: pending?.expires_at || null,
-      serverNow: new Date().toISOString()
+      serverNow: claimTime.toISOString()
     });
     if (!pending) {
-      return finish(false, 'নিরাপত্তার যাচাই সম্পন্ন হয়নি। SONU থেকে নতুন করে সংযোগ শুরু করুন।');
+      const remaining = await dbRequest('sonu_facebook_oauth_states', 'GET', {
+        select: 'expires_at',
+        state_hash: 'eq.' + stateHash,
+        limit: '1'
+      });
+      const stillExists = remaining[0];
+      const expiryMs = stillExists ? new Date(stillExists.expires_at).getTime() : 0;
+      const expired = !!stillExists && (!Number.isFinite(expiryMs) || expiryMs <= claimTime.getTime());
+      console.warn('[SONU-FACEBOOK] oauth_state_claim_rejected', {
+        reason: expired ? 'expired' : 'missing_or_already_consumed',
+        serverNow: claimTime.toISOString()
+      });
+      return finish(false, expired
+        ? 'নিরাপত্তার মেয়াদ শেষ হয়েছে। SONU থেকে আবার সংযোগ শুরু করুন।'
+        : 'এই Facebook Login অনুরোধটি ইতিমধ্যে ব্যবহার হয়েছে বা যাচাই মেলেনি। SONU থেকে নতুন করে সংযোগ শুরু করুন।');
     }
-    if (stateExpired) {
-      return finish(false, 'নিরাপত্তার মেয়াদ শেষ হয়েছে। SONU থেকে আবার সংযোগ শুরু করুন।');
-    }
-    await dbRequest('sonu_facebook_oauth_states', 'DELETE', { state_hash: 'eq.' + stateHash });
     const cfg = facebookConfig();
     const shortToken = await facebookGraph('oauth/access_token', {
       client_id: cfg.appId, client_secret: cfg.appSecret,
