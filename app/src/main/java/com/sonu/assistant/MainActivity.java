@@ -1001,6 +1001,46 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    private void selectFacebookPage(String pageId) {
+        String base = prefs.getString("cloud_url", "").trim();
+        String key = prefs.getString("cloud_access_key", "");
+        new Thread(() -> {
+            HttpURLConnection connection = null;
+            try {
+                URL url = new URL(base + "/api/facebook/pages/" + URLEncoder.encode(pageId, "UTF-8") + "/select");
+                connection = (HttpURLConnection) url.openConnection();
+                connection.setRequestMethod("POST");
+                connection.setConnectTimeout(12000);
+                connection.setReadTimeout(15000);
+                connection.setDoOutput(true);
+                connection.setRequestProperty("x-access-key", key);
+                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                try (OutputStream output = connection.getOutputStream()) {
+                    output.write("{}".getBytes(StandardCharsets.UTF_8));
+                }
+                int code = connection.getResponseCode();
+                InputStream stream = code >= 200 && code < 300
+                        ? connection.getInputStream() : connection.getErrorStream();
+                StringBuilder raw = new StringBuilder();
+                if (stream != null) try (BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) raw.append(line);
+                }
+                JSONObject data = new JSONObject(raw.toString());
+                if (code < 200 || code >= 300) throw new Exception(data.optString("error", "Page নির্বাচন করা যায়নি।"));
+                String name = data.optJSONObject("selectedPage") == null ? "Page"
+                        : data.getJSONObject("selectedPage").optString("name", "Page");
+                runOnUiThread(() -> Toast.makeText(this, name + " এখন SONU-র নির্বাচিত Page", Toast.LENGTH_LONG).show());
+            } catch (Exception e) {
+                String message = e.getMessage() == null ? "Page নির্বাচন করা যায়নি।" : e.getMessage();
+                runOnUiThread(() -> Toast.makeText(this, message, Toast.LENGTH_LONG).show());
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        }).start();
+    }
+
     private void checkFacebookStatus() {
         String base = prefs.getString("cloud_url", "").trim();
         String key = prefs.getString("cloud_access_key", "");
@@ -1032,21 +1072,41 @@ public class MainActivity extends Activity {
                         ? data.optJSONArray("profile").getJSONObject(0) : null;
                 StringBuilder message = new StringBuilder();
                 message.append("Meta App প্রস্তুত: ").append(data.optBoolean("configured") ? "হ্যাঁ" : "না");
-                message.append("\\n\\nব্যক্তিগত Profile: ");
+                message.append("\n\nব্যক্তিগত Profile: ");
                 message.append(profile == null ? "সংযুক্ত নয়" : profile.optString("name", "সংযুক্ত"));
-                message.append("\\n\\nFacebook Page:");
-                if (pages == null || pages.length() == 0) message.append("\\nকোনো Page সংযুক্ত নেই");
+                message.append("\n\nFacebook Page:");
+                if (pages == null || pages.length() == 0) message.append("\nকোনো Page সংযুক্ত নেই");
                 else for (int i = 0; i < pages.length(); i++) {
                     JSONObject page = pages.getJSONObject(i);
-                    message.append("\\n• ").append(page.optString("name", "Page"));
+                    message.append("\n• ").append(page.optString("name", "Page"));
                     if (page.optBoolean("selected")) message.append(" (নির্বাচিত)");
                 }
                 String result = message.toString();
-                runOnUiThread(() -> new android.app.AlertDialog.Builder(this)
-                        .setTitle("Facebook সংযোগের অবস্থা")
-                        .setMessage(result)
-                        .setPositiveButton("ঠিক আছে", null)
-                        .show());
+                ArrayList<String> pageIds = new ArrayList<>();
+                ArrayList<String> pageNames = new ArrayList<>();
+                if (pages != null) for (int i = 0; i < pages.length(); i++) {
+                    JSONObject page = pages.getJSONObject(i);
+                    pageIds.add(page.optString("id", ""));
+                    pageNames.add(page.optString("name", "Facebook Page") +
+                            (page.optBoolean("selected") ? " ✓" : ""));
+                }
+                runOnUiThread(() -> {
+                    android.app.AlertDialog.Builder builder = new android.app.AlertDialog.Builder(this)
+                            .setTitle("Facebook সংযোগের অবস্থা")
+                            .setMessage(result)
+                            .setPositiveButton("ঠিক আছে", null);
+                    if (!pageIds.isEmpty()) {
+                        builder.setNeutralButton("Page নির্বাচন", (dialog, which) -> {
+                            new android.app.AlertDialog.Builder(this)
+                                    .setTitle("SONU-র জন্য Page নির্বাচন করুন")
+                                    .setItems(pageNames.toArray(new String[0]),
+                                            (d, selected) -> selectFacebookPage(pageIds.get(selected)))
+                                    .setNegativeButton("বাতিল", null)
+                                    .show();
+                        });
+                    }
+                    builder.show();
+                });
             } catch (Exception e) {
                 String message = e.getMessage() == null ? "Facebook status পড়া যায়নি।" : e.getMessage();
                 runOnUiThread(() -> Toast.makeText(this, message, Toast.LENGTH_LONG).show());
