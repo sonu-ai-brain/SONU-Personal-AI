@@ -581,7 +581,7 @@ public class MainActivity extends Activity {
     // Reuse the current recognizer after a completed result; only recreate it
     // after an actual recognition error.
     private void scheduleHandsFreeListening(long delayMs) {
-        if (!handsFree || busy || awaitingWakeCommand || isFinishing()) return;
+        if (!handsFree || busy || isFinishing()) return;
         mainHandler.removeCallbacks(handsFreeRetry);
         mainHandler.postDelayed(handsFreeRetry, delayMs);
     }
@@ -593,7 +593,7 @@ public class MainActivity extends Activity {
     }
 
     private final Runnable handsFreeRetry = () -> {
-        if (handsFree && !busy && !awaitingWakeCommand && !isFinishing()) listen();
+        if (handsFree && !busy && !isFinishing()) listen();
     };
 
     // Use Android's in-app SpeechRecognizer rather than launching a one-shot
