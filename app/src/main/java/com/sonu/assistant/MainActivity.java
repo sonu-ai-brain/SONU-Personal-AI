@@ -53,6 +53,7 @@ public class MainActivity extends Activity {
     private boolean torchEnabled = false;
     private SpeechRecognizer speechRecognizer;
     private boolean listening = false;
+    private String currentProgressMessage = "";
     private TextView handsFreeButton;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final JSONArray history = new JSONArray();
@@ -753,6 +754,40 @@ public class MainActivity extends Activity {
         return q.matches("(?s).*(তোমার নাম|আপনার নাম|তুমি কে|আপনি কে|কে তুমি|কে আপনি|নিজের পরিচয়|তোমার পরিচয়|আপনার পরিচয়).*");
     }
 
+    private String progressMessageFor(String question) {
+        String q = String.valueOf(question).toLowerCase(Locale.ROOT);
+        if (q.matches("(?s).*(সার্চ|খুঁজে|অনুসন্ধান|ওয়েব|ওয়েব|search|সর্বশেষ|খবর|সংবাদ|আজকের|আপডেট|কর্মশিক্ষা|পাঠ্যক্রম|সিলেবাস|পরীক্ষা|শিক্ষক).*"))
+            return "আমি বিষয়টি নির্ভরযোগ্য উৎসে খুঁজে ও যাচাই করছি। একটু অপেক্ষা করুন।";
+        if (q.matches("(?s).*(হিসাব|যোগ|বিয়োগ|বিয়োগ|গুণ|ভাগ|গণনা|calculate|ক্যালকুলেট).*"))
+            return "হিসাবটি সতর্কভাবে করে দিচ্ছি। একটু অপেক্ষা করুন।";
+        if (q.matches("(?s).*(বিশ্লেষণ|তুলনা|পার্থক্য|ব্যাখ্যা|বুঝিয়ে|বুঝিয়ে|কেন|কীভাবে|কিভাবে|কারণ).*"))
+            return "বিষয়টি মনোযোগ দিয়ে বিশ্লেষণ করছি। যাচাই করে জানাচ্ছি।";
+        if (q.matches("(?s).*(মনে রাখ|মেমোরি|রিমাইন্ডার|মনে করিয়ে|মনে করিয়ে|কাজের তালিকা|টাস্ক).*"))
+            return "আপনার নির্দেশটি নথিভুক্ত ও যাচাই করছি। একটু অপেক্ষা করুন।";
+        if (q.matches("(?s).*(ফেসবুক|facebook).*"))
+            return "আপনার Facebook সংক্রান্ত অনুরোধটি যাচাই করে কাজ করছি। একটু অপেক্ষা করুন।";
+        return "ঠিক আছে, আপনার প্রশ্নটি বুঝে উত্তর প্রস্তুত করছি। একটু অপেক্ষা করুন।";
+    }
+
+    private void updateProgressForTool(String toolName) {
+        String message;
+        if ("search_web".equals(toolName)) message = "বিভিন্ন নির্ভরযোগ্য ওয়েব উৎস খুঁজে তথ্য যাচাই করছি...";
+        else if (toolName != null && toolName.startsWith("get_facebook")) message = "Facebook-এর অনুমোদিত তথ্য সংগ্রহ করছি...";
+        else if ("create_facebook_page_post".equals(toolName)) message = "আপনার অনুমোদিত Facebook Page-এ পোস্ট প্রকাশের কাজ করছি...";
+        else if ("add_task".equals(toolName) || "complete_task".equals(toolName) || "list_tasks".equals(toolName)) message = "আপনার কাজের তালিকা ও রিমাইন্ডার আপডেট করছি...";
+        else return;
+        runOnUiThread(() -> {
+            if (!busy || chat == null) return;
+            String current = chat.getText().toString();
+            String markerText = "সোনু: " + currentProgressMessage;
+            int marker = current.lastIndexOf(markerText);
+            if (marker < 0) return;
+            currentProgressMessage = message;
+            chat.setText(current.substring(0, marker) + "সোনু: " + message + "\\n\\n");
+            scroll.post(() -> scroll.fullScroll(ScrollView.FOCUS_DOWN));
+        });
+    }
+
     private void send() {
         if (busy) return;
         String question = stripSonuWakeWord(input.getText().toString().trim());
@@ -767,7 +802,9 @@ public class MainActivity extends Activity {
         input.setText("");
         addMessage("user", question);
         appendChat("আপনি", question);
-        appendChat("সোনু", "উত্তর তৈরি করছি...");
+        currentProgressMessage = progressMessageFor(question);
+        appendChat("সোনু", currentProgressMessage);
+        if (ttsReady) tts.speak(currentProgressMessage, TextToSpeech.QUEUE_FLUSH, null, "progress");
         busy = true;
         sendButton.setEnabled(false);
         micButton.setEnabled(false);
@@ -1102,7 +1139,7 @@ public class MainActivity extends Activity {
 
     private void finishReply(String answer) {
         String current = chat.getText().toString();
-        int marker = current.lastIndexOf("সোনু: উত্তর তৈরি করছি...");
+        int marker = current.lastIndexOf("সোনু: " + currentProgressMessage);
         if (marker >= 0) {
             chat.setText(current.substring(0, marker) + "সোনু: " + cleanAssistantText(answer) + "\n\n");
         } else {
@@ -1123,7 +1160,7 @@ public class MainActivity extends Activity {
                             avatarView.animate().rotation(-1.2f).setDuration(440).withEndAction(() ->
                                     avatarView.animate().rotation(0f).setDuration(220).start()).start()).start();
                 }
-                tts.speak(cleanSpeechText(answer), TextToSpeech.QUEUE_FLUSH, null, "sonu");
+                tts.speak(cleanSpeechText(answer), TextToSpeech.QUEUE_ADD, null, "sonu");
             } else if (handsFree) {
                 scheduleHandsFreeListening(900);
             }
@@ -1445,6 +1482,7 @@ public class MainActivity extends Activity {
                     JSONObject event = new JSONObject(payload);
                     String type = event.optString("type", "");
                     if ("text".equals(type)) answer.append(event.optString("text", ""));
+                    else if ("tool".equals(type)) updateProgressForTool(event.optString("name", ""));
                     else if ("error".equals(type)) errorMessage = event.optString("message", "Cloud AI error");
                     else if ("done".equals(type)) break;
                 }
