@@ -8,6 +8,16 @@
         <package android:name="com.google.android.youtube"/>
         <package android:name="com.google.android.gm"/>
         <package android:name="com.google.android.apps.maps"/>
+        <package android:name="com.google.android.calculator"/>
+        <package android:name="com.android.calculator2"/>
+        <package android:name="com.miui.calculator"/>
+        <package android:name="com.vivo.calculator"/>
+        <package android:name="com.oneplus.calculator"/>
+        <package android:name="com.sec.android.app.popupcalculator"/>
+        <intent>
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.APP_CALCULATOR"/>
+        </intent>
     </queries>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
