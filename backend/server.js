@@ -1225,18 +1225,20 @@ app.get('/api/facebook/connect', auth, async (req, res) => {
   }
 });
 app.get('/api/facebook/callback', async (req, res) => {
-  const finish = (ok, message) => res.status(ok ? 200 : 400).type('html').send(
+  const finish = (ok, message) => res.status(ok === false ? 400 : 200).type('html').send(
     '<!doctype html><html lang="bn"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SONU Facebook</title><body style="font-family:sans-serif;background:#07123c;color:white;padding:28px;text-align:center"><h2>' +
-    (ok ? 'SONU সংযোগ সম্পন্ন' : 'Facebook সংযোগ সম্পন্ন হয়নি') +
+    (ok === null ? 'Facebook Login অনুরোধ গ্রহণ করা হয়েছে' : ok ? 'SONU সংযোগ সম্পন্ন' : 'Facebook সংযোগ সম্পন্ন হয়নি') +
     '</h2><p>' + String(message).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])) +
     '</p><p>এখন এই পৃষ্ঠা বন্ধ করে SONU অ্যাপে ফিরে যান।</p></body></html>'
   );
+  const callbackId = crypto.randomUUID();
+  let callbackStage = 'received';
   try {
     if (req.query.error) return finish(false, 'Meta অনুমতি দেয়নি বা Login বাতিল হয়েছে।');
     const code = String(req.query.code || '');
     const state = String(req.query.state || '');
     console.info('[SONU-FACEBOOK] oauth_callback_received', {
-      hasCode: !!code, hasState: !!state,
+      callbackId, hasCode: !!code, hasState: !!state,
       stateFormatValid: /^[a-f0-9]{64}$/i.test(state)
     });
     if (!code || !/^[a-f0-9]{64}$/i.test(state)) return finish(false, 'OAuth response বা state অবৈধ।');
@@ -1251,7 +1253,7 @@ app.get('/api/facebook/callback', async (req, res) => {
     });
     const pending = claimed[0];
     console.info('[SONU-FACEBOOK] oauth_state_claim', {
-      claimed: !!pending,
+      callbackId, claimed: !!pending,
       accountType: pending?.account_type || null,
       expiresAt: pending?.expires_at || null,
       serverNow: claimTime.toISOString()
@@ -1266,18 +1268,19 @@ app.get('/api/facebook/callback', async (req, res) => {
       const expiryMs = stillExists ? new Date(stillExists.expires_at).getTime() : 0;
       const expired = !!stillExists && (!Number.isFinite(expiryMs) || expiryMs <= claimTime.getTime());
       console.warn('[SONU-FACEBOOK] oauth_state_claim_rejected', {
-        reason: expired ? 'expired' : 'missing_or_already_consumed',
+        callbackId, reason: expired ? 'expired' : 'missing_or_already_consumed',
         serverNow: claimTime.toISOString()
       });
-      return finish(false, expired
-        ? 'নিরাপত্তার মেয়াদ শেষ হয়েছে। SONU থেকে আবার সংযোগ শুরু করুন।'
-        : 'এই Facebook Login অনুরোধটি ইতিমধ্যে ব্যবহার হয়েছে বা যাচাই মেলেনি। SONU থেকে নতুন করে সংযোগ শুরু করুন।');
+      return finish(null, 'এই Login অনুরোধটি SONU সার্ভার ইতিমধ্যে গ্রহণ করেছে। সংযোগ সম্পন্ন হয়েছে কি না জানতে SONU অ্যাপে ফিরে “Facebook সংযোগের অবস্থা” পরীক্ষা করুন। সংযুক্ত না দেখালে নতুন করে Login শুরু করুন।');
     }
+    callbackStage = 'token_exchange';
     const cfg = facebookConfig();
     const shortToken = await facebookGraph('oauth/access_token', {
       client_id: cfg.appId, client_secret: cfg.appSecret,
       redirect_uri: cfg.redirectUri, code
     });
+    callbackStage = 'short_token_received';
+    console.info('[SONU-FACEBOOK] oauth_token_received', { callbackId, stage: callbackStage, hasAccessToken: !!shortToken.access_token });
     let accessToken = shortToken.access_token;
     let expiresIn = Number(shortToken.expires_in || 0);
     try {
@@ -1290,25 +1293,32 @@ app.get('/api/facebook/callback', async (req, res) => {
     } catch (exchangeError) {
       console.warn('[SONU-FACEBOOK] long_token_exchange_unavailable', facebookSafeError(exchangeError));
     }
+    callbackStage = 'profile_verification';
     const me = await facebookGraph('me', { fields: 'id,name', access_token: accessToken });
+    console.info('[SONU-FACEBOOK] oauth_profile_verified', { callbackId, hasUserId: !!me.id, hasName: !!me.name });
     const expiresAt = expiresIn > 0 ? new Date(Date.now() + expiresIn * 1000).toISOString() : null;
     if (pending.account_type === 'profile') {
       const encrypted = encryptFacebookToken(accessToken);
       await dbRequest('sonu_facebook_connections', 'DELETE', {
         owner_id: 'eq.' + pending.owner_id, account_type: 'eq.profile'
       });
+      callbackStage = 'permission_verification';
       const permissionData = await facebookGraph('me/permissions', { access_token: accessToken });
       const grantedScopes = (permissionData.data || [])
         .filter(item => item.status === 'granted')
         .map(item => item.permission);
+      callbackStage = 'connection_save';
       await dbRequest('sonu_facebook_connections', 'POST', { select: 'id' }, [{
         owner_id: pending.owner_id, account_type: 'profile',
         facebook_user_id: String(me.id), display_name: String(me.name || ''),
         ...encrypted, token_expires_at: expiresAt,
         granted_scopes: grantedScopes.length ? grantedScopes : ['public_profile']
       }]);
+      callbackStage = 'connection_saved';
+      console.info('[SONU-FACEBOOK] oauth_connection_saved', { callbackId, accountType: 'profile' });
       return finish(true, 'ব্যক্তিগত Profile-এর মৌলিক Login সংযোগ হয়েছে। ব্যক্তিগত পোস্ট বা Messenger পরিচালনার অনুমতি এতে পাওয়া যায়নি।');
     }
+    callbackStage = 'page_discovery';
     const pages = [];
     let next = new URL('https://graph.facebook.com/' + cfg.graphVersion + '/me/accounts');
     next.searchParams.set('fields', 'id,name,access_token,tasks');
@@ -1342,9 +1352,11 @@ app.get('/api/facebook/callback', async (req, res) => {
       }, { ...payload, updated_at: new Date().toISOString() });
       else await dbRequest('sonu_facebook_connections', 'POST', {}, [payload]);
     }
+    callbackStage = 'connection_saved';
+    console.info('[SONU-FACEBOOK] oauth_connection_saved', { callbackId, accountType: 'page', pageCount: pages.length });
     return finish(true, pages.length + 'টি পরিচালিত Page পাওয়া গেছে। SONU অ্যাপে ফিরে একটি Page নির্বাচন করুন।');
   } catch (error) {
-    console.error('[SONU-FACEBOOK] callback_failed', facebookSafeError(error));
+    console.error('[SONU-FACEBOOK] callback_failed', { callbackId, stage: callbackStage, error: facebookSafeError(error) });
     return finish(false, 'Meta সংযোগ বা অনুমতি যাচাই করা যায়নি। SONU সার্ভারের লগ পরীক্ষা করতে হবে।');
   }
 });
