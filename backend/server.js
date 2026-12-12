@@ -785,7 +785,9 @@ function newsArticleEligibility(page, prompt) {
   if (!page.publishedAt || Number.isNaN(Date.parse(page.publishedAt))) return { ok: false, reason: 'মূল পৃষ্ঠায় যাচাইযোগ্য প্রকাশের তারিখ পাওয়া যায়নি।' };
   const published = Date.parse(page.publishedAt);
   const age = Date.now() - published;
-  const maxAge = /\btoday\b|\bআজ(কে|কের)?\b/i.test(String(prompt || '')) ? 36 * 60 * 60 * 1000 : 14 * 24 * 60 * 60 * 1000;
+  const promptText = String(prompt || '');
+  const asksToday = /\btoday\b/i.test(promptText) || /আজ(?:কে|কের)?/i.test(promptText);
+  const maxAge = asksToday ? 36 * 60 * 60 * 1000 : 14 * 24 * 60 * 60 * 1000;
   if (age < -24 * 60 * 60 * 1000) return { ok: false, reason: 'প্রকাশের তারিখ ভবিষ্যতের; তারিখ যাচাই ব্যর্থ।' };
   if (age > maxAge) return { ok: false, reason: 'প্রকাশের তারিখ নির্ধারিত সাম্প্রতিকতার সীমার বাইরে।' };
   return { ok: true, reason: 'মূল Article পৃষ্ঠা ও প্রকাশের তারিখ যাচাই হয়েছে।' };
