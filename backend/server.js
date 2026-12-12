@@ -1198,10 +1198,17 @@ app.get('/api/facebook/connect', auth, async (req, res) => {
     const cfg = facebookConfig();
     const state = crypto.randomBytes(32).toString('hex');
     const stateHash = crypto.createHash('sha256').update(state).digest('hex');
-    await dbRequest('sonu_facebook_oauth_states', 'POST', { select: 'state_hash' }, [{
+    const stateExpiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+    const savedStates = await dbRequest('sonu_facebook_oauth_states', 'POST', { select: 'state_hash,expires_at' }, [{
       state_hash: stateHash, owner_id: SONU_OWNER_ID, account_type: type,
-      expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString()
+      expires_at: stateExpiresAt
     }]);
+    if (!Array.isArray(savedStates) || savedStates.length !== 1) {
+      throw new Error('OAuth state was not persisted in Supabase.');
+    }
+    console.info('[SONU-FACEBOOK] oauth_state_created', {
+      accountType: type, expiresAt: stateExpiresAt, persisted: true
+    });
     const scope = type === 'page'
       ? 'public_profile,pages_show_list,pages_read_engagement,pages_manage_posts'
       : 'public_profile';
@@ -1228,6 +1235,10 @@ app.get('/api/facebook/callback', async (req, res) => {
     if (req.query.error) return finish(false, 'Meta অনুমতি দেয়নি বা Login বাতিল হয়েছে।');
     const code = String(req.query.code || '');
     const state = String(req.query.state || '');
+    console.info('[SONU-FACEBOOK] oauth_callback_received', {
+      hasCode: !!code, hasState: !!state,
+      stateFormatValid: /^[a-f0-9]{64}$/i.test(state)
+    });
     if (!code || !/^[a-f0-9]{64}$/i.test(state)) return finish(false, 'OAuth response বা state অবৈধ।');
     const stateHash = crypto.createHash('sha256').update(state).digest('hex');
     const states = await dbRequest('sonu_facebook_oauth_states', 'GET', {
@@ -1236,7 +1247,19 @@ app.get('/api/facebook/callback', async (req, res) => {
       limit: '1'
     });
     const pending = states[0];
-    if (!pending || new Date(pending.expires_at).getTime() < Date.now()) {
+    const stateExpiryMs = pending ? new Date(pending.expires_at).getTime() : 0;
+    const stateExpired = !pending || !Number.isFinite(stateExpiryMs) || stateExpiryMs < Date.now();
+    console.info('[SONU-FACEBOOK] oauth_state_lookup', {
+      found: !!pending,
+      expired: stateExpired,
+      accountType: pending?.account_type || null,
+      expiresAt: pending?.expires_at || null,
+      serverNow: new Date().toISOString()
+    });
+    if (!pending) {
+      return finish(false, 'নিরাপত্তার যাচাই সম্পন্ন হয়নি। SONU থেকে নতুন করে সংযোগ শুরু করুন।');
+    }
+    if (stateExpired) {
       return finish(false, 'নিরাপত্তার মেয়াদ শেষ হয়েছে। SONU থেকে আবার সংযোগ শুরু করুন।');
     }
     await dbRequest('sonu_facebook_oauth_states', 'DELETE', { state_hash: 'eq.' + stateHash });
