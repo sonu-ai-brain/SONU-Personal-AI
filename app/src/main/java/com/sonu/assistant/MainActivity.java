@@ -545,13 +545,13 @@ public class MainActivity extends Activity {
         updateHandsFreeButton();
         if (handsFree) {
             awaitingWakeCommand = false;
+            consecutiveSpeechErrors = 0;
             Toast.makeText(this, "হ্যান্ডস-ফ্রি চালু। নির্দেশ দেওয়ার আগে ‘সোনু’ বলুন। বন্ধ করতে বোতাম চাপুন বা ‘হ্যান্ডস-ফ্রি বন্ধ’ বলুন।", Toast.LENGTH_LONG).show();
             listen();
         } else {
             awaitingWakeCommand = false;
             mainHandler.removeCallbacks(handsFreeRetry);
-            listening = false;
-            if (speechRecognizer != null) speechRecognizer.cancel();
+            resetSpeechRecognizer();
             if (status != null) status.setText("মাইক্রোফোন বন্ধ");
             Toast.makeText(this, "হ্যান্ডস-ফ্রি বন্ধ হয়েছে", Toast.LENGTH_SHORT).show();
         }
@@ -566,15 +566,6 @@ public class MainActivity extends Activity {
             try { old.cancel(); } catch (Exception ignored) { }
             try { old.destroy(); } catch (Exception ignored) { }
         }
-    }
-
-    private void releaseSpeechRecognizer(SpeechRecognizer recognizer, long generation) {
-        if (speechRecognizer != recognizer || speechGeneration != generation) return;
-        listening = false;
-        speechRecognizer = null;
-        speechGeneration++;
-        try { recognizer.cancel(); } catch (Exception ignored) { }
-        try { recognizer.destroy(); } catch (Exception ignored) { }
     }
 
     private String speechErrorText(int error) {
@@ -594,8 +585,9 @@ public class MainActivity extends Activity {
         return reason + " (কোড " + error + ")";
     }
 
-    // Reuse the current recognizer after a completed result; only recreate it
-    // after an actual recognition error.
+    // Keep one recognizer alive across successful result callbacks. Recreate it
+    // only after an error, and do that later on the main thread—not inside the
+    // RecognitionListener callback that reported the error.
     private void scheduleHandsFreeListening(long delayMs) {
         if (!handsFree || busy || isFinishing()) return;
         mainHandler.removeCallbacks(handsFreeRetry);
@@ -604,17 +596,20 @@ public class MainActivity extends Activity {
 
     private void retryHandsFreeListening() {
         if (!handsFree || busy || isFinishing()) return;
-        resetSpeechRecognizer();
-        long delay = Math.min(8000L, 900L * (1L << Math.min(consecutiveSpeechErrors, 3)));
-        scheduleHandsFreeListening(delay);
+        consecutiveSpeechErrors = Math.min(consecutiveSpeechErrors + 1, 4);
+        long delay = Math.min(8000L, 1000L * (1L << Math.min(consecutiveSpeechErrors - 1, 3)));
+        mainHandler.removeCallbacks(handsFreeRetry);
+        mainHandler.postDelayed(() -> {
+            if (!handsFree || busy || isFinishing()) return;
+            resetSpeechRecognizer();
+            listen();
+        }, delay);
     }
 
     private final Runnable handsFreeRetry = () -> {
         if (handsFree && !busy && !isFinishing()) listen();
     };
 
-    // Use Android's in-app SpeechRecognizer rather than launching a one-shot
-    // speech popup. In hands-free mode it continuously restarts after each result.
     private Intent createBengaliSpeechIntent() {
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
@@ -640,67 +635,71 @@ public class MainActivity extends Activity {
             return;
         }
         try {
-            if (speechRecognizer != null) resetSpeechRecognizer();
-            final long generation = ++speechGeneration;
-            final SpeechRecognizer recognizer = SpeechRecognizer.createSpeechRecognizer(this);
-            speechRecognizer = recognizer;
-            recognizer.setRecognitionListener(new RecognitionListener() {
-                private boolean isCurrentSession() {
-                    return speechRecognizer == recognizer && speechGeneration == generation;
-                }
-                @Override public void onReadyForSpeech(Bundle params) {
-                    if (!isCurrentSession()) return;
-                    consecutiveSpeechErrors = 0;
-                    listening = true;
-                    if (status != null) status.setText(handsFree
-                            ? "হ্যান্ডস-ফ্রি চালু — ‘সোনু’ বলুন" : "শুনছি...");
-                }
-                @Override public void onBeginningOfSpeech() {
-                    if (!isCurrentSession()) return;
-                    if (status != null) status.setText("কথা শুনছি...");
-                }
-                @Override public void onRmsChanged(float rmsdB) { }
-                @Override public void onBufferReceived(byte[] buffer) { }
-                @Override public void onEndOfSpeech() {
-                    if (isCurrentSession() && status != null) status.setText("কথা শনাক্ত করছি...");
-                }
-                @Override public void onError(int error) {
-                    if (!isCurrentSession()) return;
-                    releaseSpeechRecognizer(recognizer, generation);
-                    consecutiveSpeechErrors = Math.min(consecutiveSpeechErrors + 1, 4);
-                    if (handsFree && !busy) {
-                        if (status != null) status.setText("ভয়েস সমস্যা: " + speechErrorText(error)
-                                + " — আবার চেষ্টা করছি");
-                        retryHandsFreeListening();
-                    } else if (status != null) {
-                        status.setText(speechErrorText(error));
+            if (speechRecognizer == null) {
+                final long generation = ++speechGeneration;
+                final SpeechRecognizer recognizer = SpeechRecognizer.createSpeechRecognizer(this);
+                speechRecognizer = recognizer;
+                recognizer.setRecognitionListener(new RecognitionListener() {
+                    private boolean isCurrentSession() {
+                        return speechRecognizer == recognizer && speechGeneration == generation;
                     }
-                }
-                @Override public void onResults(Bundle results) {
-                    if (!isCurrentSession()) return;
-                    releaseSpeechRecognizer(recognizer, generation);
-                    ArrayList<String> matches = results == null ? null :
-                            results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                    if (matches != null && !matches.isEmpty()) {
-                        handleRecognizedSpeech(matches);
-                        if (handsFree && !busy && !awaitingWakeCommand) scheduleHandsFreeListening(650);
-                    } else if (handsFree) {
-                        scheduleHandsFreeListening(650);
-                    } else if (status != null) {
-                        status.setText("কথা শনাক্ত হয়নি—আবার মাইক চাপুন");
+                    @Override public void onReadyForSpeech(Bundle params) {
+                        if (!isCurrentSession()) return;
+                        consecutiveSpeechErrors = 0;
+                        listening = true;
+                        if (status != null) status.setText(handsFree
+                                ? "হ্যান্ডস-ফ্রি চালু — ‘সোনু’ বলুন" : "শুনছি...");
                     }
-                }
-                @Override public void onPartialResults(Bundle partialResults) { }
-                @Override public void onEvent(int eventType, Bundle params) { }
-            });
+                    @Override public void onBeginningOfSpeech() {
+                        if (isCurrentSession() && status != null) status.setText("কথা শুনছি...");
+                    }
+                    @Override public void onRmsChanged(float rmsdB) { }
+                    @Override public void onBufferReceived(byte[] buffer) { }
+                    @Override public void onEndOfSpeech() {
+                        if (isCurrentSession() && status != null) status.setText("কথা শনাক্ত করছি...");
+                    }
+                    @Override public void onError(int error) {
+                        if (!isCurrentSession()) return;
+                        listening = false;
+                        if (handsFree && !busy) {
+                            if (status != null) status.setText("ভয়েস সমস্যা: " + speechErrorText(error)
+                                    + " — আবার চেষ্টা করছি");
+                            retryHandsFreeListening();
+                        } else {
+                            mainHandler.postDelayed(() -> {
+                                if (speechRecognizer == recognizer && speechGeneration == generation) {
+                                    resetSpeechRecognizer();
+                                }
+                                if (status != null) status.setText(speechErrorText(error));
+                            }, 350);
+                        }
+                    }
+                    @Override public void onResults(Bundle results) {
+                        if (!isCurrentSession()) return;
+                        listening = false;
+                        ArrayList<String> matches = results == null ? null :
+                                results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                        if (matches != null && !matches.isEmpty()) {
+                            handleRecognizedSpeech(matches);
+                            if (handsFree && !busy && !awaitingWakeCommand) scheduleHandsFreeListening(700);
+                        } else if (handsFree) {
+                            scheduleHandsFreeListening(700);
+                        } else if (status != null) {
+                            status.setText("কথা শনাক্ত হয়নি—আবার মাইক চাপুন");
+                        }
+                    }
+                    @Override public void onPartialResults(Bundle partialResults) { }
+                    @Override public void onEvent(int eventType, Bundle params) { }
+                });
+            }
             listening = true;
-            recognizer.startListening(createBengaliSpeechIntent());
+            speechRecognizer.startListening(createBengaliSpeechIntent());
         } catch (Exception e) {
-            resetSpeechRecognizer();
-            consecutiveSpeechErrors = Math.min(consecutiveSpeechErrors + 1, 4);
-            if (status != null) status.setText("ভয়েস চালু করা যায়নি: " +
-                    (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+            listening = false;
+            String detail = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            if (status != null) status.setText("ভয়েস চালু করা যায়নি: " + detail);
             if (handsFree) retryHandsFreeListening();
+            else resetSpeechRecognizer();
         }
     }
 
