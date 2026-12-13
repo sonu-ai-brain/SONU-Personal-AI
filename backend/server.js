@@ -1361,7 +1361,7 @@ app.get('/api/facebook/connect', auth, async (req, res) => {
     console.info('[SONU-FACEBOOK] oauth_state_created', {
       accountType: type, expiresAt: stateExpiresAt, persisted: true
     });
-    const scope = 'public_profile,pages_show_list,pages_read_engagement,pages_read_user_content,pages_manage_posts';
+    const scope = 'public_profile,pages_show_list,pages_read_engagement,pages_manage_posts';
     const url = new URL('https://www.facebook.com/' + cfg.graphVersion + '/dialog/oauth');
     url.searchParams.set('client_id', cfg.appId);
     url.searchParams.set('redirect_uri', cfg.redirectUri);
