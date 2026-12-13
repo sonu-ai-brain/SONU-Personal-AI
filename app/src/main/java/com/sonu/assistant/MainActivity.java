@@ -60,6 +60,14 @@ public class MainActivity extends Activity {
     private TextView handsFreeButton;
     private TextView speechLanguageButton;
     private boolean englishSpeech = false;
+    // After SONU answers (or hears a command) the user can keep talking without the wake word
+    // for this long; after that, side talk is ignored until someone says "সোনু".
+    private static final long CONVERSATION_WINDOW_MS = 30000;
+    private long conversationUntil = 0;
+    private float lastConfidence = -1f;
+    private String lastSpokenText = "";
+    private long lastSpokenAt = 0;
+    private boolean beepMuted = false;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final JSONArray history = new JSONArray();
     private SharedPreferences prefs;
@@ -89,7 +97,11 @@ public class MainActivity extends Activity {
                     @Override public void onStart(String utteranceId) { }
                     @Override public void onDone(String utteranceId) {
                         if ("sonu".equals(utteranceId) || "wake_prompt".equals(utteranceId)) {
-                            mainHandler.post(() -> scheduleHandsFreeListening(700));
+                            mainHandler.post(() -> {
+                                lastSpokenAt = System.currentTimeMillis();
+                                conversationUntil = lastSpokenAt + CONVERSATION_WINDOW_MS;
+                                scheduleHandsFreeListening(700);
+                            });
                         }
                     }
                     @Override public void onError(String utteranceId) {
@@ -564,7 +576,8 @@ public class MainActivity extends Activity {
         if (handsFree) {
             awaitingWakeCommand = false;
             consecutiveSpeechErrors = 0;
-            Toast.makeText(this, "হ্যান্ডস-ফ্রি চালু। সরাসরি কথা বলুন, সোনু উত্তর দিয়ে আবার শুনবে। বন্ধ করতে বোতাম চাপুন বা ‘হ্যান্ডস-ফ্রি বন্ধ’ বলুন।", Toast.LENGTH_LONG).show();
+            conversationUntil = System.currentTimeMillis() + CONVERSATION_WINDOW_MS;
+            Toast.makeText(this, "হ্যান্ডস-ফ্রি চালু। এখন সরাসরি কথা বলুন। উত্তরের পর ৩০ সেকেন্ড সরাসরি প্রশ্ন করা যাবে; তারপর ‘সোনু’ বলে শুরু করুন। বন্ধ করতে বোতাম চাপুন বা ‘হ্যান্ডস-ফ্রি বন্ধ’ বলুন।", Toast.LENGTH_LONG).show();
             listen();
         } else {
             awaitingWakeCommand = false;
@@ -575,7 +588,42 @@ public class MainActivity extends Activity {
         }
     }
 
+    // Google's recognizer plays a start/stop beep every time it listens. In hands-free mode we mute
+    // the media/system streams while listening (never while SONU speaks) and always restore them.
+    // Notification/alarm streams are left alone so reminders stay audible. Some phones may still beep.
+    private void setBeepMuted(boolean mute) {
+        if (mute == beepMuted) return;
+        beepMuted = mute;
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+            if (am == null) return;
+            int direction = mute ? android.media.AudioManager.ADJUST_MUTE : android.media.AudioManager.ADJUST_UNMUTE;
+            try { am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, direction, 0); } catch (Exception ignored) { }
+            try { am.adjustStreamVolume(android.media.AudioManager.STREAM_SYSTEM, direction, 0); } catch (Exception ignored) { }
+        } catch (Exception ignored) { }
+    }
+
+    // True for sounds that are probably not a command meant for SONU (side talk, TV, SONU's own voice).
+    private boolean isLikelyNoise(String spoken) {
+        if (spoken == null || spoken.trim().length() < 2) return true;
+        if (lastConfidence > 0f && lastConfidence < 0.45f) return true;
+        long now = System.currentTimeMillis();
+        if (!lastSpokenText.isEmpty() && now - lastSpokenAt < 60000) {
+            String heard = spoken.trim().toLowerCase(new Locale("bn", "IN"));
+            String said = lastSpokenText.toLowerCase(new Locale("bn", "IN"));
+            if (heard.length() >= 6 && said.contains(heard)) return true;
+        }
+        return false;
+    }
+
+    @Override
+    protected void onPause() {
+        setBeepMuted(false);
+        super.onPause();
+    }
+
     private void resetSpeechRecognizer() {
+        setBeepMuted(false);
         listening = false;
         speechGeneration++;
         SpeechRecognizer old = speechRecognizer;
@@ -643,6 +691,8 @@ public class MainActivity extends Activity {
         intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
         // Interim transcripts help the user see what Bengali Speech Recognition hears.
         intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L);
         return intent;
     }
 
@@ -686,6 +736,8 @@ public class MainActivity extends Activity {
                     @Override public void onError(int error) {
                         if (!isCurrentSession()) return;
                         listening = false;
+                        if (!(handsFree && !busy && (error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                                || error == SpeechRecognizer.ERROR_NO_MATCH))) setBeepMuted(false);
                         if (handsFree && !busy && (error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
                                 || error == SpeechRecognizer.ERROR_NO_MATCH)) {
                             // Silence is normal in a continuous conversation: listen again at once.
@@ -708,6 +760,10 @@ public class MainActivity extends Activity {
                     @Override public void onResults(Bundle results) {
                         if (!isCurrentSession()) return;
                         listening = false;
+                        setBeepMuted(false);
+                        float[] scores = results == null ? null
+                                : results.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES);
+                        lastConfidence = (scores != null && scores.length > 0) ? scores[0] : -1f;
                         ArrayList<String> matches = results == null ? null :
                                 results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                         if (matches != null && !matches.isEmpty()) {
@@ -731,6 +787,7 @@ public class MainActivity extends Activity {
                 });
             }
             listening = true;
+            if (handsFree) setBeepMuted(true);
             speechRecognizer.startListening(createBengaliSpeechIntent());
         } catch (Exception e) {
             listening = false;
@@ -764,6 +821,17 @@ public class MainActivity extends Activity {
             }
             String command = stripSonuWakeWord(spoken);
             boolean wakeDetected = !command.equals(spoken);
+            if (handsFree && !wakeDetected && !awaitingWakeCommand) {
+                if (System.currentTimeMillis() >= conversationUntil) {
+                    if (status != null) status.setText("শোনা গেছে — নির্দেশ দিতে আগে ‘সোনু’ বলুন");
+                    return;
+                }
+                if (isLikelyNoise(spoken)) {
+                    if (status != null) status.setText("অস্পষ্ট আওয়াজ উপেক্ষা করেছি — আবার বলুন");
+                    return;
+                }
+            }
+            if (handsFree) conversationUntil = System.currentTimeMillis() + CONVERSATION_WINDOW_MS;
             if (handsFree && wakeDetected && command.trim().isEmpty()) {
                 awaitingWakeCommand = true;
                 if (status != null) status.setText("সোনু শুনছে—নির্দেশ দিন");
@@ -1234,7 +1302,9 @@ public class MainActivity extends Activity {
                             avatarView.animate().rotation(-1.2f).setDuration(440).withEndAction(() ->
                                     avatarView.animate().rotation(0f).setDuration(220).start()).start()).start();
                 }
-                int spoken = tts.speak(limitForSpeech(cleanSpeechText(answer)), TextToSpeech.QUEUE_ADD, null, "sonu");
+                lastSpokenText = limitForSpeech(cleanSpeechText(answer));
+                lastSpokenAt = System.currentTimeMillis();
+                int spoken = tts.speak(lastSpokenText, TextToSpeech.QUEUE_ADD, null, "sonu");
                 if (spoken != TextToSpeech.SUCCESS && handsFree) scheduleHandsFreeListening(900);
             } else if (handsFree) {
                 scheduleHandsFreeListening(900);
