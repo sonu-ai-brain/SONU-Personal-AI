@@ -1219,6 +1219,31 @@ async function buildSystem() {
 const app = express();
 app.disable('x-powered-by');
 app.use(express.json({ limit: '1mb' }));
+/* Public Meta-required privacy and data-deletion information. */
+const SONU_PUBLIC_PAGE_STYLE = '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font-family:system-ui,-apple-system,Segoe UI,sans-serif;line-height:1.65;max-width:850px;margin:36px auto;padding:0 18px;color:#172033}h1,h2{color:#102d68}a{color:#075bd8}li{margin:8px 0}</style>';
+app.get('/privacy', (_req, res) => res.type('html').send(
+  '<!doctype html><html lang="en">' + SONU_PUBLIC_PAGE_STYLE +
+  '<title>SONU Personal AI Privacy Policy</title><body><h1>SONU Personal AI Privacy Policy</h1>' +
+  '<p><strong>Effective date:</strong> 13 December 2026</p>' +
+  '<p>SONU Personal AI is a personal assistant application. This policy explains what information the service may process when you use its chat, memory, task, Facebook Page and YouTube features.</p>' +
+  '<h2>Information processed</h2><ul><li>Messages and information you choose to provide to the assistant.</li><li>Memories, preferences, tasks and reminders that you ask SONU to save.</li><li>When you connect Facebook, basic account and Page identifiers, Page names, granted permissions and tokens needed for Page features you authorize.</li><li>When you connect YouTube, channel information and authorization tokens needed for channel and analytics features you request.</li><li>Basic technical and diagnostic information required to operate and secure the service.</li></ul>' +
+  '<h2>How information is used</h2><p>Information is used to answer requests, retain saved memories and tasks, connect social accounts you choose, publish or read Facebook Page content only when requested, and provide YouTube channel or analytics features you request.</p>' +
+  '<h2>Service providers and sharing</h2><p>Relevant request content may be processed by Google Gemini to generate assistant responses. Data needed for connected features is sent to Meta/Facebook or Google/YouTube when you authorize and use those features. The application database is hosted by Supabase. SONU does not sell personal information or share it with advertisers for their own advertising purposes.</p>' +
+  '<h2>Storage and security</h2><p>Saved application data is stored in the configured database. OAuth credentials are stored in encrypted form by the backend. No internet service can guarantee absolute security.</p>' +
+  '<h2>Retention and your choices</h2><p>Saved memories and tasks remain until deleted or a deletion request is processed. Connected account data is retained while needed to provide the integration. You may revoke Facebook or Google access from the relevant provider settings.</p>' +
+  '<h2>Children</h2><p>SONU is not designed to collect personal information directly from children under 13. A parent or guardian should supervise any use by a child.</p>' +
+  '<h2>Contact and deletion requests</h2><p>For questions or deletion requests, contact <a href="mailto:d.rajib91@gmail.com">d.rajib91@gmail.com</a>. Do not send passwords or access tokens.</p>' +
+  '<p>See also the <a href="/data-deletion">Data Deletion Instructions</a>.</p></body></html>'
+));
+app.get('/data-deletion', (_req, res) => res.type('html').send(
+  '<!doctype html><html lang="en">' + SONU_PUBLIC_PAGE_STYLE +
+  '<title>SONU Personal AI Data Deletion</title><body><h1>SONU Personal AI Data Deletion Instructions</h1>' +
+  '<p>Request deletion of information associated with SONU Personal AI by emailing <a href="mailto:d.rajib91@gmail.com">d.rajib91@gmail.com</a> from the email address associated with your account, where applicable.</p>' +
+  '<p>Identify SONU Personal AI and specify whether you want saved memories, tasks, Facebook connection data, YouTube connection data, or all account-associated data deleted. Do not include passwords, access tokens or app secrets.</p>' +
+  '<p>SONU will verify the request as reasonably necessary and delete relevant data from its active application database, subject to applicable legal, security and backup-retention requirements. You can also revoke the app from Facebook or Google account settings to stop future access.</p>' +
+  '<p>For details, read the <a href="/privacy">Privacy Policy</a>.</p></body></html>'
+));
+
 function auth(req, res, next) {
   if (!ACCESS_KEY) return res.status(503).json({ error: 'সার্ভারে ACCESS_KEY সেট করা নেই।' });
   const supplied = Buffer.from(req.get('x-access-key') || '');
