@@ -1461,6 +1461,7 @@ app.get('/api/facebook/callback', async (req, res) => {
       next = data.paging?.next ? new URL(data.paging.next) : null;
     }
     if (!pages.length) return finish(false, 'আপনার অ্যাকাউন্টে API-তে দেখানোর মতো কোনো পরিচালিত Page পাওয়া যায়নি। Page access ও permissions পরীক্ষা করুন।');
+    let savedPageCount = 0;
     for (const page of pages) {
       if (!page.id || !page.access_token) continue;
       const encrypted = encryptFacebookToken(page.access_token);
@@ -1472,7 +1473,7 @@ app.get('/api/facebook/callback', async (req, res) => {
         owner_id: pending.owner_id, account_type: 'page',
         facebook_user_id: String(me.id), display_name: String(me.name || ''),
         page_id: String(page.id), page_name: String(page.name || ''),
-        ...encrypted, token_expires_at: expiresAt,
+        ...encrypted, token_expires_at: expiresAt, is_selected: false,
         granted_scopes: ['pages_show_list','pages_read_engagement','pages_read_user_content','pages_manage_posts'],
         page_tasks: Array.isArray(page.tasks) ? page.tasks : []
       };
@@ -1480,7 +1481,14 @@ app.get('/api/facebook/callback', async (req, res) => {
         id: 'eq.' + existing[0].id
       }, { ...payload, updated_at: new Date().toISOString() });
       else await dbRequest('sonu_facebook_connections', 'POST', {}, [payload]);
+      savedPageCount++;
     }
+    if (!savedPageCount) throw new Error('Facebook API কোনো ব্যবহারযোগ্য Page Access Token দেয়নি।');
+    // Replace the previous Facebook login's Page set only after the new login's Pages are saved.
+    await dbRequest('sonu_facebook_connections', 'DELETE', {
+      owner_id: 'eq.' + pending.owner_id, account_type: 'eq.page',
+      facebook_user_id: 'neq.' + String(me.id)
+    });
     // Page connection is the only supported account; remove any legacy profile-only token row.
     await dbRequest('sonu_facebook_connections', 'DELETE', {
       owner_id: 'eq.' + pending.owner_id, account_type: 'eq.profile'
