@@ -564,7 +564,7 @@ public class MainActivity extends Activity {
         if (handsFree) {
             awaitingWakeCommand = false;
             consecutiveSpeechErrors = 0;
-            Toast.makeText(this, "হ্যান্ডস-ফ্রি চালু। নির্দেশ দেওয়ার আগে ‘সোনু’ বলুন। বন্ধ করতে বোতাম চাপুন বা ‘হ্যান্ডস-ফ্রি বন্ধ’ বলুন।", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "হ্যান্ডস-ফ্রি চালু। সরাসরি কথা বলুন, সোনু উত্তর দিয়ে আবার শুনবে। বন্ধ করতে বোতাম চাপুন বা ‘হ্যান্ডস-ফ্রি বন্ধ’ বলুন।", Toast.LENGTH_LONG).show();
             listen();
         } else {
             awaitingWakeCommand = false;
@@ -622,6 +622,10 @@ public class MainActivity extends Activity {
 
     private final Runnable handsFreeRetry = () -> {
         if (!handsFree || busy || isFinishing()) return;
+        if (ttsReady && tts != null && tts.isSpeaking()) {
+            scheduleHandsFreeListening(400);
+            return;
+        }
         if (recreateRecognizerOnRetry) {
             recreateRecognizerOnRetry = false;
             resetSpeechRecognizer();
@@ -669,7 +673,7 @@ public class MainActivity extends Activity {
                         consecutiveSpeechErrors = 0;
                         listening = true;
                         if (status != null) status.setText(handsFree
-                                ? "হ্যান্ডস-ফ্রি চালু — ‘সোনু’ বলুন" : "শুনছি...");
+                                ? "হ্যান্ডস-ফ্রি চালু — বলুন, আমি শুনছি" : "শুনছি...");
                     }
                     @Override public void onBeginningOfSpeech() {
                         if (isCurrentSession() && status != null) status.setText("কথা শুনছি...");
@@ -682,7 +686,13 @@ public class MainActivity extends Activity {
                     @Override public void onError(int error) {
                         if (!isCurrentSession()) return;
                         listening = false;
-                        if (handsFree && !busy) {
+                        if (handsFree && !busy && (error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                                || error == SpeechRecognizer.ERROR_NO_MATCH)) {
+                            // Silence is normal in a continuous conversation: listen again at once.
+                            consecutiveSpeechErrors = 0;
+                            if (status != null) status.setText("হ্যান্ডস-ফ্রি চালু — বলুন, আমি শুনছি");
+                            scheduleHandsFreeListening(300);
+                        } else if (handsFree && !busy) {
                             if (status != null) status.setText("ভয়েস সমস্যা: " + speechErrorText(error)
                                     + " — আবার চেষ্টা করছি");
                             retryHandsFreeListening();
@@ -754,11 +764,6 @@ public class MainActivity extends Activity {
             }
             String command = stripSonuWakeWord(spoken);
             boolean wakeDetected = !command.equals(spoken);
-            if (handsFree && !awaitingWakeCommand && !wakeDetected) {
-                if (status != null) status.setText("শোনা গেছে: " + spoken +
-                        " — নির্দেশের আগে ‘সোনু’ বলুন");
-                return;
-            }
             if (handsFree && wakeDetected && command.trim().isEmpty()) {
                 awaitingWakeCommand = true;
                 if (status != null) status.setText("সোনু শুনছে—নির্দেশ দিন");
@@ -1193,6 +1198,19 @@ public class MainActivity extends Activity {
         }
     }
 
+    // Android TTS rejects very long text (and a rejected speak() would stop hands-free for good).
+    // Read at most a spoken-friendly part aloud; the full answer stays in the chat.
+    private String limitForSpeech(String text) {
+        int max = handsFree ? 1500 : 3000;
+        try { max = Math.min(max, Math.max(500, TextToSpeech.getMaxSpeechInputLength() - 100)); }
+        catch (Throwable ignored) { }
+        if (text == null || text.length() <= max) return text;
+        String cut = text.substring(0, max);
+        int end = Math.max(cut.lastIndexOf('।'), Math.max(cut.lastIndexOf('.'), cut.lastIndexOf('?')));
+        if (end > max / 2) cut = cut.substring(0, end + 1);
+        return cut;
+    }
+
     private void finishReply(String answer) {
         String current = chat.getText().toString();
         int marker = current.lastIndexOf("সোনু: " + currentProgressMessage);
@@ -1216,7 +1234,8 @@ public class MainActivity extends Activity {
                             avatarView.animate().rotation(-1.2f).setDuration(440).withEndAction(() ->
                                     avatarView.animate().rotation(0f).setDuration(220).start()).start()).start();
                 }
-                tts.speak(cleanSpeechText(answer), TextToSpeech.QUEUE_ADD, null, "sonu");
+                int spoken = tts.speak(limitForSpeech(cleanSpeechText(answer)), TextToSpeech.QUEUE_ADD, null, "sonu");
+                if (spoken != TextToSpeech.SUCCESS && handsFree) scheduleHandsFreeListening(900);
             } else if (handsFree) {
                 scheduleHandsFreeListening(900);
             }
