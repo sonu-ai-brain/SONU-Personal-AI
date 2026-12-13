@@ -58,6 +58,8 @@ public class MainActivity extends Activity {
     private boolean recreateRecognizerOnRetry = false;
     private String currentProgressMessage = "";
     private TextView handsFreeButton;
+    private TextView speechLanguageButton;
+    private boolean englishSpeech = false;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final JSONArray history = new JSONArray();
     private SharedPreferences prefs;
@@ -195,10 +197,26 @@ public class MainActivity extends Activity {
         micBg.setShape(GradientDrawable.OVAL); micBg.setStroke(dp(4),Color.rgb(80,220,255));
         mic.setBackground(micBg); mic.setElevation(dp(8));
         voice.addView(mic,new LinearLayout.LayoutParams(dp(108),dp(108)));
-        TextView say=text("🎙  কথা বলুন...",19,Color.WHITE,true); say.setGravity(Gravity.CENTER);
-        say.setPadding(dp(25),dp(8),dp(25),dp(8)); say.setBackground(panel(Color.rgb(7,32,130),Color.rgb(0,190,255),28));
-        LinearLayout.LayoutParams sayp=new LinearLayout.LayoutParams(-2,-2); sayp.setMargins(0,dp(6),0,0); voice.addView(say,sayp);
-        mic.setOnClickListener(v->listen()); say.setOnClickListener(v->listen());
+        mic.setOnClickListener(v->listen());
+        englishSpeech = "en-IN".equals(prefs.getString("speech_language", "bn-IN"));
+        speechLanguageButton = text(englishSpeech ? "ভয়েস ভাষা: English" : "ভয়েস ভাষা: বাংলা",14,Color.WHITE,true);
+        speechLanguageButton.setGravity(Gravity.CENTER);
+        speechLanguageButton.setPadding(dp(18),dp(9),dp(18),dp(9));
+        speechLanguageButton.setBackground(panel(Color.rgb(28,55,125),Color.rgb(0,190,255),22));
+        LinearLayout.LayoutParams languageParams = new LinearLayout.LayoutParams(-2,-2);
+        languageParams.setMargins(0,dp(7),0,0);
+        voice.addView(speechLanguageButton,languageParams);
+        speechLanguageButton.setOnClickListener(v -> {
+            englishSpeech = !englishSpeech;
+            prefs.edit().putString("speech_language", englishSpeech ? "en-IN" : "bn-IN").apply();
+            speechLanguageButton.setText(englishSpeech ? "ভয়েস ভাষা: English" : "ভয়েস ভাষা: বাংলা");
+            if (handsFree) {
+                mainHandler.removeCallbacks(handsFreeRetry);
+                resetSpeechRecognizer();
+                scheduleHandsFreeListening(500);
+            }
+            Toast.makeText(this, englishSpeech ? "English voice recognition selected" : "বাংলা ভয়েস শনাক্তকরণ নির্বাচন করা হয়েছে", Toast.LENGTH_SHORT).show();
+        });
         handsFreeButton=text("♾  হ্যান্ডস-ফ্রি চালু করুন",15,Color.WHITE,true);
         handsFreeButton.setGravity(Gravity.CENTER);
         handsFreeButton.setPadding(dp(20),dp(10),dp(20),dp(10));
@@ -228,9 +246,8 @@ public class MainActivity extends Activity {
         // Four colorful shortcut tiles
         LinearLayout row1=new LinearLayout(this); row1.setPadding(0,dp(10),0,dp(3));
         Button chatAction=new Button(this); chatAction.setText("💬  চ্যাট করুন\n(লিখে বা বলে)"); style(chatAction,Color.rgb(0,95,220));
-        Button voiceAction=new Button(this); voiceAction.setText("〰  ভয়েস চ্যাট\n(কথা বলুন)"); style(voiceAction,Color.rgb(112,0,220));
-        row1.addView(chatAction,new LinearLayout.LayoutParams(0,dp(72),1));
-        LinearLayout.LayoutParams q2=new LinearLayout.LayoutParams(0,dp(72),1); q2.setMargins(dp(7),0,0,0); row1.addView(voiceAction,q2);
+        chatAction.setText("💬  চ্যাট করুন\n(লিখে বা বলে)");
+        row1.addView(chatAction,new LinearLayout.LayoutParams(-1,dp(72)));
         content.addView(row1);
         LinearLayout row2=new LinearLayout(this); row2.setPadding(0,dp(3),0,dp(10));
         Button today=new Button(this); today.setText("▦  আজকের তথ্য\n(তারিখ, দিন ইত্যাদি)"); style(today,Color.rgb(0,155,65));
@@ -283,7 +300,7 @@ public class MainActivity extends Activity {
         chatPanelParams.setMargins(0,dp(8),0,dp(8));
         content.addView(chatPanel,chatPanelParams);
 
-        chatAction.setOnClickListener(v->input.requestFocus()); voiceAction.setOnClickListener(v->listen());
+        chatAction.setOnClickListener(v->input.requestFocus());
         today.setOnClickListener(v->{input.setText("আজকের তারিখ ও দিন কী?");send();});
         learn.setOnClickListener(v->input.requestFocus());
 
@@ -616,8 +633,9 @@ public class MainActivity extends Activity {
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-IN");
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "bn-IN");
+        String recognitionLocale = englishSpeech ? "en-IN" : "bn-IN";
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, recognitionLocale);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, recognitionLocale);
         intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
         // Interim transcripts help the user see what Bengali Speech Recognition hears.
         intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
