@@ -229,26 +229,68 @@ function extractPageEvidence(html) {
   for (const m of html.matchAll(metaPattern)) metaValues.push([m[1].toLowerCase(), m[2]]);
   const reverseMeta = /<meta\b[^>]*content\s*=\s*["']([^"']+)["'][^>]*(?:property|name)\s*=\s*["']([^"']+)["'][^>]*>/gi;
   for (const m of html.matchAll(reverseMeta)) metaValues.push([m[2].toLowerCase(), m[1]]);
+
+  const jsonLdNodes = [];
+  for (const script of html.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+    try {
+      const parsed = JSON.parse(script[1].replace(/^\s*<!--|-->\s*$/g, '').trim());
+      const visit = value => {
+        if (Array.isArray(value)) return value.forEach(visit);
+        if (!value || typeof value !== 'object') return;
+        jsonLdNodes.push(value);
+        if (value['@graph']) visit(value['@graph']);
+        if (value.mainEntity) visit(value.mainEntity);
+      };
+      visit(parsed);
+    } catch (_) {}
+  }
+  const articleNode = jsonLdNodes.find(node => {
+    const types = Array.isArray(node['@type']) ? node['@type'] : [node['@type'] || ''];
+    return types.some(type => /NewsArticle|Article|Report|BlogPosting/i.test(String(type)));
+  });
+  const articleTypes = articleNode
+    ? (Array.isArray(articleNode['@type']) ? articleNode['@type'] : [articleNode['@type']]).join(',')
+    : '';
+  const ogType = metaValues.find(([name]) => name === 'og:type')?.[1] || '';
+  const articlePublishedMeta = metaValues.some(([name]) => name === 'article:published_time');
   let publishedAt = '';
-  const dateKeys = ['article:published_time','datepublished','date','pubdate','publishdate','parsely-pub-date','dc.date','dc.date.issued','og:updated_time'];
-  for (const key of dateKeys) {
-    const found = metaValues.find(([name]) => name === key);
-    if (found && !Number.isNaN(Date.parse(found[1]))) { publishedAt = new Date(found[1]).toISOString(); break; }
+  const dateKeys = ['article:published_time','datepublished','date','pubdate','publishdate','parsely-pub-date','dc.date','dc.date.issued'];
+  const dateCandidates = [
+    ...dateKeys.map(key => metaValues.find(([name]) => name === key)?.[1] || ''),
+    articleNode?.datePublished || '',
+    articleNode?.dateCreated || ''
+  ];
+  const timeDate = html.match(/<time\b[^>]*datetime=["']([^"']+)["']/i)?.[1] || '';
+  dateCandidates.push(timeDate);
+  for (const candidate of dateCandidates) {
+    if (candidate && !Number.isNaN(Date.parse(candidate))) {
+      publishedAt = new Date(candidate).toISOString();
+      break;
+    }
   }
-  if (!publishedAt) {
-    const jsonDate = html.match(/["']datePublished["']\s*:\s*["']([^"']+)["']/i);
-    const timeDate = html.match(/<time\b[^>]*datetime=["']([^"']+)["']/i);
-    const candidate = jsonDate?.[1] || timeDate?.[1] || '';
-    if (candidate && !Number.isNaN(Date.parse(candidate))) publishedAt = new Date(candidate).toISOString();
-  }
+
   const titleMatch = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
   const title = titleMatch ? cleanSearchText(titleMatch[1]) : '';
   const description = metaValues.find(([name]) => ['description','og:description','twitter:description'].includes(name))?.[1] || '';
+  const canonicalMatch = html.match(/<link\b[^>]*rel=["'][^"']*canonical[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>/i);
+  const canonicalReverse = html.match(/<link\b[^>]*href=["']([^"']+)["'][^>]*rel=["'][^"']*canonical[^"']*["'][^>]*>/i);
+  const canonicalUrl = canonicalMatch?.[1] || canonicalReverse?.[1] || '';
+  const hasArticleElement = /<article\b/i.test(html);
+  const isArticle = /article|newsarticle|blogposting|report/i.test(String(ogType) + ' ' + articleTypes) ||
+    articlePublishedMeta || !!articleNode || (hasArticleElement && !!publishedAt);
   const mainMatch = html.match(/<(?:article|main)\b[^>]*>([\s\S]*?)<\/(?:article|main)>/i);
   let content = mainMatch ? mainMatch[1] : html;
   content = content.replace(/<(script|style|noscript|svg|nav|footer|header|aside|form|button|iframe)\b[\s\S]*?<\/\1>/gi, ' ')
     .replace(/<(script|style|noscript|svg|nav|footer|header|aside|form|button|iframe)\b[^>]*\/?>/gi, ' ');
-  return { pageTitle: title, publishedAt, description: cleanSearchText(description).slice(0, 500), text: cleanSearchText(content).slice(0, 9000) };
+  return {
+    pageTitle: title,
+    publishedAt,
+    isArticle,
+    articleType: String(ogType || articleTypes || '').slice(0, 120),
+    canonicalUrl: cleanSearchText(canonicalUrl).slice(0, 1000),
+    description: cleanSearchText(description).slice(0, 500),
+    text: cleanSearchText(content).slice(0, 9000)
+  };
 }
 async function fetchOriginalPage(rawUrl) {
   let current = rawUrl;
@@ -721,10 +763,41 @@ function isBlockedStudyDomain(domain) {
   return BLOCKED_STUDY_DOMAINS.some(blocked => host === blocked || host.endsWith('.' + blocked));
 }
 
+function isNewsIntent(prompt) {
+  return /latest|breaking|today|current news|recent news|this week|news update|technology news|tech news|সর্বশেষ|আজকের|আজকে|আজ|খবর|সংবাদ|আপডেট|সাম্প্রতিক/i.test(String(prompt || ''));
+}
+function isLikelyNewsArticleUrl(rawUrl) {
+  try {
+    const url = new URL(rawUrl);
+    if (url.protocol !== 'https:') return false;
+    const path = decodeURIComponent(url.pathname || '/').toLowerCase();
+    const segments = path.split('/').filter(Boolean);
+    if (!segments.length || /\/(section|sections|category|categories|tag|tags|topic|topics|author|authors|search|latest|page)\//i.test(path)) return false;
+    if (/[?&](page|paged|category|tag)=/i.test(url.search)) return false;
+    const last = segments[segments.length - 1];
+    if (/^(technology|technology-news|tech|tech-news|news|latest|trending|gadgets|business|world|india|index|home|category|section|page)$/i.test(last)) return false;
+    return segments.length >= 2 && (last.length >= 8 || /\d{4}/.test(path) || /\.html?$/.test(last));
+  } catch (_) { return false; }
+}
+function newsArticleEligibility(page, prompt) {
+  if (!page.read || page.extractionMethod !== 'direct') return { ok: false, reason: 'মূল প্রকাশক পৃষ্ঠা সরাসরি পড়া যায়নি; বিকল্প পাঠকে তারিখ-প্রমাণ ধরা হয়নি।' };
+  if (!page.isArticle) return { ok: false, reason: 'পৃষ্ঠা Article/NewsArticle হিসেবে শনাক্ত হয়নি; সম্ভবত বিভাগ বা তালিকা পৃষ্ঠা।' };
+  if (!page.publishedAt || Number.isNaN(Date.parse(page.publishedAt))) return { ok: false, reason: 'মূল পৃষ্ঠায় যাচাইযোগ্য প্রকাশের তারিখ পাওয়া যায়নি।' };
+  const published = Date.parse(page.publishedAt);
+  const age = Date.now() - published;
+  const promptText = String(prompt || '');
+  const asksToday = /\btoday\b/i.test(promptText) || /আজ(?:কে|কের)?/i.test(promptText);
+  const maxAge = asksToday ? 36 * 60 * 60 * 1000 : 14 * 24 * 60 * 60 * 1000;
+  if (age < -24 * 60 * 60 * 1000) return { ok: false, reason: 'প্রকাশের তারিখ ভবিষ্যতের; তারিখ যাচাই ব্যর্থ।' };
+  if (age > maxAge) return { ok: false, reason: 'প্রকাশের তারিখ নির্ধারিত সাম্প্রতিকতার সীমার বাইরে।' };
+  return { ok: true, reason: 'মূল Article পৃষ্ঠা ও প্রকাশের তারিখ যাচাই হয়েছে।' };
+}
+
 async function searchWeb(queriesInput, userPrompt = '') {
   const queries = (Array.isArray(queriesInput) ? queriesInput : [queriesInput])
     .map(q => String(q || '').trim().slice(0, 300)).filter(Boolean).slice(0, 4);
   const studyIntent = isStudyIntent(userPrompt);
+  const newsIntent = !studyIntent && isNewsIntent(userPrompt);
   // Use the working independent indexes. DuckDuckGo repeatedly times out
   // from the Render host (both HTML and Lite endpoints), adding delay without evidence.
   const providersToUse = ['Bing'];
@@ -814,7 +887,8 @@ async function searchWeb(queriesInput, userPrompt = '') {
   // the final relevance decision: Gemini must still assess original-page meaning.
   const candidates = studyIntent
     ? rawCandidates.filter(item => isRelevantStudyItem(item, userPrompt))
-    : rawCandidates.filter(item => isRelevantToUserTopic(item, userPrompt));
+    : rawCandidates.filter(item => isRelevantToUserTopic(item, userPrompt) &&
+        (!newsIntent || isLikelyNewsArticleUrl(item.url)));
   const rejectedByTopic = rawCandidates.length - candidates.length;
   console.log('[SONU-SEARCH] discovery_complete', JSON.stringify({ mode: studyIntent ? 'study' : 'general', providers: providerStats, rawResults: rawCandidates.length, relevantResults: candidates.length, rejectedByTopic, errors: searchErrors.length, ms: Date.now() - searchStartedAt }));
   if (!candidates.length) {
@@ -844,6 +918,10 @@ async function searchWeb(queriesInput, userPrompt = '') {
     }))));
   }
   candidates.sort((a, b) => {
+    const articlePriority = newsIntent
+      ? Number(isLikelyNewsArticleUrl(b.url)) - Number(isLikelyNewsArticleUrl(a.url))
+      : 0;
+    if (articlePriority) return articlePriority;
     const authority = studyIntent ? studySourcePriority(b.domain) - studySourcePriority(a.domain) : 0;
     if (authority) return authority;
     const providerSupport = (b.providers?.length || 0) - (a.providers?.length || 0);
@@ -885,7 +963,14 @@ async function searchWeb(queriesInput, userPrompt = '') {
     };
   });
 
-  const readable = pages.filter(p => p.read && p.text && p.text.length > 100);
+  const newsEligibility = newsIntent
+    ? pages.map(page => ({ page, ...newsArticleEligibility(page, userPrompt) }))
+    : [];
+  const rejectedNewsPages = newsIntent ? newsEligibility.filter(item => !item.ok) : [];
+  const eligiblePages = newsIntent
+    ? newsEligibility.filter(item => item.ok).map(item => item.page)
+    : pages;
+  const readable = eligiblePages.filter(p => p.read && p.text && p.text.length > 100);
   // Explicitly review original-page text with Gemini before passing it as evidence.
   const relevantReadable = await reviewReadablePagesWithGemini(readable, userPrompt, crypto.randomUUID());
   const irrelevantReadable = readable.length - relevantReadable.length;
@@ -902,6 +987,7 @@ async function searchWeb(queriesInput, userPrompt = '') {
     'যে প্রশ্নে পাওয়া: ' + p.foundBy.join(' | '),
     'সার্চ আবিষ্কারের উৎস: ' + p.providers.join(', '),
     'প্রকাশের তারিখ: ' + (p.publishedAt || 'মূল পৃষ্ঠা থেকে শনাক্ত করা যায়নি'),
+    newsIntent ? 'Article metadata যাচাই: ' + (p.isArticle ? 'Article হিসেবে শনাক্ত' : 'Article হিসেবে শনাক্ত নয়') : '',
     p.description ? 'মূল পৃষ্ঠার বর্ণনা: ' + p.description : '',
     'পাঠযোগ্য মূল পৃষ্ঠার লেখা: ' + p.text
   ].filter(Boolean).join('\n')).join('\n\n');
@@ -913,7 +999,7 @@ async function searchWeb(queriesInput, userPrompt = '') {
     'কারণ: ' + (p.readError || 'পাঠযোগ্য মূল লেখা পাওয়া যায়নি')
   ].join('\n')).join('\n\n');
 
-  console.log('[SONU-SEARCH] completed', JSON.stringify({ rawResults: rawCandidates.length, topicFilteredCandidates: candidates.length, rejectedByTopic, rejectedBySource, pagesAttempted: pages.length, readableCandidates: readable.length, semanticallyRelevantPages: relevantReadable.length, rejectedBySemanticReview: irrelevantReadable, independentRelevantDomains: domains.length, ms: Date.now() - searchStartedAt }));
+  console.log('[SONU-SEARCH] completed', JSON.stringify({ rawResults: rawCandidates.length, topicFilteredCandidates: candidates.length, rejectedByTopic, rejectedBySource, pagesAttempted: pages.length, readableCandidates: readable.length, newsEligiblePages: newsIntent ? eligiblePages.length : null, rejectedNewsPages: rejectedNewsPages.length, semanticallyRelevantPages: relevantReadable.length, rejectedBySemanticReview: irrelevantReadable, independentRelevantDomains: domains.length, ms: Date.now() - searchStartedAt }));
   return [
     'সমন্বিত ওয়েব গবেষণার প্রমাণ (একাধিক সার্চ উৎস):',
     'ব্যবহৃত সার্চ প্রশ্ন: ' + queries.join(' || '),
@@ -925,8 +1011,10 @@ async function searchWeb(queriesInput, userPrompt = '') {
     'নিচের পাঠযোগ্য মূল পৃষ্ঠাগুলো কেবল প্রার্থী উৎস; সবগুলো যে প্রশ্নের সঙ্গে প্রাসঙ্গিক, তা ধরে নেবে না। প্রতিটি পৃষ্ঠার ভাষা ও বক্তব্য বুঝে প্রশ্নের সঙ্গে অর্থগত সম্পর্ক যাচাই করবে; অপ্রাসঙ্গিক পৃষ্ঠা বাদ দেবে। সার্চ স্নিপেট ও unreadable লিংক কোনো দাবির প্রমাণ নয়।',
     'একই প্রকাশকের একাধিক URL স্বাধীন উৎস নয়; একই প্রেস বিজ্ঞপ্তি কপি করা সংবাদমাধ্যমও স্বাধীন প্রমাণ নয়। প্রাথমিক নথি, প্রত্যক্ষ ডেটা ও স্বাধীন প্রতিবেদনকে দাবির ধরন অনুযায়ী বিচার করবে।',
     'দুইটি স্বাধীন প্রাসঙ্গিক ডোমেইনের পাঠযোগ্য মূল পৃষ্ঠা না থাকলে গুরুত্বপূর্ণ বা বিতর্কিত দাবিকে নিশ্চিত বলে ঘোষণা করবে না; প্রমাণ অপর্যাপ্ত বলে জানাবে।',
+    newsIntent ? 'সংবাদ যাচাইয়ের কঠোর নিয়ম: নিচের প্রমাণে শুধু সরাসরি পড়া, Article হিসেবে শনাক্ত এবং সাম্প্রতিক প্রকাশ-তারিখ যাচাই করা মূল সংবাদ পৃষ্ঠা থাকবে। প্রতিটি সংবাদ-দাবির পাশে সেই নির্দিষ্ট Article URL ও প্রকাশের তারিখ দেবে। বিভাগ/ক্যাটাগরি পৃষ্ঠা, সার্চ স্নিপেট, অজানা তারিখ, পুরোনো খবর বা বিকল্প Reader Proxy-কে সাম্প্রতিক খবরের প্রমাণ হিসেবে ব্যবহার করবে না। একই দাবিকে অন্তত দুইটি স্বাধীন প্রকাশক-ডোমেইন সমর্থন না করলে সেটিকে নিশ্চিত খবর বলবে না; এক উৎসের তথ্য হলে এক উৎসের তথ্য বলেই চিহ্নিত করবে। কোনো দাবির প্রমাণ না থাকলে সেটি বাদ দেবে, অনুমান করে পূরণ করবে না.' : '',
     'পাঠযোগ্য মূল পৃষ্ঠার প্রার্থী লেখা (প্রাসঙ্গিকতা Gemini-কে যাচাই করতে হবে):',
     evidence || 'কোনো পাঠযোগ্য বিষয়-প্রাসঙ্গিক মূল পৃষ্ঠার প্রমাণ পাওয়া যায়নি।',
+    newsIntent ? 'সাম্প্রতিক Article যাচাইয়ে বাদ পড়া পৃষ্ঠা (প্রমাণ নয়):\n' + (rejectedNewsPages.map((item, index) => (index + 1) + '. ' + (item.page.pageTitle || item.page.title) + '\nURL: ' + item.page.url + '\nতারিখ: ' + (item.page.publishedAt || 'পাওয়া যায়নি') + '\nকারণ: ' + item.reason).join('\n\n') || 'এমন পৃষ্ঠা নেই.') : '',
     'শুধু আবিষ্কৃত কিন্তু যাচাই করা যায়নি এমন লিংক (প্রমাণ নয়):',
     unreadableSources || 'এমন লিংক নেই.'
   ].join('\n\n');
