@@ -1346,7 +1346,7 @@ app.get('/api/facebook/connect', auth, async (req, res) => {
     });
     if (!databaseConfigured) return res.status(503).json({ error: 'Supabase database সংযোগ নেই।' });
     const type = String(req.query.type || '');
-    if (!['page', 'profile'].includes(type)) return res.status(400).json({ error: 'type অবশ্যই page অথবা profile হবে।' });
+    if (type !== 'page') return res.status(400).json({ error: 'শুধু Facebook Page সংযোগ সমর্থিত।' });
     const cfg = facebookConfig();
     const state = crypto.randomBytes(32).toString('hex');
     const stateHash = crypto.createHash('sha256').update(state).digest('hex');
@@ -1361,9 +1361,7 @@ app.get('/api/facebook/connect', auth, async (req, res) => {
     console.info('[SONU-FACEBOOK] oauth_state_created', {
       accountType: type, expiresAt: stateExpiresAt, persisted: true
     });
-    const scope = type === 'page'
-      ? 'public_profile,pages_show_list,pages_read_engagement,pages_read_user_content,pages_manage_posts'
-      : 'public_profile';
+    const scope = 'public_profile,pages_show_list,pages_read_engagement,pages_read_user_content,pages_manage_posts';
     const url = new URL('https://www.facebook.com/' + cfg.graphVersion + '/dialog/oauth');
     url.searchParams.set('client_id', cfg.appId);
     url.searchParams.set('redirect_uri', cfg.redirectUri);
@@ -1449,27 +1447,6 @@ app.get('/api/facebook/callback', async (req, res) => {
     const me = await facebookGraph('me', { fields: 'id,name', access_token: accessToken });
     console.info('[SONU-FACEBOOK] oauth_profile_verified', { callbackId, hasUserId: !!me.id, hasName: !!me.name });
     const expiresAt = expiresIn > 0 ? new Date(Date.now() + expiresIn * 1000).toISOString() : null;
-    if (pending.account_type === 'profile') {
-      const encrypted = encryptFacebookToken(accessToken);
-      await dbRequest('sonu_facebook_connections', 'DELETE', {
-        owner_id: 'eq.' + pending.owner_id, account_type: 'eq.profile'
-      });
-      callbackStage = 'permission_verification';
-      const permissionData = await facebookGraph('me/permissions', { access_token: accessToken });
-      const grantedScopes = (permissionData.data || [])
-        .filter(item => item.status === 'granted')
-        .map(item => item.permission);
-      callbackStage = 'connection_save';
-      await dbRequest('sonu_facebook_connections', 'POST', { select: 'id' }, [{
-        owner_id: pending.owner_id, account_type: 'profile',
-        facebook_user_id: String(me.id), display_name: String(me.name || ''),
-        ...encrypted, token_expires_at: expiresAt,
-        granted_scopes: grantedScopes.length ? grantedScopes : ['public_profile']
-      }]);
-      callbackStage = 'connection_saved';
-      console.info('[SONU-FACEBOOK] oauth_connection_saved', { callbackId, accountType: 'profile' });
-      return finish(true, 'ব্যক্তিগত Profile-এর মৌলিক Login সংযোগ হয়েছে। ব্যক্তিগত পোস্ট বা Messenger পরিচালনার অনুমতি এতে পাওয়া যায়নি।');
-    }
     callbackStage = 'page_discovery';
     const pages = [];
     let next = new URL('https://graph.facebook.com/' + cfg.graphVersion + '/me/accounts');
@@ -1504,8 +1481,12 @@ app.get('/api/facebook/callback', async (req, res) => {
       }, { ...payload, updated_at: new Date().toISOString() });
       else await dbRequest('sonu_facebook_connections', 'POST', {}, [payload]);
     }
+    // Page connection is the only supported account; remove any legacy profile-only token row.
+    await dbRequest('sonu_facebook_connections', 'DELETE', {
+      owner_id: 'eq.' + pending.owner_id, account_type: 'eq.profile'
+    });
     callbackStage = 'connection_saved';
-    console.info('[SONU-FACEBOOK] oauth_connection_saved', { callbackId, accountType: 'page', pageCount: pages.length });
+    console.info('[SONU-FACEBOOK] oauth_connection_saved', { callbackId, accountType: 'page', pageCount: pages.length, legacyProfileRemoved: true });
     return finish(true, pages.length + 'টি পরিচালিত Page পাওয়া গেছে। SONU অ্যাপে ফিরে একটি Page নির্বাচন করুন।');
   } catch (error) {
     console.error('[SONU-FACEBOOK] callback_failed', { callbackId, stage: callbackStage, error: facebookSafeError(error) });
