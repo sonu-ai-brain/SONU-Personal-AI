@@ -1581,10 +1581,33 @@ function youtubeReady() {
   try { youtubeEncryptionKey(); return true; } catch (_) { return false; }
 }
 async function googleApi(url, token) {
-  const response = await fetch(url, { headers: { Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(20000) });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error('Google API HTTP ' + response.status + ': ' + String(data.error?.message || 'request failed').slice(0, 220));
-  return data;
+  const retryableStatuses = new Set([429, 500, 502, 503, 504]);
+  const delays = [1000, 2500, 5000];
+  for (let attempt = 0; ; attempt++) {
+    let response;
+    try {
+      response = await fetch(url, {
+        headers: { Authorization: 'Bearer ' + token },
+        signal: AbortSignal.timeout(25000)
+      });
+    } catch (error) {
+      if (attempt >= delays.length) throw new Error('Google API network error: ' + String(error.message || error).slice(0, 180));
+      console.warn('[SONU-YOUTUBE] google_api_retry', JSON.stringify({ attempt: attempt + 1, reason: 'network' }));
+      await new Promise(resolve => setTimeout(resolve, delays[attempt]));
+      continue;
+    }
+    const data = await response.json().catch(() => ({}));
+    if (response.ok) return data;
+    if (retryableStatuses.has(response.status) && attempt < delays.length) {
+      const retryAfter = Number(response.headers.get('retry-after') || 0);
+      const delay = retryAfter > 0 ? Math.min(retryAfter * 1000, 10000) : delays[attempt];
+      console.warn('[SONU-YOUTUBE] google_api_retry', JSON.stringify({ attempt: attempt + 1, status: response.status, delayMs: delay }));
+      await new Promise(resolve => setTimeout(resolve, delay));
+      continue;
+    }
+    const reason = data.error?.errors?.[0]?.reason || data.error?.status || 'request_failed';
+    throw new Error('Google API HTTP ' + response.status + ' (' + reason + '): ' + String(data.error?.message || 'request failed').slice(0, 220));
+  }
 }
 async function getYoutubeAccessToken(row) {
   const expiry = row.token_expires_at ? Date.parse(row.token_expires_at) : 0;
