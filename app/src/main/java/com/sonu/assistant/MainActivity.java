@@ -1322,16 +1322,89 @@ public class MainActivity extends Activity {
     }
 
     private void showFacebookMenu() {
-        String[] choices = {"Facebook Page যুক্ত করুন", "ব্যক্তিগত Profile যুক্ত করুন", "Facebook সংযোগের অবস্থা"};
+        String[] choices = {"YouTube Channel যুক্ত করুন", "YouTube Analytics দেখুন", "Facebook Page যুক্ত করুন", "ব্যক্তিগত Profile যুক্ত করুন", "Facebook সংযোগের অবস্থা"};
         new android.app.AlertDialog.Builder(this)
-                .setTitle("SONU Facebook")
+                .setTitle("SONU • YouTube ও Facebook")
                 .setItems(choices, (dialog, which) -> {
-                    if (which == 0) openFacebookConnect("page");
-                    else if (which == 1) openFacebookConnect("profile");
+                    if (which == 0) openYouTubeConnect();
+                    else if (which == 1) checkYouTubeAnalytics();
+                    else if (which == 2) openFacebookConnect("page");
+                    else if (which == 3) openFacebookConnect("profile");
                     else checkFacebookStatus();
                 })
                 .setNegativeButton("বন্ধ", null)
                 .show();
+    }
+
+    private void openYouTubeConnect() {
+        String base = prefs.getString("cloud_url", "").trim();
+        String key = prefs.getString("cloud_access_key", "");
+        if (base.isEmpty() || key.isEmpty()) {
+            Toast.makeText(this, "আগে Cloud Backend URL ও ACCESS_KEY সেট করুন।", Toast.LENGTH_LONG).show();
+            return;
+        }
+        new Thread(() -> {
+            HttpURLConnection connection = null;
+            try {
+                connection = (HttpURLConnection) new URL(base.replaceAll("/+$", "") + "/api/youtube/connect").openConnection();
+                connection.setRequestMethod("GET");
+                connection.setConnectTimeout(15000); connection.setReadTimeout(20000);
+                connection.setRequestProperty("x-access-key", key);
+                int code = connection.getResponseCode();
+                InputStream stream = code >= 200 && code < 300 ? connection.getInputStream() : connection.getErrorStream();
+                StringBuilder raw = new StringBuilder();
+                if (stream != null) try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                    String line; while ((line = reader.readLine()) != null) raw.append(line);
+                }
+                JSONObject data = new JSONObject(raw.toString());
+                if (code < 200 || code >= 300) throw new Exception(data.optString("error", "YouTube সংযোগ শুরু করা যায়নি।"));
+                String authUrl = data.optString("authorizationUrl", "");
+                if (!authUrl.startsWith("https://accounts.google.com/")) throw new Exception("Google Login URL সঠিক নয়।");
+                runOnUiThread(() -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(authUrl))));
+            } catch (Exception e) {
+                String message = e.getMessage() == null ? "YouTube সংযোগ শুরু করা যায়নি।" : e.getMessage();
+                runOnUiThread(() -> new android.app.AlertDialog.Builder(this).setTitle("YouTube সংযোগ").setMessage(message).setPositiveButton("ঠিক আছে", null).show());
+            } finally { if (connection != null) connection.disconnect(); }
+        }).start();
+    }
+
+    private void checkYouTubeAnalytics() {
+        String base = prefs.getString("cloud_url", "").trim();
+        String key = prefs.getString("cloud_access_key", "");
+        if (base.isEmpty() || key.isEmpty()) {
+            Toast.makeText(this, "Cloud Backend URL ও ACCESS_KEY সেট করুন।", Toast.LENGTH_LONG).show();
+            return;
+        }
+        new Thread(() -> {
+            HttpURLConnection connection = null;
+            try {
+                connection = (HttpURLConnection) new URL(base.replaceAll("/+$", "") + "/api/youtube/analytics").openConnection();
+                connection.setRequestMethod("GET"); connection.setConnectTimeout(15000); connection.setReadTimeout(30000);
+                connection.setRequestProperty("x-access-key", key);
+                int code = connection.getResponseCode();
+                InputStream stream = code >= 200 && code < 300 ? connection.getInputStream() : connection.getErrorStream();
+                StringBuilder raw = new StringBuilder();
+                if (stream != null) try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                    String line; while ((line = reader.readLine()) != null) raw.append(line);
+                }
+                JSONObject data = new JSONObject(raw.toString());
+                if (code < 200 || code >= 300) throw new Exception(data.optString("error", "Analytics পাওয়া যায়নি।"));
+                JSONObject channel = data.optJSONObject("channel");
+                JSONObject totals = data.optJSONObject("totals");
+                JSONArray rows = data.optJSONArray("analytics");
+                String message = "চ্যানেল: " + (channel == null ? "অজানা" : channel.optString("title", "YouTube")) +
+                        "\nসময়কাল: " + data.optJSONObject("period").optString("startDate") + " থেকে " + data.optJSONObject("period").optString("endDate") +
+                        "\n\nবর্তমান Subscriber: " + (totals == null ? "—" : totals.optString("subscriberCount", "—")) +
+                        "\nমোট ভিডিও Views: " + (totals == null ? "—" : totals.optString("viewCount", "—")) +
+                        "\nমোট ভিডিও: " + (totals == null ? "—" : totals.optString("videoCount", "—")) +
+                        "\n\nদৈনিক Analytics রেকর্ড: " + (rows == null ? 0 : rows.length()) +
+                        "\n\nবিস্তারিত দৈনিক রিপোর্ট ও উন্নত বিশ্লেষণ পরবর্তী Dashboard ধাপে যুক্ত হবে।";
+                runOnUiThread(() -> new android.app.AlertDialog.Builder(this).setTitle("YouTube Analytics").setMessage(message).setPositiveButton("ঠিক আছে", null).show());
+            } catch (Exception e) {
+                String message = e.getMessage() == null ? "YouTube Analytics পড়া যায়নি।" : e.getMessage();
+                runOnUiThread(() -> new android.app.AlertDialog.Builder(this).setTitle("YouTube Analytics").setMessage(message).setPositiveButton("ঠিক আছে", null).setNeutralButton("Channel যুক্ত করুন", (d,w) -> openYouTubeConnect()).show());
+            } finally { if (connection != null) connection.disconnect(); }
+        }).start();
     }
 
     private void openFacebookConnect(String type) {

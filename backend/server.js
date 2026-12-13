@@ -1548,6 +1548,196 @@ app.delete('/api/facebook/connections/:type', auth, async (req, res) => {
   }
 });
 
+
+function youtubeConfig() {
+  const clientId = process.env.GOOGLE_CLIENT_ID || '';
+  const clientSecret = process.env.GOOGLE_CLIENT_SECRET || '';
+  const redirectUri = process.env.GOOGLE_REDIRECT_URI || (process.env.RENDER_EXTERNAL_URL
+    ? process.env.RENDER_EXTERNAL_URL.replace(/\/+$/, '') + '/api/youtube/callback' : '');
+  return { clientId, clientSecret, redirectUri };
+}
+function youtubeEncryptionKey() {
+  const raw = process.env.GOOGLE_TOKEN_ENCRYPTION_KEY || '';
+  let key;
+  try { key = /^[a-f0-9]{64}$/i.test(raw) ? Buffer.from(raw, 'hex') : Buffer.from(raw, 'base64'); }
+  catch (_) { key = Buffer.alloc(0); }
+  if (key.length !== 32) throw new Error('GOOGLE_TOKEN_ENCRYPTION_KEY must decode to 32 bytes.');
+  return key;
+}
+function encryptGoogleToken(token) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', youtubeEncryptionKey(), iv);
+  const ciphertext = Buffer.concat([cipher.update(String(token), 'utf8'), cipher.final()]);
+  return { token_ciphertext: ciphertext.toString('base64'), token_iv: iv.toString('base64'), token_tag: cipher.getAuthTag().toString('base64') };
+}
+function decryptGoogleToken(row) {
+  const decipher = crypto.createDecipheriv('aes-256-gcm', youtubeEncryptionKey(), Buffer.from(row.token_iv, 'base64'));
+  decipher.setAuthTag(Buffer.from(row.token_tag, 'base64'));
+  return Buffer.concat([decipher.update(Buffer.from(row.token_ciphertext, 'base64')), decipher.final()]).toString('utf8');
+}
+function youtubeReady() {
+  const cfg = youtubeConfig();
+  if (!cfg.clientId || !cfg.clientSecret || !cfg.redirectUri) return false;
+  try { youtubeEncryptionKey(); return true; } catch (_) { return false; }
+}
+async function googleApi(url, token) {
+  const response = await fetch(url, { headers: { Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(20000) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error('Google API HTTP ' + response.status + ': ' + String(data.error?.message || 'request failed').slice(0, 220));
+  return data;
+}
+async function getYoutubeAccessToken(row) {
+  const expiry = row.token_expires_at ? Date.parse(row.token_expires_at) : 0;
+  if (row.access_token_ciphertext && expiry > Date.now() + 60000) {
+    return decryptGoogleToken({ token_ciphertext: row.access_token_ciphertext, token_iv: row.access_token_iv, token_tag: row.access_token_tag });
+  }
+  if (!row.refresh_token_ciphertext) throw new Error('Google refresh token নেই; SONU থেকে YouTube পুনরায় সংযুক্ত করুন।');
+  const refreshToken = decryptGoogleToken({ token_ciphertext: row.refresh_token_ciphertext, token_iv: row.refresh_token_iv, token_tag: row.refresh_token_tag });
+  const cfg = youtubeConfig();
+  const response = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: cfg.clientId, client_secret: cfg.clientSecret, refresh_token: refreshToken, grant_type: 'refresh_token' }),
+    signal: AbortSignal.timeout(15000)
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.access_token) throw new Error('Google token refresh failed: ' + String(data.error_description || data.error || response.status).slice(0, 200));
+  const encrypted = encryptGoogleToken(data.access_token);
+  await dbRequest('sonu_youtube_connections', 'PATCH', { id: 'eq.' + row.id, owner_id: 'eq.' + SONU_OWNER_ID }, {
+    access_token_ciphertext: encrypted.token_ciphertext, access_token_iv: encrypted.token_iv, access_token_tag: encrypted.token_tag,
+    token_expires_at: new Date(Date.now() + Number(data.expires_in || 3600) * 1000).toISOString(), updated_at: new Date().toISOString()
+  });
+  return data.access_token;
+}
+app.get('/api/youtube/connect', auth, async (_req, res) => {
+  try {
+    if (!youtubeReady()) return res.status(503).json({ error: 'Render-এ GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI এবং GOOGLE_TOKEN_ENCRYPTION_KEY সেট করতে হবে।' });
+    const state = crypto.randomBytes(32).toString('hex');
+    const saved = await dbRequest('sonu_google_oauth_states', 'POST', { select: 'state_hash' }, [{
+      state_hash: crypto.createHash('sha256').update(state).digest('hex'), owner_id: SONU_OWNER_ID,
+      expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString()
+    }]);
+    if (!Array.isArray(saved) || saved.length !== 1) throw new Error('OAuth state সংরক্ষণ করা যায়নি।');
+    const cfg = youtubeConfig();
+    const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+    url.searchParams.set('client_id', cfg.clientId);
+    url.searchParams.set('redirect_uri', cfg.redirectUri);
+    url.searchParams.set('response_type', 'code');
+    url.searchParams.set('scope', [
+      'openid', 'email', 'https://www.googleapis.com/auth/youtube.readonly',
+      'https://www.googleapis.com/auth/yt-analytics.readonly',
+      'https://www.googleapis.com/auth/yt-analytics-monetary.readonly'
+    ].join(' '));
+    url.searchParams.set('access_type', 'offline');
+    url.searchParams.set('prompt', 'consent select_account');
+    url.searchParams.set('include_granted_scopes', 'true');
+    url.searchParams.set('state', state);
+    res.json({ ok: true, authorizationUrl: url.toString() });
+  } catch (error) {
+    console.error('[SONU-YOUTUBE] connect_start_failed', error.message);
+    res.status(503).json({ error: 'YouTube OAuth শুরু করা যায়নি। Google API ও সার্ভার সেটিংস পরীক্ষা করুন।' });
+  }
+});
+app.get('/api/youtube/callback', async (req, res) => {
+  const finish = (ok, message) => res.status(ok ? 200 : 400).type('html').send(
+    '<!doctype html><html lang="bn"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SONU YouTube</title><body style="font-family:sans-serif;background:#07123c;color:white;padding:28px;text-align:center"><h2>' +
+    (ok ? 'SONU YouTube সংযোগ সম্পন্ন' : 'YouTube সংযোগ সম্পন্ন হয়নি') + '</h2><p>' +
+    String(message).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])) +
+    '</p><p>এই পৃষ্ঠা বন্ধ করে SONU অ্যাপে ফিরে যান।</p></body></html>'
+  );
+  try {
+    if (req.query.error) return finish(false, 'Google অনুমতি দেয়নি বা Login বাতিল হয়েছে।');
+    const code = String(req.query.code || ''), state = String(req.query.state || '');
+    if (!code || !/^[a-f0-9]{64}$/i.test(state)) return finish(false, 'OAuth response অবৈধ।');
+    const stateHash = crypto.createHash('sha256').update(state).digest('hex');
+    const claimed = await dbRequest('sonu_google_oauth_states', 'DELETE', {
+      select: 'owner_id,expires_at', state_hash: 'eq.' + stateHash, expires_at: 'gt.' + new Date().toISOString()
+    });
+    if (!claimed.length) return finish(false, 'Login অনুরোধটির মেয়াদ শেষ বা ইতিমধ্যে ব্যবহার হয়েছে। SONU থেকে আবার সংযোগ শুরু করুন।');
+    const cfg = youtubeConfig();
+    const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ code, client_id: cfg.clientId, client_secret: cfg.clientSecret, redirect_uri: cfg.redirectUri, grant_type: 'authorization_code' }),
+      signal: AbortSignal.timeout(20000)
+    });
+    const tokenData = await tokenResponse.json().catch(() => ({}));
+    if (!tokenResponse.ok || !tokenData.access_token) throw new Error('Google token exchange failed: ' + String(tokenData.error_description || tokenData.error || tokenResponse.status).slice(0, 200));
+    const channelData = await googleApi('https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&mine=true', tokenData.access_token);
+    const channel = channelData.items?.[0];
+    if (!channel?.id) throw new Error('এই Google Account-এ কোনো YouTube channel পাওয়া যায়নি।');
+    const encryptedAccess = encryptGoogleToken(tokenData.access_token);
+    const encryptedRefresh = tokenData.refresh_token ? encryptGoogleToken(tokenData.refresh_token) : null;
+    const existing = await dbRequest('sonu_youtube_connections', 'GET', { select: 'id,refresh_token_ciphertext,refresh_token_iv,refresh_token_tag', owner_id: 'eq.' + claimed[0].owner_id, limit: '1' });
+    const payload = {
+      owner_id: claimed[0].owner_id, channel_id: String(channel.id), channel_title: String(channel.snippet?.title || ''),
+      channel_custom_url: String(channel.snippet?.customUrl || ''), access_token_ciphertext: encryptedAccess.token_ciphertext,
+      access_token_iv: encryptedAccess.token_iv, access_token_tag: encryptedAccess.token_tag,
+      token_expires_at: new Date(Date.now() + Number(tokenData.expires_in || 3600) * 1000).toISOString(),
+      granted_scopes: String(tokenData.scope || '').split(' ').filter(Boolean), updated_at: new Date().toISOString()
+    };
+    if (encryptedRefresh) {
+      payload.refresh_token_ciphertext = encryptedRefresh.token_ciphertext;
+      payload.refresh_token_iv = encryptedRefresh.token_iv; payload.refresh_token_tag = encryptedRefresh.token_tag;
+    } else if (existing[0]?.refresh_token_ciphertext) {
+      payload.refresh_token_ciphertext = existing[0].refresh_token_ciphertext;
+      payload.refresh_token_iv = existing[0].refresh_token_iv; payload.refresh_token_tag = existing[0].refresh_token_tag;
+    }
+    if (existing.length) await dbRequest('sonu_youtube_connections', 'PATCH', { id: 'eq.' + existing[0].id, owner_id: 'eq.' + claimed[0].owner_id }, payload);
+    else await dbRequest('sonu_youtube_connections', 'POST', {}, [payload]);
+    console.info('[SONU-YOUTUBE] oauth_connected', { channelId: channel.id, hasRefreshToken: !!(encryptedRefresh || existing[0]?.refresh_token_ciphertext) });
+    return finish(true, 'চ্যানেল "' + (channel.snippet?.title || 'YouTube') + '" সংযুক্ত হয়েছে। SONU অ্যাপে ফিরে সংযোগের অবস্থা পরীক্ষা করুন।');
+  } catch (error) {
+    console.error('[SONU-YOUTUBE] callback_failed', error.message);
+    return finish(false, 'Google সংযোগ বা Channel যাচাই করা যায়নি। সার্ভার লগ পরীক্ষা করুন।');
+  }
+});
+app.get('/api/youtube/status', auth, async (_req, res) => {
+  try {
+    const rows = await dbRequest('sonu_youtube_connections', 'GET', {
+      select: 'id,channel_id,channel_title,channel_custom_url,granted_scopes,token_expires_at',
+      owner_id: 'eq.' + SONU_OWNER_ID, limit: '1'
+    });
+    res.json({ configured: youtubeReady(), connected: !!rows.length, channel: rows[0] ? {
+      id: rows[0].channel_id, title: rows[0].channel_title, customUrl: rows[0].channel_custom_url,
+      scopes: rows[0].granted_scopes, tokenExpiresAt: rows[0].token_expires_at
+    } : null });
+  } catch (error) {
+    console.error('[SONU-YOUTUBE] status_failed', error.message);
+    res.status(503).json({ error: 'YouTube সংযোগের অবস্থা পড়া যায়নি।' });
+  }
+});
+app.get('/api/youtube/analytics', auth, async (req, res) => {
+  try {
+    const rows = await dbRequest('sonu_youtube_connections', 'GET', { select: '*', owner_id: 'eq.' + SONU_OWNER_ID, limit: '1' });
+    if (!rows.length) return res.status(404).json({ error: 'আগে SONU-তে YouTube Channel সংযুক্ত করুন।' });
+    const row = rows[0], token = await getYoutubeAccessToken(row);
+    const end = new Date(), start = new Date(end.getTime() - 28 * 86400000);
+    const date = d => d.toISOString().slice(0, 10);
+    const params = new URLSearchParams({
+      ids: 'channel==MINE', startDate: date(start), endDate: date(end),
+      metrics: 'views,estimatedMinutesWatched,averageViewDuration,subscribersGained,subscribersLost,likes,comments,shares',
+      dimensions: 'day', sort: 'day'
+    });
+    const analytics = await googleApi('https://youtubeanalytics.googleapis.com/v2/reports?' + params, token);
+    const channelData = await googleApi('https://www.googleapis.com/youtube/v3/channels?part=statistics,snippet&mine=true', token);
+    const channel = channelData.items?.[0];
+    res.json({
+      channel: { id: row.channel_id, title: row.channel_title },
+      period: { startDate: date(start), endDate: date(end) },
+      totals: channel?.statistics || {}, analytics: analytics.rows || [],
+      columnHeaders: analytics.columnHeaders || []
+    });
+  } catch (error) {
+    console.error('[SONU-YOUTUBE] analytics_failed', error.message);
+    res.status(503).json({ error: 'YouTube Analytics পড়া যায়নি: ' + String(error.message).slice(0, 240) });
+  }
+});
+app.delete('/api/youtube/disconnect', auth, async (_req, res) => {
+  try {
+    await dbRequest('sonu_youtube_connections', 'DELETE', { owner_id: 'eq.' + SONU_OWNER_ID });
+    res.json({ ok: true, disconnected: true });
+  } catch (error) { res.status(503).json({ error: 'YouTube সংযোগ বিচ্ছিন্ন করা যায়নি।' }); }
+});
+
 app.get('/api/health', (req, res) => {
   const supplied = Buffer.from(req.get('x-access-key') || '');
   const expected = Buffer.from(ACCESS_KEY);

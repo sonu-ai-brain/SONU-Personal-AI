@@ -29,6 +29,8 @@ android {
 
     buildTypes {
         debug {
+            // Keep the YouTube PR test build side-by-side with the installed SONU app.
+            applicationIdSuffix '.youtube_test'
             if (System.getenv('SONU_KEYSTORE_FILE')) {
                 signingConfig signingConfigs.stable
             }
