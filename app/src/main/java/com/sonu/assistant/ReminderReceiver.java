@@ -9,10 +9,12 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.media.AudioAttributes;
+import android.media.RingtoneManager;
 import android.os.Build;
 
 public class ReminderReceiver extends BroadcastReceiver {
-    private static final String CHANNEL = "sonu_task_reminders";
+    private static final String CHANNEL = "sonu_task_reminders_v2";
 
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -27,6 +29,12 @@ public class ReminderReceiver extends BroadcastReceiver {
             NotificationChannel channel = new NotificationChannel(CHANNEL,
                     "সোনুর কাজের রিমাইন্ডার", NotificationManager.IMPORTANCE_HIGH);
             channel.setDescription("সোনুর কাজের নির্ধারিত সময়ের বিজ্ঞপ্তি");
+            channel.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                    new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build());
+            channel.enableVibration(true);
             manager.createNotificationChannel(channel);
         }
 

@@ -53,7 +53,21 @@ public class MainActivity extends Activity {
     private boolean torchEnabled = false;
     private SpeechRecognizer speechRecognizer;
     private boolean listening = false;
+    private long speechGeneration = 0;
+    private int consecutiveSpeechErrors = 0;
+    private boolean recreateRecognizerOnRetry = false;
+    private String currentProgressMessage = "";
     private TextView handsFreeButton;
+    private TextView speechLanguageButton;
+    private boolean englishSpeech = false;
+    // After SONU answers (or hears a command) the user can keep talking without the wake word
+    // for this long; after that, side talk is ignored until someone says "সোনু".
+    private static final long CONVERSATION_WINDOW_MS = 30000;
+    private long conversationUntil = 0;
+    private float lastConfidence = -1f;
+    private String lastSpokenText = "";
+    private long lastSpokenAt = 0;
+    private boolean beepMuted = false;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final JSONArray history = new JSONArray();
     private SharedPreferences prefs;
@@ -62,6 +76,7 @@ public class MainActivity extends Activity {
     public void onCreate(Bundle b) {
         super.onCreate(b);
         prefs = getSharedPreferences("sonu_chat", MODE_PRIVATE);
+        if (prefs.getBoolean("beep_muted", false)) { beepMuted = true; setBeepMuted(false); }
         loadHistory();
         buildScreen();
 
@@ -84,15 +99,15 @@ public class MainActivity extends Activity {
                     @Override public void onDone(String utteranceId) {
                         if ("sonu".equals(utteranceId) || "wake_prompt".equals(utteranceId)) {
                             mainHandler.post(() -> {
-                                if (handsFree && !busy) mainHandler.postDelayed(() -> {
-                                    if (handsFree && !busy) listen();
-                                }, 700);
+                                lastSpokenAt = System.currentTimeMillis();
+                                conversationUntil = lastSpokenAt + CONVERSATION_WINDOW_MS;
+                                scheduleHandsFreeListening(700);
                             });
                         }
                     }
                     @Override public void onError(String utteranceId) {
-                        if ("sonu".equals(utteranceId) && handsFree) {
-                            mainHandler.postDelayed(() -> { if (handsFree && !busy) listen(); }, 1000);
+                        if (("sonu".equals(utteranceId) || "wake_prompt".equals(utteranceId)) && handsFree) {
+                            mainHandler.post(() -> scheduleHandsFreeListening(1000));
                         }
                     }
                 });
@@ -195,10 +210,26 @@ public class MainActivity extends Activity {
         micBg.setShape(GradientDrawable.OVAL); micBg.setStroke(dp(4),Color.rgb(80,220,255));
         mic.setBackground(micBg); mic.setElevation(dp(8));
         voice.addView(mic,new LinearLayout.LayoutParams(dp(108),dp(108)));
-        TextView say=text("🎙  কথা বলুন...",19,Color.WHITE,true); say.setGravity(Gravity.CENTER);
-        say.setPadding(dp(25),dp(8),dp(25),dp(8)); say.setBackground(panel(Color.rgb(7,32,130),Color.rgb(0,190,255),28));
-        LinearLayout.LayoutParams sayp=new LinearLayout.LayoutParams(-2,-2); sayp.setMargins(0,dp(6),0,0); voice.addView(say,sayp);
-        mic.setOnClickListener(v->listen()); say.setOnClickListener(v->listen());
+        mic.setOnClickListener(v->listen());
+        englishSpeech = "en-IN".equals(prefs.getString("speech_language", "bn-IN"));
+        speechLanguageButton = text(englishSpeech ? "ভয়েস ভাষা: English" : "ভয়েস ভাষা: বাংলা",14,Color.WHITE,true);
+        speechLanguageButton.setGravity(Gravity.CENTER);
+        speechLanguageButton.setPadding(dp(18),dp(9),dp(18),dp(9));
+        speechLanguageButton.setBackground(panel(Color.rgb(28,55,125),Color.rgb(0,190,255),22));
+        LinearLayout.LayoutParams languageParams = new LinearLayout.LayoutParams(-2,-2);
+        languageParams.setMargins(0,dp(7),0,0);
+        voice.addView(speechLanguageButton,languageParams);
+        speechLanguageButton.setOnClickListener(v -> {
+            englishSpeech = !englishSpeech;
+            prefs.edit().putString("speech_language", englishSpeech ? "en-IN" : "bn-IN").apply();
+            speechLanguageButton.setText(englishSpeech ? "ভয়েস ভাষা: English" : "ভয়েস ভাষা: বাংলা");
+            if (handsFree) {
+                mainHandler.removeCallbacks(handsFreeRetry);
+                resetSpeechRecognizer();
+                scheduleHandsFreeListening(500);
+            }
+            Toast.makeText(this, englishSpeech ? "English voice recognition selected" : "বাংলা ভয়েস শনাক্তকরণ নির্বাচন করা হয়েছে", Toast.LENGTH_SHORT).show();
+        });
         handsFreeButton=text("♾  হ্যান্ডস-ফ্রি চালু করুন",15,Color.WHITE,true);
         handsFreeButton.setGravity(Gravity.CENTER);
         handsFreeButton.setPadding(dp(20),dp(10),dp(20),dp(10));
@@ -228,9 +259,8 @@ public class MainActivity extends Activity {
         // Four colorful shortcut tiles
         LinearLayout row1=new LinearLayout(this); row1.setPadding(0,dp(10),0,dp(3));
         Button chatAction=new Button(this); chatAction.setText("💬  চ্যাট করুন\n(লিখে বা বলে)"); style(chatAction,Color.rgb(0,95,220));
-        Button voiceAction=new Button(this); voiceAction.setText("〰  ভয়েস চ্যাট\n(কথা বলুন)"); style(voiceAction,Color.rgb(112,0,220));
-        row1.addView(chatAction,new LinearLayout.LayoutParams(0,dp(72),1));
-        LinearLayout.LayoutParams q2=new LinearLayout.LayoutParams(0,dp(72),1); q2.setMargins(dp(7),0,0,0); row1.addView(voiceAction,q2);
+        chatAction.setText("💬  চ্যাট করুন\n(লিখে বা বলে)");
+        row1.addView(chatAction,new LinearLayout.LayoutParams(-1,dp(72)));
         content.addView(row1);
         LinearLayout row2=new LinearLayout(this); row2.setPadding(0,dp(3),0,dp(10));
         Button today=new Button(this); today.setText("▦  আজকের তথ্য\n(তারিখ, দিন ইত্যাদি)"); style(today,Color.rgb(0,155,65));
@@ -283,7 +313,7 @@ public class MainActivity extends Activity {
         chatPanelParams.setMargins(0,dp(8),0,dp(8));
         content.addView(chatPanel,chatPanelParams);
 
-        chatAction.setOnClickListener(v->input.requestFocus()); voiceAction.setOnClickListener(v->listen());
+        chatAction.setOnClickListener(v->input.requestFocus());
         today.setOnClickListener(v->{input.setText("আজকের তারিখ ও দিন কী?");send();});
         learn.setOnClickListener(v->input.requestFocus());
 
@@ -546,67 +576,137 @@ public class MainActivity extends Activity {
         updateHandsFreeButton();
         if (handsFree) {
             awaitingWakeCommand = false;
-            Toast.makeText(this, "হ্যান্ডস-ফ্রি চালু। নির্দেশ দেওয়ার আগে ‘সোনু’ বলুন। বন্ধ করতে বোতাম চাপুন বা ‘হ্যান্ডস-ফ্রি বন্ধ’ বলুন।", Toast.LENGTH_LONG).show();
+            consecutiveSpeechErrors = 0;
+            conversationUntil = System.currentTimeMillis() + CONVERSATION_WINDOW_MS;
+            Toast.makeText(this, "হ্যান্ডস-ফ্রি চালু। এখন সরাসরি কথা বলুন। উত্তরের পর ৩০ সেকেন্ড সরাসরি প্রশ্ন করা যাবে; তারপর ‘সোনু’ বলে শুরু করুন। বন্ধ করতে বোতাম চাপুন বা ‘হ্যান্ডস-ফ্রি বন্ধ’ বলুন।", Toast.LENGTH_LONG).show();
             listen();
         } else {
             awaitingWakeCommand = false;
-            mainHandler.removeCallbacksAndMessages(null);
-            listening = false;
-            if (speechRecognizer != null) speechRecognizer.cancel();
+            mainHandler.removeCallbacks(handsFreeRetry);
+            resetSpeechRecognizer();
             if (status != null) status.setText("মাইক্রোফোন বন্ধ");
             Toast.makeText(this, "হ্যান্ডস-ফ্রি বন্ধ হয়েছে", Toast.LENGTH_SHORT).show();
         }
     }
 
+    // Google's recognizer plays a start/stop beep every time it listens. In hands-free mode we mute
+    // the media/system streams while listening (never while SONU speaks) and always restore them.
+    // Alarm and ring streams are never touched, and reminders play on the alarm stream, so they stay audible.
+    private final Handler beepHandler = new Handler(Looper.getMainLooper());
+
+    private void setBeepMuted(boolean mute) {
+        if (mute == beepMuted) return;
+        beepMuted = mute;
+        try { if (prefs != null) prefs.edit().putBoolean("beep_muted", mute).apply(); } catch (Exception ignored) { }
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+            if (am == null) return;
+            int direction = mute ? android.media.AudioManager.ADJUST_MUTE : android.media.AudioManager.ADJUST_UNMUTE;
+            try { am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, direction, 0); } catch (Exception ignored) { }
+            try { am.adjustStreamVolume(android.media.AudioManager.STREAM_SYSTEM, direction, 0); } catch (Exception ignored) { }
+            try { am.adjustStreamVolume(android.media.AudioManager.STREAM_NOTIFICATION, direction, 0); } catch (Exception ignored) { }
+        } catch (Exception ignored) { }
+    }
+
+    // True for sounds that are probably not a command meant for SONU (side talk, TV, SONU's own voice).
+    private boolean isLikelyNoise(String spoken) {
+        if (spoken == null || spoken.trim().length() < 2) return true;
+        if (lastConfidence > 0f && lastConfidence < 0.45f) return true;
+        long now = System.currentTimeMillis();
+        if (!lastSpokenText.isEmpty() && now - lastSpokenAt < 60000) {
+            String heard = spoken.trim().toLowerCase(new Locale("bn", "IN"));
+            String said = lastSpokenText.toLowerCase(new Locale("bn", "IN"));
+            if (heard.length() >= 6 && said.contains(heard)) return true;
+        }
+        return false;
+    }
+
+    @Override
+    protected void onPause() {
+        setBeepMuted(false);
+        super.onPause();
+    }
+
     private void resetSpeechRecognizer() {
         listening = false;
-        if (speechRecognizer != null) {
-            try { speechRecognizer.cancel(); } catch (Exception ignored) { }
-            try { speechRecognizer.destroy(); } catch (Exception ignored) { }
-            speechRecognizer = null;
+        speechGeneration++;
+        SpeechRecognizer old = speechRecognizer;
+        speechRecognizer = null;
+        if (old != null) {
+            try { old.cancel(); } catch (Exception ignored) { }
+            try { old.destroy(); } catch (Exception ignored) { }
         }
+        // Use a separate handler: other code clears mainHandler's queue, and this unmute must still run.
+        beepHandler.postDelayed(() -> { if (!listening) setBeepMuted(false); }, 450);
     }
 
     private String speechErrorText(int error) {
+        String reason;
         switch (error) {
-            case SpeechRecognizer.ERROR_AUDIO: return "মাইক্রোফোনে সমস্যা হয়েছে";
-            case SpeechRecognizer.ERROR_CLIENT: return "ভয়েস সেবা বন্ধ হয়েছে—আবার মাইক চাপুন";
-            case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS: return "মাইক্রোফোন অনুমতি দিন";
-            case SpeechRecognizer.ERROR_NETWORK:
-            case SpeechRecognizer.ERROR_NETWORK_TIMEOUT: return "ভয়েস ধরতে ইন্টারনেট সংযোগে সমস্যা";
-            case SpeechRecognizer.ERROR_NO_MATCH: return "কথা পরিষ্কার শোনা যায়নি";
-            case SpeechRecognizer.ERROR_RECOGNIZER_BUSY: return "মাইক ব্যস্ত—একটু পরে চেষ্টা করুন";
-            case SpeechRecognizer.ERROR_SERVER: return "Google Speech পরিষেবা থেকে উত্তর আসেনি";
-            case SpeechRecognizer.ERROR_SPEECH_TIMEOUT: return "কোনো কথা শোনা যায়নি";
-            default: return "ভয়েস শনাক্ত করা যায়নি (কোড " + error + ")";
+            case SpeechRecognizer.ERROR_AUDIO: reason = "মাইক্রোফোনে সমস্যা"; break;
+            case SpeechRecognizer.ERROR_CLIENT: reason = "Android Speech Client বন্ধ হয়েছে"; break;
+            case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS: reason = "মাইক্রোফোন অনুমতি নেই"; break;
+            case SpeechRecognizer.ERROR_NETWORK: reason = "Speech পরিষেবার নেটওয়ার্ক সমস্যা"; break;
+            case SpeechRecognizer.ERROR_NETWORK_TIMEOUT: reason = "Speech পরিষেবার সংযোগে সময় শেষ"; break;
+            case SpeechRecognizer.ERROR_NO_MATCH: reason = "কথা শনাক্ত হয়নি"; break;
+            case SpeechRecognizer.ERROR_RECOGNIZER_BUSY: reason = "Speech recognizer ব্যস্ত"; break;
+            case SpeechRecognizer.ERROR_SERVER: reason = "Speech পরিষেবা সার্ভার ত্রুটি"; break;
+            case SpeechRecognizer.ERROR_SPEECH_TIMEOUT: reason = "কোনো কথা শোনা যায়নি"; break;
+            default: reason = "অজানা Speech ত্রুটি";
         }
+        return reason + " (কোড " + error + ")";
+    }
+
+    // Keep one recognizer alive across successful result callbacks. Recreate it
+    // only after an error, and do that later on the main thread—not inside the
+    // RecognitionListener callback that reported the error.
+    private void scheduleHandsFreeListening(long delayMs) {
+        if (!handsFree || busy || isFinishing()) return;
+        mainHandler.removeCallbacks(handsFreeRetry);
+        mainHandler.postDelayed(handsFreeRetry, delayMs);
     }
 
     private void retryHandsFreeListening() {
         if (!handsFree || busy || isFinishing()) return;
-        mainHandler.removeCallbacksAndMessages(null);
-        mainHandler.postDelayed(() -> {
-            if (handsFree && !busy && !isFinishing()) listen();
-        }, 1400);
+        consecutiveSpeechErrors = Math.min(consecutiveSpeechErrors + 1, 4);
+        long delay = Math.min(8000L, 1000L * (1L << Math.min(consecutiveSpeechErrors - 1, 3)));
+        recreateRecognizerOnRetry = true;
+        scheduleHandsFreeListening(delay);
     }
 
-    // Use Android's in-app SpeechRecognizer rather than launching a one-shot
-    // speech popup. In hands-free mode it continuously restarts after each result.
+    private final Runnable handsFreeRetry = () -> {
+        if (!handsFree || busy || isFinishing()) return;
+        if (ttsReady && tts != null && tts.isSpeaking()) {
+            scheduleHandsFreeListening(400);
+            return;
+        }
+        if (recreateRecognizerOnRetry) {
+            recreateRecognizerOnRetry = false;
+            resetSpeechRecognizer();
+        }
+        listen();
+    };
+
     private Intent createBengaliSpeechIntent() {
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-IN");
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "bn-IN");
+        String recognitionLocale = englishSpeech ? "en-IN" : "bn-IN";
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, recognitionLocale);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, recognitionLocale);
         intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
-        intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
+        // Interim transcripts help the user see what Bengali Speech Recognition hears.
+        intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L);
         return intent;
     }
 
     private void listen() {
-        if (busy || isFinishing()) return;
+        if (busy || isFinishing() || listening) return;
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
+            if (handsFree && status != null) status.setText("মাইক্রোফোনের অনুমতি প্রয়োজন");
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, VOICE);
             return;
         }
@@ -617,50 +717,93 @@ public class MainActivity extends Activity {
         }
         try {
             if (speechRecognizer == null) {
-                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
-                speechRecognizer.setRecognitionListener(new RecognitionListener() {
+                final long generation = ++speechGeneration;
+                final SpeechRecognizer recognizer = SpeechRecognizer.createSpeechRecognizer(this);
+                speechRecognizer = recognizer;
+                recognizer.setRecognitionListener(new RecognitionListener() {
+                    private boolean isCurrentSession() {
+                        return speechRecognizer == recognizer && speechGeneration == generation;
+                    }
                     @Override public void onReadyForSpeech(Bundle params) {
+                        if (!isCurrentSession()) return;
+                        consecutiveSpeechErrors = 0;
                         listening = true;
                         if (status != null) status.setText(handsFree
-                                ? "হ্যান্ডস-ফ্রি চালু — ‘সোনু’ বলুন" : "শুনছি...");
+                                ? "হ্যান্ডস-ফ্রি চালু — বলুন, আমি শুনছি" : "শুনছি...");
                     }
                     @Override public void onBeginningOfSpeech() {
-                        if (status != null) status.setText("কথা শুনছি...");
+                        if (isCurrentSession() && status != null) status.setText("কথা শুনছি...");
                     }
                     @Override public void onRmsChanged(float rmsdB) { }
                     @Override public void onBufferReceived(byte[] buffer) { }
-                    @Override public void onEndOfSpeech() { }
+                    @Override public void onEndOfSpeech() {
+                        if (isCurrentSession() && status != null) status.setText("কথা শনাক্ত করছি...");
+                    }
                     @Override public void onError(int error) {
+                        if (!isCurrentSession()) return;
                         listening = false;
-                        if (handsFree && !busy) retryHandsFreeListening();
-                        else if (status != null) status.setText(speechErrorText(error));
+                        if (!(handsFree && !busy && (error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                                || error == SpeechRecognizer.ERROR_NO_MATCH))) setBeepMuted(false);
+                        if (handsFree && !busy && (error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                                || error == SpeechRecognizer.ERROR_NO_MATCH)) {
+                            // Silence is normal in a continuous conversation: listen again at once.
+                            consecutiveSpeechErrors = 0;
+                            if (status != null) status.setText("হ্যান্ডস-ফ্রি চালু — বলুন, আমি শুনছি");
+                            scheduleHandsFreeListening(300);
+                        } else if (handsFree && !busy) {
+                            if (status != null) status.setText("ভয়েস সমস্যা: " + speechErrorText(error)
+                                    + " — আবার চেষ্টা করছি");
+                            retryHandsFreeListening();
+                        } else {
+                            mainHandler.postDelayed(() -> {
+                                if (speechRecognizer == recognizer && speechGeneration == generation) {
+                                    resetSpeechRecognizer();
+                                }
+                                if (status != null) status.setText(speechErrorText(error));
+                            }, 350);
+                        }
                     }
                     @Override public void onResults(Bundle results) {
+                        if (!isCurrentSession()) return;
                         listening = false;
+                        setBeepMuted(false);
+                        float[] scores = results == null ? null
+                                : results.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES);
+                        lastConfidence = (scores != null && scores.length > 0) ? scores[0] : -1f;
                         ArrayList<String> matches = results == null ? null :
                                 results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                         if (matches != null && !matches.isEmpty()) {
                             handleRecognizedSpeech(matches);
-                            if (handsFree && !busy && !awaitingWakeCommand) retryHandsFreeListening();
-                        } else if (handsFree) retryHandsFreeListening();
-                        else if (status != null) status.setText("কথা শনাক্ত হয়নি—আবার মাইক চাপুন");
+                            if (handsFree && !busy && !awaitingWakeCommand) scheduleHandsFreeListening(700);
+                        } else if (handsFree) {
+                            scheduleHandsFreeListening(700);
+                        } else if (status != null) {
+                            status.setText("কথা শনাক্ত হয়নি—আবার মাইক চাপুন");
+                        }
                     }
-                    @Override public void onPartialResults(Bundle partialResults) { }
+                    @Override public void onPartialResults(Bundle partialResults) {
+                        if (!isCurrentSession() || !handsFree || status == null) return;
+                        ArrayList<String> partial = partialResults == null ? null :
+                                partialResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                        if (partial != null && !partial.isEmpty()) {
+                            status.setText("শুনছি: " + partial.get(0));
+                        }
+                    }
                     @Override public void onEvent(int eventType, Bundle params) { }
                 });
             }
-            if (!listening) {
-                listening = true;
-                speechRecognizer.startListening(createBengaliSpeechIntent());
-            }
+            listening = true;
+            if (handsFree) setBeepMuted(true);
+            speechRecognizer.startListening(createBengaliSpeechIntent());
         } catch (Exception e) {
             listening = false;
-            if (status != null) status.setText("ভয়েস চালু করা যায়নি");
+            String detail = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            if (status != null) status.setText("ভয়েস চালু করা যায়নি: " + detail);
             if (handsFree) retryHandsFreeListening();
+            else resetSpeechRecognizer();
         }
     }
 
-    @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         // Voice results are now delivered by the in-app RecognitionListener.
@@ -684,23 +827,29 @@ public class MainActivity extends Activity {
             }
             String command = stripSonuWakeWord(spoken);
             boolean wakeDetected = !command.equals(spoken);
-            if (handsFree && !awaitingWakeCommand && !wakeDetected) {
-                if (status != null) status.setText("‘সোনু’ বলে নির্দেশ দিন");
-                retryHandsFreeListening();
-                return;
+            if (handsFree && !wakeDetected && !awaitingWakeCommand) {
+                if (System.currentTimeMillis() >= conversationUntil) {
+                    if (status != null) status.setText("শোনা গেছে — নির্দেশ দিতে আগে ‘সোনু’ বলুন");
+                    return;
+                }
+                if (isLikelyNoise(spoken)) {
+                    if (status != null) status.setText("অস্পষ্ট আওয়াজ উপেক্ষা করেছি — আবার বলুন");
+                    return;
+                }
             }
+            if (handsFree) conversationUntil = System.currentTimeMillis() + CONVERSATION_WINDOW_MS;
             if (handsFree && wakeDetected && command.trim().isEmpty()) {
                 awaitingWakeCommand = true;
                 if (status != null) status.setText("সোনু শুনছে—নির্দেশ দিন");
                 if (ttsReady) tts.speak("বলুন, কী করতে হবে?", TextToSpeech.QUEUE_FLUSH, null, "wake_prompt");
-                else retryHandsFreeListening();
+                else scheduleHandsFreeListening(700);
                 return;
             }
             awaitingWakeCommand = false;
             input.setText(command.trim().isEmpty() ? spoken : command.trim());
             send();
         } else if (handsFree) {
-            retryHandsFreeListening();
+            scheduleHandsFreeListening(700);
         } else if (status != null) {
             status.setText("কথা বলার জন্য মাইক্রোফোন চাপুন");
         }
@@ -708,7 +857,8 @@ public class MainActivity extends Activity {
 
     private String stripSonuWakeWord(String value) {
         if (value == null) return "";
-        return value.replaceFirst("(?i)^\\s*(?:সোনু|sonu)(?:[,،:ঃ.!?\\s-]+|$)", "").trim();
+        // Accept common Bengali/English variants returned by on-device speech recognition.
+        return value.replaceFirst("(?i)^\\s*(?:সোনু|সনু|সোনো|sonu|sono)(?:[,،:ঃ.!?\\s-]+|$)", "").trim();
     }
 
     @Override
@@ -739,6 +889,40 @@ public class MainActivity extends Activity {
         return q.matches("(?s).*(তোমার নাম|আপনার নাম|তুমি কে|আপনি কে|কে তুমি|কে আপনি|নিজের পরিচয়|তোমার পরিচয়|আপনার পরিচয়).*");
     }
 
+    private String progressMessageFor(String question) {
+        String q = String.valueOf(question).toLowerCase(Locale.ROOT);
+        if (q.matches("(?s).*(সার্চ|খুঁজে|অনুসন্ধান|ওয়েব|ওয়েব|search|সর্বশেষ|খবর|সংবাদ|আজকের|আপডেট|কর্মশিক্ষা|পাঠ্যক্রম|সিলেবাস|পরীক্ষা|শিক্ষক).*"))
+            return "আমি বিষয়টি নির্ভরযোগ্য উৎসে খুঁজে ও যাচাই করছি। একটু অপেক্ষা করুন।";
+        if (q.matches("(?s).*(হিসাব|যোগ|বিয়োগ|বিয়োগ|গুণ|ভাগ|গণনা|calculate|ক্যালকুলেট).*"))
+            return "হিসাবটি সতর্কভাবে করে দিচ্ছি। একটু অপেক্ষা করুন।";
+        if (q.matches("(?s).*(বিশ্লেষণ|তুলনা|পার্থক্য|ব্যাখ্যা|বুঝিয়ে|বুঝিয়ে|কেন|কীভাবে|কিভাবে|কারণ).*"))
+            return "বিষয়টি মনোযোগ দিয়ে বিশ্লেষণ করছি। যাচাই করে জানাচ্ছি।";
+        if (q.matches("(?s).*(মনে রাখ|মেমোরি|রিমাইন্ডার|মনে করিয়ে|মনে করিয়ে|কাজের তালিকা|টাস্ক).*"))
+            return "আপনার নির্দেশটি নথিভুক্ত ও যাচাই করছি। একটু অপেক্ষা করুন।";
+        if (q.matches("(?s).*(ফেসবুক|facebook).*"))
+            return "আপনার Facebook সংক্রান্ত অনুরোধটি যাচাই করে কাজ করছি। একটু অপেক্ষা করুন।";
+        return "ঠিক আছে, আপনার প্রশ্নটি বুঝে উত্তর প্রস্তুত করছি। একটু অপেক্ষা করুন।";
+    }
+
+    private void updateProgressForTool(String toolName) {
+        String message;
+        if ("search_web".equals(toolName)) message = "বিভিন্ন নির্ভরযোগ্য ওয়েব উৎস খুঁজে তথ্য যাচাই করছি...";
+        else if (toolName != null && toolName.startsWith("get_facebook")) message = "Facebook-এর অনুমোদিত তথ্য সংগ্রহ করছি...";
+        else if ("create_facebook_page_post".equals(toolName)) message = "আপনার অনুমোদিত Facebook Page-এ পোস্ট প্রকাশের কাজ করছি...";
+        else if ("add_task".equals(toolName) || "complete_task".equals(toolName) || "list_tasks".equals(toolName)) message = "আপনার কাজের তালিকা ও রিমাইন্ডার আপডেট করছি...";
+        else return;
+        runOnUiThread(() -> {
+            if (!busy || chat == null) return;
+            String current = chat.getText().toString();
+            String markerText = "সোনু: " + currentProgressMessage;
+            int marker = current.lastIndexOf(markerText);
+            if (marker < 0) return;
+            currentProgressMessage = message;
+            chat.setText(current.substring(0, marker) + "সোনু: " + message + "\n\n");
+            scroll.post(() -> scroll.fullScroll(ScrollView.FOCUS_DOWN));
+        });
+    }
+
     private void send() {
         if (busy) return;
         String question = stripSonuWakeWord(input.getText().toString().trim());
@@ -753,7 +937,9 @@ public class MainActivity extends Activity {
         input.setText("");
         addMessage("user", question);
         appendChat("আপনি", question);
-        appendChat("সোনু", "উত্তর তৈরি করছি...");
+        currentProgressMessage = progressMessageFor(question);
+        appendChat("সোনু", currentProgressMessage);
+        if (ttsReady) tts.speak(currentProgressMessage, TextToSpeech.QUEUE_FLUSH, null, "progress");
         busy = true;
         sendButton.setEnabled(false);
         micButton.setEnabled(false);
@@ -1086,9 +1272,22 @@ public class MainActivity extends Activity {
         }
     }
 
+    // Android TTS rejects very long text (and a rejected speak() would stop hands-free for good).
+    // Read at most a spoken-friendly part aloud; the full answer stays in the chat.
+    private String limitForSpeech(String text) {
+        int max = handsFree ? 1500 : 3000;
+        try { max = Math.min(max, Math.max(500, TextToSpeech.getMaxSpeechInputLength() - 100)); }
+        catch (Throwable ignored) { }
+        if (text == null || text.length() <= max) return text;
+        String cut = text.substring(0, max);
+        int end = Math.max(cut.lastIndexOf('।'), Math.max(cut.lastIndexOf('.'), cut.lastIndexOf('?')));
+        if (end > max / 2) cut = cut.substring(0, end + 1);
+        return cut;
+    }
+
     private void finishReply(String answer) {
         String current = chat.getText().toString();
-        int marker = current.lastIndexOf("সোনু: উত্তর তৈরি করছি...");
+        int marker = current.lastIndexOf("সোনু: " + currentProgressMessage);
         if (marker >= 0) {
             chat.setText(current.substring(0, marker) + "সোনু: " + cleanAssistantText(answer) + "\n\n");
         } else {
@@ -1109,10 +1308,16 @@ public class MainActivity extends Activity {
                             avatarView.animate().rotation(-1.2f).setDuration(440).withEndAction(() ->
                                     avatarView.animate().rotation(0f).setDuration(220).start()).start()).start();
                 }
-                tts.speak(cleanSpeechText(answer), TextToSpeech.QUEUE_FLUSH, null, "sonu");
+                lastSpokenText = limitForSpeech(cleanSpeechText(answer));
+                lastSpokenAt = System.currentTimeMillis();
+                int spoken = tts.speak(lastSpokenText, TextToSpeech.QUEUE_ADD, null, "sonu");
+                if (spoken != TextToSpeech.SUCCESS && handsFree) scheduleHandsFreeListening(900);
             } else if (handsFree) {
-                mainHandler.postDelayed(() -> { if (handsFree && !busy) listen(); }, 900);
+                scheduleHandsFreeListening(900);
             }
+        } else if (handsFree) {
+            // Keep hands-free listening alive even when Cloud/Local AI fails.
+            scheduleHandsFreeListening(900);
         }
     }
 
@@ -1428,6 +1633,7 @@ public class MainActivity extends Activity {
                     JSONObject event = new JSONObject(payload);
                     String type = event.optString("type", "");
                     if ("text".equals(type)) answer.append(event.optString("text", ""));
+                    else if ("tool".equals(type)) updateProgressForTool(event.optString("name", ""));
                     else if ("error".equals(type)) errorMessage = event.optString("message", "Cloud AI error");
                     else if ("done".equals(type)) break;
                 }
