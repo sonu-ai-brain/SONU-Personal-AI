@@ -1322,14 +1322,13 @@ public class MainActivity extends Activity {
     }
 
     private void showFacebookMenu() {
-        String[] choices = {"YouTube Channel যুক্ত করুন", "YouTube Analytics দেখুন", "Facebook Page যুক্ত করুন", "ব্যক্তিগত Profile যুক্ত করুন", "Facebook সংযোগের অবস্থা"};
+        String[] choices = {"YouTube Channel যুক্ত করুন", "YouTube Analytics দেখুন", "Facebook Page যুক্ত করুন", "Facebook সংযোগের অবস্থা"};
         new android.app.AlertDialog.Builder(this)
                 .setTitle("SONU • YouTube ও Facebook")
                 .setItems(choices, (dialog, which) -> {
                     if (which == 0) openYouTubeConnect();
                     else if (which == 1) checkYouTubeAnalytics();
                     else if (which == 2) openFacebookConnect("page");
-                    else if (which == 3) openFacebookConnect("profile");
                     else checkFacebookStatus();
                 })
                 .setNegativeButton("বন্ধ", null)
