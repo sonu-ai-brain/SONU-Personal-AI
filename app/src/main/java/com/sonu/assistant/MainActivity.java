@@ -76,6 +76,7 @@ public class MainActivity extends Activity {
     public void onCreate(Bundle b) {
         super.onCreate(b);
         prefs = getSharedPreferences("sonu_chat", MODE_PRIVATE);
+        if (prefs.getBoolean("beep_muted", false)) { beepMuted = true; setBeepMuted(false); }
         loadHistory();
         buildScreen();
 
@@ -590,16 +591,20 @@ public class MainActivity extends Activity {
 
     // Google's recognizer plays a start/stop beep every time it listens. In hands-free mode we mute
     // the media/system streams while listening (never while SONU speaks) and always restore them.
-    // Notification/alarm streams are left alone so reminders stay audible. Some phones may still beep.
+    // Alarm and ring streams are never touched, and reminders play on the alarm stream, so they stay audible.
+    private final Handler beepHandler = new Handler(Looper.getMainLooper());
+
     private void setBeepMuted(boolean mute) {
         if (mute == beepMuted) return;
         beepMuted = mute;
+        try { if (prefs != null) prefs.edit().putBoolean("beep_muted", mute).apply(); } catch (Exception ignored) { }
         try {
             android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
             if (am == null) return;
             int direction = mute ? android.media.AudioManager.ADJUST_MUTE : android.media.AudioManager.ADJUST_UNMUTE;
             try { am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, direction, 0); } catch (Exception ignored) { }
             try { am.adjustStreamVolume(android.media.AudioManager.STREAM_SYSTEM, direction, 0); } catch (Exception ignored) { }
+            try { am.adjustStreamVolume(android.media.AudioManager.STREAM_NOTIFICATION, direction, 0); } catch (Exception ignored) { }
         } catch (Exception ignored) { }
     }
 
@@ -623,7 +628,6 @@ public class MainActivity extends Activity {
     }
 
     private void resetSpeechRecognizer() {
-        setBeepMuted(false);
         listening = false;
         speechGeneration++;
         SpeechRecognizer old = speechRecognizer;
@@ -632,6 +636,8 @@ public class MainActivity extends Activity {
             try { old.cancel(); } catch (Exception ignored) { }
             try { old.destroy(); } catch (Exception ignored) { }
         }
+        // Use a separate handler: other code clears mainHandler's queue, and this unmute must still run.
+        beepHandler.postDelayed(() -> { if (!listening) setBeepMuted(false); }, 450);
     }
 
     private String speechErrorText(int error) {
