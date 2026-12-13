@@ -1761,7 +1761,13 @@ app.get('/api/health', (req, res) => {
     accessKeyValid,
     model: MODEL,
     apiKeyConfigured: !!(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY),
-    databaseConfigured
+    databaseConfigured,
+    // Non-secret hints to compare with the Meta App Dashboard (App ID is public; only its ending is shown).
+    facebook: {
+      configured: facebookReady(),
+      appIdEnding: (process.env.META_APP_ID || '').slice(-4) || null,
+      graphVersion: facebookConfig().graphVersion
+    }
   });
 });
 app.get('/api/memories', auth, async (_req, res) => {
