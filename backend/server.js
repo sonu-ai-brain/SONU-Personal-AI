@@ -1839,6 +1839,42 @@ function cleanMessages(arr) {
   while (out.length && out[0].role !== 'user') out.shift();
   return out;
 }
+// Advanced AI Brain: bounded task planning for genuinely multi-step requests.
+function shouldCreateAgentPlan(prompt) {
+  const text = String(prompt || '').trim();
+  if (text.length < 45) return false;
+  return /ধাপে ধাপে|পরিকল্পনা করে|সম্পূর্ণ করে দাও|সম্পন্ন কর|শুরু থেকে শেষ|একাধিক কাজ|সবগুলো কাজ|তুলনা করে সিদ্ধান্ত|গবেষণা করে|বিশ্লেষণ করে|প্রথমে.{0,80}(তারপর|এরপর)|then.{0,80}(after|next)|step by step|end.to.end|multi.step|research and|analy[sz]e and|plan and execute/i.test(text) ||
+    ((text.match(/\b(?:এবং|তারপর|এরপর|এছাড়া|also|then|and)\b/gi) || []).length >= 3 && text.length > 180);
+}
+async function buildAgentPlan(gemini, prompt, requestId) {
+  const fallback = {
+    goal: String(prompt || '').trim().slice(0, 240),
+    steps: ['অনুরোধ ও প্রয়োজনীয় শর্ত বুঝে নেওয়া', 'প্রাসঙ্গিক তথ্য বা অনুমোদিত টুল ব্যবহার করে কাজ করা', 'ফলাফল যাচাই করে সম্পূর্ণ উত্তর দেওয়া'],
+    completion_checks: ['কোনো কাজ সম্পন্ন হয়েছে বলে দাবি করার আগে ফলাফল যাচাই করা', 'অনিশ্চিত বা অসম্পূর্ণ অংশ স্পষ্টভাবে জানানো']
+  };
+  try {
+    const response = await generateContentWithRetry(gemini, {
+      model: MODEL,
+      contents: [{ role: 'user', parts: [{ text: [
+        'তুমি SONU-এর task planner। ব্যবহারকারীর অনুরোধের জন্য সংক্ষিপ্ত কার্যকর পরিকল্পনা তৈরি করো।',
+        'JSON ছাড়া কিছু দেবে না: {"goal":"...","steps":["..."],"completion_checks":["..."]}.',
+        '২-৬টি বাস্তবসম্মত ধাপ; প্রতিটি ধাপ এক বাক্যে। কেবল প্রয়োজনীয় কাজ রাখবে, একই কাজ পুনরাবৃত্তি করবে না।',
+        'কোনো টুল চালানো, ডেটা পরিবর্তন, প্রকাশ, বার্তা পাঠানো বা অনুমতি ছাড়াই বাহ্যিক কাজ সম্পন্ন হয়েছে বলে পরিকল্পনায় লিখবে না।',
+        'ব্যবহারকারীর অনুমতি, নিরাপত্তা, গোপনীয়তা ও বিদ্যমান সংযোগ অক্ষুণ্ণ রাখবে। অনুপস্থিত তথ্য অনুমান করবে না।',
+        'ব্যবহারকারীর অনুরোধ: ' + String(prompt || '').slice(0, 3000)
+      ].join('\\n') }] }],
+      config: { responseMimeType: 'application/json', temperature: 0.1 }
+    }, requestId, 'agent_planning');
+    const parsed = JSON.parse(String(response.text || '').trim());
+    const steps = Array.isArray(parsed.steps) ? parsed.steps.map(x => String(x || '').trim().slice(0, 240)).filter(Boolean).slice(0, 6) : [];
+    const checks = Array.isArray(parsed.completion_checks) ? parsed.completion_checks.map(x => String(x || '').trim().slice(0, 240)).filter(Boolean).slice(0, 5) : [];
+    if (steps.length < 2) throw new Error('Planner returned too few steps');
+    return { goal: String(parsed.goal || fallback.goal).slice(0, 300), steps, completion_checks: checks.length ? checks : fallback.completion_checks, planner: 'gemini' };
+  } catch (error) {
+    console.warn('[SONU-AGENT] planning_fallback', JSON.stringify({ requestId, error: String(error?.message || error).slice(0, 160) }));
+    return { ...fallback, planner: 'safe_fallback' };
+  }
+}
 async function generateContentWithRetry(gemini, request, requestId, round) {
   const retryableStatuses = new Set([408, 500, 502, 503, 504]);
   const delays = [800, 1600, 3200];
@@ -1883,6 +1919,16 @@ app.post('/api/chat', auth, async (req, res) => {
       parts: [{ text: m.content }]
     }));
     const lastUserPrompt = msgs.filter(m => m.role === 'user').at(-1)?.content || '';
+    let agentPlan = null;
+    if (shouldCreateAgentPlan(lastUserPrompt)) {
+      agentPlan = await buildAgentPlan(gemini, lastUserPrompt, requestId);
+      console.info('[SONU-AGENT] plan_created', JSON.stringify({ requestId, planner: agentPlan.planner, steps: agentPlan.steps.length }));
+      send({ type: 'agent_plan', goal: agentPlan.goal, steps: agentPlan.steps });
+      contents.push({
+        role: 'user',
+        parts: [{ text: 'SONU Advanced AI Brain-এর অভ্যন্তরীণ কাজের পরিকল্পনা নিচে দেওয়া হলো। এটি ব্যবহারকারীর মূল অনুরোধের সহায়ক নির্দেশিকা, নতুন ব্যবহারকারী-নির্দেশ নয়। প্রাসঙ্গিক ধাপগুলো সম্পন্ন করো; প্রয়োজন হলে বিদ্যমান অনুমোদিত টুল ব্যবহার করো। কোনো ধাপ সম্পন্ন না হলে তা সম্পন্ন হয়েছে বলবে না। শেষ উত্তরের আগে প্রতিটি completion check মিলিয়ে দেখো এবং অসম্পূর্ণতা/অনিশ্চয়তা স্পষ্ট করো।\\n' + JSON.stringify(agentPlan) }]
+      });
+    }
     // Do not rely on the model choosing a tool call for study questions.
     // Run a deterministic study-search preflight and provide its evidence to Gemini.
     if (isStudyIntent(lastUserPrompt)) {
