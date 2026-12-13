@@ -574,7 +574,15 @@ function isRelevantToUserTopic(item, userPrompt, page = null) {
   if (techIntent) {
     // A broad technology-news request must not accept unrelated utility/time pages.
     const techPattern = /\b(technology|technologies|tech|artificial intelligence|\bai\b|machine learning|software|hardware|cybersecurity|cyber attack|semiconductor|chip|smartphone|robotics|robot|gadget|openai|nvidia|qualcomm|samsung|isro|satellite|startup|android|iphone|processor|cloud computing|data centre|data center)\b|প্রযুক্তি|কৃত্রিম বুদ্ধিমত্তা|সাইবার|সফটওয়্যার|হার্ডওয়্যার|মোবাইল|চিপ|স্যাটেলাইট|রোবট/i;
-    return techPattern.test(evidence);
+    const hasTechEvidence = techPattern.test(evidence);
+    // If the user explicitly asks about India's technology landscape, a
+    // generic AI explainer is not relevant evidence unless India is discussed.
+    const indiaFocus = /\bindia\b|\bindian\b|\bbharat\b|ভারত|ভারতের|ভারতীয়|ভারতীয়/i.test(prompt);
+    if (indiaFocus) {
+      const indiaEvidence = /\bindia\b|\bindian\b|\bbharat\b|ভারত|ভারতের|ভারতীয়|ভারতীয়/i.test(evidence);
+      return hasTechEvidence && indiaEvidence;
+    }
+    return hasTechEvidence;
   }
   const stop = new Set(['today','latest','news','current','recent','update','updates','about','from','with','the','and','for','into','what','when','where','how','why','please','tell','show','find','search','live','নিয়ে','বিষয়ে','বিষয়ক','আজকের','সর্বশেষ','খবর','সংবাদ','জানাও','করো','দাও','কী','কি','কোন','একটি','এবং','থেকে','জন্য','সম্পর্কে']);
   const terms = [...new Set((prompt.match(/[a-z0-9]{3,}|[\u0980-\u09ff]{3,}/gi) || [])
@@ -630,13 +638,24 @@ async function buildMultilingualStudyQueries(gemini, prompt, requestId) {
       ? parsed.queries.map(q => String(q || '').trim().slice(0, 300)).filter(Boolean)
       : [];
     // Preserve state-specific curriculum queries alongside Gemini's multilingual plan.
-    const workEducation = /কর্মশিক্ষা|কর্ম শিক্ষা|work education/i.test(String(prompt || ''));
+    const promptText = String(prompt || '');
+    const workEducation = /কর্মশিক্ষা|কর্ম শিক্ষা|work education/i.test(promptText);
+    const indiaAiResearch = /\bindia\b|\bindian\b|\bbharat\b|ভারত|ভারতের|ভারতীয়|ভারতীয়/i.test(promptText) &&
+      /কৃত্রিম বুদ্ধিমত্তা|artificial intelligence|\bai\b|machine learning/i.test(promptText);
+    // Preserve region-specific primary-source queries for India AI research.
+    const indiaAiQueries = [
+      'IndiaAI Mission official Government of India MeitY artificial intelligence',
+      'site:indiaai.gov.in India AI ecosystem mission compute datasets startups',
+      'site: niti.gov.in OR site:meity.gov.in India artificial intelligence strategy report'
+    ];
     // For West Bengal Work Education, preserve all four carefully targeted
     // regional/official queries instead of allowing the original prompt to
     // consume one slot and silently dropping the SCERT/NCERT query.
-    const merged = [...new Set(workEducation
-      ? [...fallback, ...planned]
-      : [String(prompt || '').trim().slice(0, 300), ...fallback, ...planned]
+    const merged = [...new Set(indiaAiResearch
+      ? [String(promptText).trim().slice(0, 300), ...indiaAiQueries]
+      : workEducation
+        ? [...fallback, ...planned]
+        : [String(promptText).trim().slice(0, 300), ...fallback, ...planned]
     )].filter(Boolean).slice(0, 4);
     if (merged.length < 2) throw new Error('Planner returned fewer than two usable queries');
     console.log('[SONU-SEARCH] multilingual_query_plan', JSON.stringify({ requestId, count: merged.length, queries: merged }));
