@@ -35,6 +35,15 @@ test('rejects category page, missing date, stale date, future date and unverifie
   assert.equal(newsArticleEligibility({ ...recentPage, extractionMethod: 'reader_proxy', readerPublishedAtExplicit: false }, 'news', { now: NOW }).ok, false);
 });
 
+
+test('honors an explicit seven-day window in Bengali and English', () => {
+  const pageAtSixDays = extractPageEvidence(validHtml(new Date(NOW - 6 * 24 * 60 * 60 * 1000).toISOString()));
+  const pageAtEightDays = extractPageEvidence(validHtml(new Date(NOW - 8 * 24 * 60 * 60 * 1000).toISOString()));
+  assert.equal(newsArticleEligibility({ ...pageAtSixDays, read: true, extractionMethod: 'direct' }, 'গত ৭ দিনের সর্বশেষ AI খবর', { now: NOW }).ok, true);
+  assert.equal(newsArticleEligibility({ ...pageAtEightDays, read: true, extractionMethod: 'direct' }, 'গত ৭ দিনের সর্বশেষ AI খবর', { now: NOW }).ok, false);
+  assert.equal(newsArticleEligibility({ ...pageAtEightDays, read: true, extractionMethod: 'direct' }, 'latest AI news from the last 7 days', { now: NOW }).ok, false);
+});
+
 test('rejects unsafe address classes and accepts public addresses', () => {
   for (const ip of ['127.0.0.1','10.0.0.1','172.16.0.1','192.168.1.1','169.254.1.1','100.64.0.1','224.0.0.1','::1','fc00::1','fe80::1','2001:db8::1']) {
     assert.equal(isPublicAddress(ip), false, ip);
