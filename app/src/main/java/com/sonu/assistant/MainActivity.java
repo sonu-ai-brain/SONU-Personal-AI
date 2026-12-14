@@ -36,7 +36,8 @@ public class MainActivity extends Activity {
     private static final int VOICE = 12;
     private static final int NOTIFICATIONS = 13;
     private static final int CAMERA_PERMISSION = 14;
-    private static final int KNOWLEDGE_FOLDER_PICKER = 21;
+    private static final int KNOWLEDGE_INPUT_FOLDER_PICKER = 21;
+    private static final int KNOWLEDGE_OUTPUT_FOLDER_PICKER = 22;
     private static final int MAX_HISTORY = 8;
     private EditText input;
     private TextView chat, status, aiStatus;
@@ -807,27 +808,25 @@ public class MainActivity extends Activity {
 
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == KNOWLEDGE_FOLDER_PICKER && resultCode == RESULT_OK && data != null && data.getData() != null) {
+        if ((requestCode == KNOWLEDGE_INPUT_FOLDER_PICKER || requestCode == KNOWLEDGE_OUTPUT_FOLDER_PICKER)
+                && resultCode == RESULT_OK && data != null && data.getData() != null) {
             Uri treeUri = data.getData();
+            boolean isInput = requestCode == KNOWLEDGE_INPUT_FOLDER_PICKER;
+            String expectedName = isInput ? KnowledgeFolders.INPUT_NAME : KnowledgeFolders.OUTPUT_NAME;
+            String preferenceKey = isInput ? "knowledge_input_tree_uri" : "knowledge_output_tree_uri";
             try {
-                final int grantedFlags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-                if ((grantedFlags & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0 &&
-                        (grantedFlags & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0) {
-                    getContentResolver().takePersistableUriPermission(treeUri,
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-                } else if ((grantedFlags & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) {
-                    getContentResolver().takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                } else if ((grantedFlags & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0) {
-                    getContentResolver().takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-                } else {
-                    throw new SecurityException("ফোল্ডার ব্যবহারের অনুমতি পাওয়া যায়নি।");
-                }
-                KnowledgeFolders.ensureFolders(this, treeUri);
-                prefs.edit().putString("knowledge_tree_uri", treeUri.toString()).apply();
-                Toast.makeText(this, "SONU Input ও SONU Output ফোল্ডার তৈরি হয়েছে।", Toast.LENGTH_LONG).show();
+                int flags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                int persistFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+                if ((flags & persistFlags) != persistFlags) throw new SecurityException("পড়া ও লেখার অনুমতি দিন।");
+                getContentResolver().takePersistableUriPermission(treeUri, persistFlags);
+                KnowledgeFolders.validateSelectedFolder(this, treeUri, expectedName, !isInput);
+                prefs.edit().putString(preferenceKey, treeUri.toString()).apply();
+                Toast.makeText(this, expectedName + " ফোল্ডার নির্বাচন হয়েছে।", Toast.LENGTH_LONG).show();
                 showKnowledgeMenu();
             } catch (Exception error) {
-                Toast.makeText(this, "ফোল্ডার প্রস্তুত করা যায়নি: " + error.getMessage(), Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "ফোল্ডার নির্বাচন করা যায়নি: " +
+                        (error.getMessage() == null ? "সঠিক ফোল্ডার নির্বাচন করুন।" : error.getMessage()),
+                        Toast.LENGTH_LONG).show();
             }
         }
         // Voice results are delivered by the in-app RecognitionListener.
@@ -1454,61 +1453,57 @@ public class MainActivity extends Activity {
 
 
     private void showKnowledgeMenu() {
-        String saved = prefs.getString("knowledge_tree_uri", "");
-        if (saved.isEmpty()) {
-            // Keep the first-time setup simple: Android dialogs do not reliably
-            // display both a message and a choice list on every device skin.
-            new android.app.AlertDialog.Builder(this)
-                    .setTitle("SONU Knowledge Base")
-                    .setMessage("প্রথমে ফোনের একটি Documents ফোল্ডার নির্বাচন করুন। SONU সেখানে SONU Input ও SONU Output তৈরি করবে।")
-                    .setPositiveButton("ফোল্ডার নির্বাচন", (dialog, which) -> launchKnowledgeFolderPicker())
-                    .setNegativeButton("বন্ধ করুন", null)
-                    .show();
-            return;
-        }
-
-        String[] choices = {"ফোনের ফোল্ডার নির্বাচন / পরিবর্তন", "SONU Input থেকে বই ও ফাইল পড়ুন", "বই থেকে প্রশ্ন করুন", "নোট / প্রশ্নপত্র / MCQ তৈরি করুন"};
+        String inputUri = prefs.getString("knowledge_input_tree_uri", "");
+        String outputUri = prefs.getString("knowledge_output_tree_uri", "");
+        String inputStatus = inputUri.isEmpty() ? "নির্বাচিত নয়" : "নির্বাচিত";
+        String outputStatus = outputUri.isEmpty() ? "নির্বাচিত নয়" : "নির্বাচিত";
+        String[] choices = {
+                "SONU Input নির্বাচন / পরিবর্তন (" + inputStatus + ")",
+                "SONU Output নির্বাচন / পরিবর্তন (" + outputStatus + ")",
+                "SONU Input থেকে বই ও ফাইল পড়ুন",
+                "বই থেকে প্রশ্ন করুন",
+                "নোট / প্রশ্নপত্র / MCQ তৈরি করুন"
+        };
         new android.app.AlertDialog.Builder(this)
                 .setTitle("SONU Knowledge Base")
+                .setMessage("Input: " + inputStatus + "\\nOutput: " + outputStatus +
+                        "\\n\\nআগে থেকে থাকা দুটি ফোল্ডার আলাদাভাবে নির্বাচন করুন। SONU কোনো ফোল্ডার তৈরি করবে না।")
                 .setItems(choices, (dialog, which) -> {
-                    if (which == 0) {
-                        launchKnowledgeFolderPicker();
-                    } else if (which == 1) {
-                        readKnowledgeInputFolder();
-                    } else if (which == 2) {
-                        askKnowledgeDialog();
-                    } else {
-                        createStudyMaterialDialog();
-                    }
+                    if (which == 0) launchKnowledgeFolderPicker(true);
+                    else if (which == 1) launchKnowledgeFolderPicker(false);
+                    else if (which == 2) readKnowledgeInputFolder();
+                    else if (which == 3) {
+                        if (inputUri.isEmpty()) {
+                            Toast.makeText(this, "আগে SONU Input ফোল্ডার নির্বাচন করুন।", Toast.LENGTH_LONG).show();
+                            launchKnowledgeFolderPicker(true);
+                        } else askKnowledgeDialog();
+                    } else createStudyMaterialDialog();
                 })
                 .setNegativeButton("বন্ধ", null)
                 .show();
     }
 
-    private void launchKnowledgeFolderPicker() {
+    private void launchKnowledgeFolderPicker(boolean inputFolder) {
         try {
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION |
                     Intent.FLAG_GRANT_WRITE_URI_PERMISSION |
                     Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-            startActivityForResult(intent, KNOWLEDGE_FOLDER_PICKER);
+            startActivityForResult(intent, inputFolder
+                    ? KNOWLEDGE_INPUT_FOLDER_PICKER : KNOWLEDGE_OUTPUT_FOLDER_PICKER);
         } catch (android.content.ActivityNotFoundException | SecurityException error) {
-            new android.app.AlertDialog.Builder(this)
-                    .setTitle("ফোল্ডার নির্বাচন খোলা যায়নি")
-                    .setMessage(error.getMessage() == null ? "এই ফোনে Android ফোল্ডার নির্বাচন ব্যবস্থা চালু করা যায়নি।" : error.getMessage())
-                    .setPositiveButton("ঠিক আছে", null)
-                    .show();
+            new android.app.AlertDialog.Builder(this).setTitle("ফোল্ডার নির্বাচন খোলা যায়নি")
+                    .setMessage(error.getMessage() == null ? "Android ফোল্ডার নির্বাচন ব্যবস্থা চালু করা যায়নি।" : error.getMessage())
+                    .setPositiveButton("ঠিক আছে", null).show();
         } catch (Exception error) {
-            new android.app.AlertDialog.Builder(this)
-                    .setTitle("সমস্যা হয়েছে")
+            new android.app.AlertDialog.Builder(this).setTitle("সমস্যা হয়েছে")
                     .setMessage(error.getMessage() == null ? "ফোল্ডার নির্বাচন চালু করা যায়নি।" : error.getMessage())
-                    .setPositiveButton("ঠিক আছে", null)
-                    .show();
+                    .setPositiveButton("ঠিক আছে", null).show();
         }
     }
 
     private void readKnowledgeInputFolder() {
-        String saved = prefs.getString("knowledge_tree_uri", "");
+        String saved = prefs.getString("knowledge_input_tree_uri", "");
         String base = prefs.getString("cloud_url", "").trim();
         String key = prefs.getString("cloud_access_key", "");
         if (saved.isEmpty()) {
@@ -1584,12 +1579,12 @@ public class MainActivity extends Activity {
     }
 
     private void createStudyMaterialDialog() {
-        String savedTree = prefs.getString("knowledge_tree_uri", "");
+        String savedTree = prefs.getString("knowledge_output_tree_uri", "");
         if (savedTree.isEmpty()) {
             new android.app.AlertDialog.Builder(this)
                     .setTitle("SONU Output প্রস্তুত নয়")
-                    .setMessage("ফাইল তৈরি করার আগে একবার Documents ফোল্ডার নির্বাচন করুন। SONU সেখানে SONU Input ও SONU Output তৈরি করবে।")
-                    .setPositiveButton("ফোল্ডার নির্বাচন", (dialog, which) -> launchKnowledgeFolderPicker())
+                    .setMessage("ফাইল সংরক্ষণের আগে আগে থেকে থাকা SONU Output ফোল্ডারটি নির্বাচন করুন। SONU কোনো ফোল্ডার তৈরি করবে না।")
+                    .setPositiveButton("SONU Output নির্বাচন", (dialog, which) -> launchKnowledgeFolderPicker(false))
                     .setNegativeButton("বাতিল", null)
                     .show();
             return;
@@ -1653,7 +1648,7 @@ public class MainActivity extends Activity {
     }
 
     private void saveStudyMaterialToOutput(String title, String content, String extension, String formatLabel) {
-        String saved = prefs.getString("knowledge_tree_uri", "");
+        String saved = prefs.getString("knowledge_output_tree_uri", "");
         if (saved.isEmpty()) {
             Toast.makeText(this, "SONU Output ফোল্ডার নির্বাচন করা নেই।", Toast.LENGTH_LONG).show();
             return;
@@ -1760,7 +1755,7 @@ public class MainActivity extends Activity {
     }
 
     private void chooseStudyExport(String title, String content) {
-        String saved = prefs.getString("knowledge_tree_uri", "");
+        String saved = prefs.getString("knowledge_output_tree_uri", "");
         if (saved.isEmpty()) {
             Toast.makeText(this, "আগে SONU Input/Output ফোল্ডার নির্বাচন করুন।", Toast.LENGTH_LONG).show();
             return;
