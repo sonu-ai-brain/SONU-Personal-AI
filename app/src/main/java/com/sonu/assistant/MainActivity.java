@@ -1510,40 +1510,117 @@ public class MainActivity extends Activity {
     }
 
     private void createStudyMaterialDialog() {
+        String savedTree = prefs.getString("knowledge_tree_uri", "");
+        if (savedTree.isEmpty()) {
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("SONU Output প্রস্তুত নয়")
+                    .setMessage("ফাইল তৈরি করার আগে একবার Documents ফোল্ডার নির্বাচন করুন। SONU সেখানে SONU Input ও SONU Output তৈরি করবে।")
+                    .setPositiveButton("ফোল্ডার নির্বাচন", (dialog, which) -> launchKnowledgeFolderPicker())
+                    .setNegativeButton("বাতিল", null)
+                    .show();
+            return;
+        }
+
         EditText request = new EditText(this);
         request.setHint("কোন বই/অধ্যায় থেকে কী তৈরি হবে? যেমন: অধ্যায় ৩ থেকে ২০টি MCQ");
         request.setMinLines(3);
+        EditText fileTitle = new EditText(this);
+        fileTitle.setHint("ফাইলের নাম (ঐচ্ছিক)");
         String[] labels = {"পড়ার নোট", "পরীক্ষার প্রশ্নপত্র", "MCQ", "প্রশ্ন ও উত্তর", "সংজ্ঞা"};
         String[] kinds = {"notes", "question_paper", "mcq", "qa", "definitions"};
-        final int[] selected = {0};
-        Spinner spinner = new Spinner(this);
-        spinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, labels));
+        String[] formats = {"PDF", "DOCX", "TXT", "JPG", "PNG"};
+        String[] extensions = {"pdf", "docx", "txt", "jpg", "png"};
+        Spinner kindSpinner = new Spinner(this);
+        kindSpinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, labels));
+        Spinner formatSpinner = new Spinner(this);
+        formatSpinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, formats));
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(24, 8, 24, 8);
-        layout.addView(spinner);
+        TextView kindLabel = text("কী তৈরি করতে হবে", 14, Color.DKGRAY, true);
+        TextView formatLabel = text("কোন ফাইলে জমা হবে", 14, Color.DKGRAY, true);
+        layout.addView(kindLabel);
+        layout.addView(kindSpinner);
         layout.addView(request);
+        layout.addView(fileTitle);
+        layout.addView(formatLabel);
+        layout.addView(formatSpinner);
         new android.app.AlertDialog.Builder(this)
-                .setTitle("Study Material তৈরি")
+                .setTitle("SONU • কাজ তৈরি ও জমা")
                 .setView(layout)
-                .setPositiveButton("তৈরি করুন", (dialog, which) -> {
-                    selected[0] = spinner.getSelectedItemPosition();
+                .setPositiveButton("তৈরি করে Output-এ জমা দিন", (dialog, which) -> {
+                    int selectedKind = kindSpinner.getSelectedItemPosition();
+                    int selectedFormat = formatSpinner.getSelectedItemPosition();
                     String prompt = request.getText().toString().trim();
+                    String requestedTitle = fileTitle.getText().toString().trim();
                     if (prompt.isEmpty()) {
-                        Toast.makeText(this, "কী তৈরি করতে হবে লিখুন।", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, "কী কাজ করতে হবে লিখুন।", Toast.LENGTH_SHORT).show();
                         return;
                     }
+                    String finalTitle = requestedTitle.isEmpty()
+                            ? "SONU - " + labels[selectedKind] : requestedTitle;
                     JSONObject payload = new JSONObject();
                     try {
                         payload.put("request", prompt);
-                        payload.put("kind", kinds[selected[0]]);
-                        payload.put("title", "SONU - " + labels[selected[0]]);
+                        payload.put("kind", kinds[selectedKind]);
+                        payload.put("title", finalTitle);
                     } catch (Exception ignored) { }
-                    runKnowledgeRequest("/api/knowledge/create", payload, "বই থেকে শিক্ষাসামগ্রী তৈরি হচ্ছে...",
-                            result -> showKnowledgeResult(labels[selected[0]], result.optString("content", "")));
+                    if (status != null) status.setText("নির্দেশ অনুযায়ী কাজ তৈরি হচ্ছে...");
+                    runKnowledgeRequest("/api/knowledge/create", payload, "বই থেকে কাজ তৈরি হচ্ছে...",
+                            result -> {
+                                String material = result.optString("content", "").trim();
+                                if (material.isEmpty()) {
+                                    new android.app.AlertDialog.Builder(this).setTitle("কাজ তৈরি হয়নি")
+                                            .setMessage("Knowledge Base থেকে কোনো বিষয়বস্তু তৈরি হয়নি।")
+                                            .setPositiveButton("ঠিক আছে", null).show();
+                                    return;
+                                }
+                                saveStudyMaterialToOutput(result.optString("title", finalTitle),
+                                        material, extensions[selectedFormat], formats[selectedFormat]);
+                            });
                 })
                 .setNegativeButton("বাতিল", null)
                 .show();
+    }
+
+    private void saveStudyMaterialToOutput(String title, String content, String extension, String formatLabel) {
+        String saved = prefs.getString("knowledge_tree_uri", "");
+        if (saved.isEmpty()) {
+            Toast.makeText(this, "SONU Output ফোল্ডার নির্বাচন করা নেই।", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (status != null) status.setText("SONU Output-এ " + formatLabel + " ফাইল তৈরি হচ্ছে...");
+        new Thread(() -> {
+            try {
+                String savedFile = StudyMaterialExporter.export(this, Uri.parse(saved),
+                        title, content, extension);
+                runOnUiThread(() -> {
+                    if (status != null) status.setText("ফাইল SONU Output-এ সংরক্ষিত ও যাচাই করা হয়েছে");
+                    ScrollView preview = new ScrollView(this);
+                    TextView body = text(content, 15, Color.DKGRAY, false);
+                    body.setTextIsSelectable(true);
+                    body.setPadding(24, 18, 24, 18);
+                    preview.addView(body);
+                    new android.app.AlertDialog.Builder(this)
+                            .setTitle("কাজ সম্পন্ন • ফাইল জমা হয়েছে")
+                            .setMessage(savedFile + "\\nফোল্ডার: SONU Output\\nফরম্যাট: " + formatLabel)
+                            .setView(preview)
+                            .setPositiveButton("ঠিক আছে", null)
+                            .show();
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (status != null) status.setText("ফাইল সংরক্ষণ ব্যর্থ");
+                    new android.app.AlertDialog.Builder(this)
+                            .setTitle("ফাইল Output-এ জমা হয়নি")
+                            .setMessage((error.getMessage() == null ? "ফাইল তৈরি বা যাচাই করা যায়নি।" : error.getMessage())
+                                    + "\\n\\nতৈরি করা বিষয়বস্তু অ্যাপে দেখানো হবে।")
+                            .setPositiveButton("বিষয়বস্তু দেখুন", (dialog, which) -> showKnowledgeResult(title, content))
+                            .setNegativeButton("বন্ধ", null)
+                            .show();
+                });
+            }
+        }).start();
     }
 
     private void runKnowledgeRequest(String path, JSONObject payload, String progressText,
