@@ -1,6 +1,12 @@
 name: SONU Google News live integration
 
 on:
+  push:
+    branches: ["fix/google-news-serpapi"]
+    paths:
+      - "backend/google-news.js"
+      - "backend/test/google-news-live.integration.js"
+      - ".github/workflows/google-news-live.yml"
   workflow_dispatch:
     inputs:
       query:
