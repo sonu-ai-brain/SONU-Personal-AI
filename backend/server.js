@@ -10,6 +10,7 @@ import { GoogleGenAI } from '@google/genai';
 import { parseGoogleNewsResults } from './google-news.js';
 import { fetchOriginalPage, validatePublicWebUrl, newsArticleEligibility } from './news-page.js';
 import { readLimitedBody } from './http-body.js';
+import { mountKnowledgeRoutes } from './knowledge.js';
 
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1774,6 +1775,15 @@ function getClient() {
   client ??= new GoogleGenAI({ apiKey });
   return client;
 }
+mountKnowledgeRoutes(app, {
+  auth,
+  dbRequest,
+  ownerId: SONU_OWNER_ID,
+  supabaseUrl: SUPABASE_URL,
+  supabaseSecretKey: SUPABASE_SECRET_KEY,
+  getClient,
+  model: MODEL
+});
 function cleanMessages(arr) {
   if (!Array.isArray(arr)) return [];
   const out = [];
