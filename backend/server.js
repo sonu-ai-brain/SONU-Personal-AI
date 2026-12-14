@@ -10,7 +10,7 @@ import { GoogleGenAI } from '@google/genai';
 import { parseGoogleNewsResults } from './google-news.js';
 import { fetchOriginalPage, validatePublicWebUrl, newsArticleEligibility } from './news-page.js';
 import { readLimitedBody } from './http-body.js';
-import { mountKnowledgeRoutes, filterRelevantKnowledgeEvidence } from './knowledge.js';
+import { mountKnowledgeRoutes, expandKnowledgeQuery, filterRelevantKnowledgeEvidence } from './knowledge.js';
 
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
