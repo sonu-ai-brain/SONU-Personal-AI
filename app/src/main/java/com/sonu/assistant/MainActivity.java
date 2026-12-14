@@ -1042,12 +1042,13 @@ public class MainActivity extends Activity {
 
     private String chooseChatExportFormat(String question, String answer) {
         String q = String.valueOf(question).toLowerCase(Locale.ROOT);
-        if (q.contains(".tex") || q.contains("latex source") || q.contains("latex কোড") || q.contains("ল্যাটেক্স সোর্স")) return "tex";
+        // An explicitly named output format always wins over content-based auto-detection.
         if (q.contains(".pdf") || q.contains("pdf") || q.contains("পিডিএফ")) return "pdf";
         if (q.contains(".docx") || q.contains("docx") || q.contains("word ফাইল") || q.contains("ওয়ার্ড ফাইল") || q.contains("ওয়ার্ড ফাইল")) return "docx";
         if (q.contains(".txt") || q.contains("txt") || q.contains("টেক্সট ফাইল")) return "txt";
         if (q.contains(".png") || q.contains("png")) return "png";
         if (q.contains(".jpg") || q.contains("jpg") || q.contains("jpeg")) return "jpg";
+        if (q.contains(".tex") || q.contains("latex source") || q.contains("latex কোড") || q.contains("ল্যাটেক্স সোর্স")) return "tex";
         String a = String.valueOf(answer).toLowerCase(Locale.ROOT);
         if (a.contains("\\documentclass") || a.contains("\\begin{document}") || a.contains("```latex") || a.contains("```tex")) return "tex";
         if (q.contains("রিপোর্ট") || q.contains("প্রতিবেদন") || q.contains("আবেদনপত্র") || q.contains("প্রস্তাবনা") || q.contains("প্রিন্ট করার")) return "pdf";
