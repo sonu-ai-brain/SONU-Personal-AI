@@ -12,6 +12,7 @@
   "dependencies": {
     "express": "^4.21.2",
     "dotenv": "^16.4.7",
-    "@google/genai": "^1.30.0"
+    "@google/genai": "^1.30.0",
+    "pdfjs-dist": "^4.10.38"
   }
 }

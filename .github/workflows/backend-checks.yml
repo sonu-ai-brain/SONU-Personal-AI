@@ -27,6 +27,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "20"
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm install --ignore-scripts --no-audit --no-fund
       - name: Check backend JavaScript syntax
         run: |
           node --check backend/server.js
@@ -60,6 +63,8 @@ jobs:
             ['every redirect is revalidated', page.includes('validatePublicWebUrl(current, lookup)')],
             ['production Article/date eligibility is exported', page.includes('export function newsArticleEligibility')],
             ['Reader proxy requires explicit date metadata', page.includes("readerPublishedAtExplicit === true")],
+            ['bounded PDF text extraction is available', page.includes('extractPdfEvidence') && page.includes('pdfjs-dist')],
+            ['HTTP 403 fallback verifies same-publisher AMP', source.includes('findPublisherAmpAlternative') && source.includes('publisherAlternateVerified')],
             ['news rejection diagnostics retained', source.includes('news_page_rejected')],
             ['Bing provider retained', source.includes("'Bing'")],
             ['Google provider retained', source.includes("provider === 'Google'")]
