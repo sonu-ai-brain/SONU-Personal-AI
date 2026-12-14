@@ -2,7 +2,11 @@ plugins {
     id 'com.android.application'
 }
 
-dependencies {\n    implementation 'androidx.documentfile:documentfile:1.0.1'\n}\n\nandroid {
+dependencies {
+    implementation 'androidx.documentfile:documentfile:1.0.1'
+}
+
+android {
     namespace 'com.sonu.assistant'
     compileSdk 35
 
