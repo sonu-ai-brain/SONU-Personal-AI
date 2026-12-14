@@ -63,7 +63,7 @@ const KNOWLEDGE_QUERY_STOP_WORDS = new Set([
 
 export function filterRelevantKnowledgeEvidence(query, rows) {
   if (!Array.isArray(rows) || !rows.length) return [];
-  const terms = [...new Set((String(query || '').toLocaleLowerCase().match(/[a-z0-9_]{3,}|[\\u0980-\\u09ff]{2,}/g) || [])
+  const terms = [...new Set((String(query || '').toLocaleLowerCase().match(/[a-z0-9_]{3,}|[\u0980-\u09ff]{2,}/g) || [])
     .filter(term => !KNOWLEDGE_QUERY_STOP_WORDS.has(term)))];
   if (!terms.length) return [];
   return rows.filter(row => {
