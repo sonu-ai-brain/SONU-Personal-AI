@@ -1137,15 +1137,17 @@ public class MainActivity extends Activity {
 
     private void openWebUrl(String url, String label) {
         try {
+            // Android 11+ package visibility can make resolveActivity() return null
+            // unless a matching VIEW intent is declared in <queries>. Launch the
+            // HTTPS URL directly and let Android resolve the user's chosen browser.
             Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-            if (intent.resolveActivity(getPackageManager()) == null) {
-                appendChat("সোনু", "কোনো উপযুক্ত ব্রাউজার পাওয়া যায়নি।");
-                return;
-            }
+            intent.addCategory(Intent.CATEGORY_BROWSABLE);
             startActivity(intent);
             String answer = label + "-এর সার্চ ফলাফল খোলা হচ্ছে।";
             appendChat("সোনু", answer);
             addMessage("assistant", answer);
+        } catch (android.content.ActivityNotFoundException e) {
+            appendChat("সোনু", "কোনো ব্রাউজার দিয়ে লিংকটি খোলা যাচ্ছে না। Chrome বা অন্য ব্রাউজার ইনস্টল/সক্রিয় করুন।");
         } catch (Exception e) {
             appendChat("সোনু", "দুঃখিত, সার্চ ফলাফল খোলা যায়নি।");
         }
