@@ -146,7 +146,7 @@ export function extractPageEvidence(html) {
 
 function parseExplicitPdfPublicationDate(text) {
   const month = '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)';
-  const datePattern = '(?:\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}[\\/. -]\\d{1,2}[\\/. -]\\d{2,4}|\\d{1,2}\\s+' + month + '\\s+\\d{4}|' + month + '\\s+\\d{1,2},?\\s+\\d{4})';
+  const datePattern = '(?:\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}[./ -]\\d{1,2}[./ -]\\d{2,4}|\\d{1,2}\\s+' + month + '\\s+\\d{4}|' + month + '\\s+\\d{1,2},?\\s+\\d{4})';
   const match = String(text || '').slice(0, 5000).match(new RegExp(
     '(?:published(?:\\s+on|\\s+date)?|publication\\s+date|date\\s+of\\s+publication|dated|প্রকাশের\\s+তারিখ|প্রকাশিত)\\s*[:：–-]?\\s*(' + datePattern + ')',
     'i'
@@ -158,9 +158,14 @@ function parseExplicitPdfPublicationDate(text) {
 
 export async function extractPdfEvidence(input, options = {}) {
   const bytes = Buffer.isBuffer(input) ? input : Buffer.from(input || '');
-  if (!bytes.length || bytes.length > (options.maxBytes || 1500000)) throw new Error('PDF ফাইল খালি অথবা নির্ধারিত আকারের চেয়ে বড়।');
+  if (!bytes.length || bytes.length > (options.maxBytes || 1500000)) {
+    throw new Error('PDF ফাইল খালি অথবা নির্ধারিত আকারের চেয়ে বড়।');
+  }
   const loadPdf = options.getDocument || getDocument;
-  const loadingTask = loadPdf({ data: new Uint8Array(bytes), useSystemFonts: true, isEvalSupported: false, disableFontFace: true, verbosity: 0 });
+  const loadingTask = loadPdf({
+    data: new Uint8Array(bytes), useSystemFonts: true,
+    isEvalSupported: false, disableFontFace: true, verbosity: 0
+  });
   try {
     const pdf = await loadingTask.promise;
     const pageLimit = Math.min(Number(pdf.numPages) || 0, options.maxPages || 8);
@@ -175,7 +180,7 @@ export async function extractPdfEvidence(input, options = {}) {
     const text = cleanSearchText(pageTexts.join(' ')).slice(0, 9000);
     const metadata = await pdf.getMetadata().catch(() => null);
     const metadataTitle = cleanSearchText(metadata?.info?.Title || '');
-    const firstLine = text.split(/(?<=[.!?])\\s+/).find(line => line.trim().length >= 8) || '';
+    const firstLine = text.split(/(?<=[.!?])\s+/).find(line => line.trim().length >= 8) || '';
     const pageTitle = (metadataTitle || firstLine).slice(0, 300);
     // PDF creation/modification metadata is deliberately NOT publication date evidence.
     const publishedAt = parseExplicitPdfPublicationDate(text);
@@ -289,12 +294,12 @@ export function newsArticleEligibility(page, prompt = '', options = {}) {
   const published = Date.parse(page.publishedAt);
   const age = now - published;
   const requestText = String(prompt || '');
-  const asksToday = /\\btoday\\b/i.test(requestText) || /আজ(?:কে|কের)?/i.test(requestText);
-  const explicitDays = requestText.match(/(?:গত|শেষের?|পূর্ববর্তী)\\s*(\\d{1,2}|[০-৯]{1,2})\\s*দিন|(?:last|past|previous)\\s*(\\d{1,2})\\s*days?/i);
+  const asksToday = /\btoday\b/i.test(requestText) || /আজ(?:কে|কের)?/i.test(requestText);
+  const explicitDays = requestText.match(/(?:গত|শেষের?|পূর্ববর্তী)\s*(\d{1,2}|[০-৯]{1,2})\s*দিন|(?:last|past|previous)\s*(\d{1,2})\s*days?/i);
   const bengaliDigits = value => String(value).replace(/[০-৯]/g, digit => '০১২৩৪৫৬৭৮৯'.indexOf(digit));
   const requestedDays = explicitDays
     ? Number(bengaliDigits(explicitDays[1] || explicitDays[2]))
-    : (/গত\\s*সপ্তাহ|last\\s+week/i.test(requestText) ? 7 : 14);
+    : (/গত\s*সপ্তাহ|last\s+week/i.test(requestText) ? 7 : 14);
   const boundedDays = Number.isInteger(requestedDays) && requestedDays >= 1 && requestedDays <= 90
     ? requestedDays : 14;
   const maxAge = asksToday ? 36 * 60 * 60 * 1000 : boundedDays * 24 * 60 * 60 * 1000;
