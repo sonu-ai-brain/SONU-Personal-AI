@@ -28,9 +28,12 @@ final class StudyMaterialExporter {
                 "pdf".equals(ext) ? "application/pdf" :
                 "docx".equals(ext) ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" :
                 "png".equals(ext) ? "image/png" : "image/jpeg";
-        DocumentFile old = folder.findFile(name + "." + ext);
-        if (old != null) old.delete();
-        DocumentFile file = folder.createFile(mime, name + "." + ext);
+        String outputName = name;
+        int copy = 2;
+        while (folder.findFile(outputName + "." + ext) != null) {
+            outputName = name + " (" + copy++ + ")";
+        }
+        DocumentFile file = folder.createFile(mime, outputName + "." + ext);
         if (file == null) throw new Exception("ফাইল তৈরি করা যায়নি।");
         try (OutputStream out = context.getContentResolver().openOutputStream(file.getUri(), "w")) {
             if (out == null) throw new Exception("Output stream খোলা যায়নি।");
