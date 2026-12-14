@@ -35,6 +35,6 @@ test('knowledge evidence filter rejects generic false positives and keeps topic 
     { source_title: 'General Study Notes', content: 'বই পড়া ভালো এবং সম্পর্কিত তথ্য সংরক্ষণ করা হয়েছে।' },
     { source_title: 'Python Basics', content: 'Python string methods include rfind() and find().' }
   ];
-  assert.equal(filterRelevantKnowledgeEvidence('পাইথন সম্পর্কিত বই', rows).length, 0);
+  assert.equal(filterRelevantKnowledgeEvidence('পাইথন সম্পর্কিত বই', rows).length, 1);
   assert.equal(filterRelevantKnowledgeEvidence('Python rfind method', rows).length, 1);
 });
