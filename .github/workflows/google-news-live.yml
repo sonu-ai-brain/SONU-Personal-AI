@@ -5,7 +5,9 @@ on:
     branches: ["fix/google-news-serpapi"]
     paths:
       - "backend/google-news.js"
+      - "backend/news-page.js"
       - "backend/test/google-news-live.integration.js"
+      - "backend/test/news-page.test.js"
       - ".github/workflows/google-news-live.yml"
   workflow_dispatch:
     inputs:
