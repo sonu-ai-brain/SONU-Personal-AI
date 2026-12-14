@@ -18,11 +18,8 @@ final class StudyMaterialExporter {
     private StudyMaterialExporter() {}
 
     static String export(Context context, Uri treeUri, String title, String content, String format) throws Exception {
-        DocumentFile root = DocumentFile.fromTreeUri(context, treeUri);
-        if (root == null || !root.canWrite()) throw new Exception("SONU Output ফোল্ডারে লেখার অনুমতি নেই।");
-        DocumentFile folder = root.findFile(KnowledgeFolders.OUTPUT_NAME);
-        if (folder == null) folder = root.createDirectory(KnowledgeFolders.OUTPUT_NAME);
-        if (folder == null || !folder.isDirectory()) throw new Exception("SONU Output ফোল্ডার পাওয়া যায়নি।");
+        DocumentFile folder = KnowledgeFolders.validateSelectedFolder(
+                context, treeUri, KnowledgeFolders.OUTPUT_NAME, true);
         String name = safeName(title);
         String ext = format.toLowerCase(Locale.ROOT);
         String mime = ("txt".equals(ext) || "tex".equals(ext)) ? "text/plain" :
