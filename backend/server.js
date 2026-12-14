@@ -560,7 +560,7 @@ async function searchWithProvider(provider, query) {
       try {
         const target = new URL(String(item.link || ''));
         if (target.protocol !== 'https:' || !target.hostname || !item.title ||
-            /(^|\\.)translate\\.google(?:usercontent)?\\.com$/i.test(target.hostname)) return null;
+            /(^|\.)translate\.google(?:usercontent)?\.com$/i.test(target.hostname)) return null;
         const sourceName = typeof item.source === 'string'
           ? item.source
           : String(item.source?.name || '');
@@ -573,7 +573,7 @@ async function searchWithProvider(provider, query) {
         return {
           title: cleanSearchText(item.title).slice(0, 300),
           url: target.href,
-          domain: target.hostname.toLowerCase().replace(/^www\\./, ''),
+          domain: target.hostname.toLowerCase().replace(/^www\./, ''),
           snippet: snippet.slice(0, 700),
           newsSource: sourceName.slice(0, 180),
           newsDateHint: dateHint,
