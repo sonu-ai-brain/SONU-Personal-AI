@@ -1179,7 +1179,7 @@ function memorySearchTokens(value) {
     'the','and','for','with','from','that','this','what','when','where','how','why','are',
     'was','were','you','your','have','has','had','please','about','into'
   ]);
-  return new Set((String(value || '').toLocaleLowerCase('bn').match(/[\p{L}\p{N}]{2,}/gu) || [])
+  return new Set((String(value || '').toLocaleLowerCase('bn').match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]{1,}/gu) || [])
     .filter(token => !stopWords.has(token)));
 }
 function retrieveRelevantMemories(memories, prompt, limit = 16) {
