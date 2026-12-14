@@ -1891,7 +1891,7 @@ app.post('/api/chat', auth, async (req, res) => {
     // Prefer the user's own Knowledge Base for study questions. Never mix web
     // results into an explicitly Knowledge-Base-only request.
     if (isStudyIntent(lastUserPrompt)) {
-      const asksKnowledge = /(knowledge\\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার)/i.test(lastUserPrompt);
+      const asksKnowledge = /(knowledge\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার)/i.test(lastUserPrompt);
       const inventoryIntent = asksKnowledge &&
         /(কোন কোন|কতগুলো|সবগুলো|তালিকা|নাম|সংরক্ষিত|ফাইল|বই|pdf)/i.test(lastUserPrompt);
       const knowledgeOnly = asksKnowledge &&
@@ -1908,9 +1908,9 @@ app.post('/api/chat', auth, async (req, res) => {
               ? sources.map((source, i) => (i + 1) + '. ' + (source.title || source.file_name || 'নামহীন') +
                 ' | ফাইল: ' + (source.file_name || 'নেই') + ' | ধরন: ' + source.source_type +
                 ' | অবস্থা: ' + source.status + ' | পৃষ্ঠা: ' + (source.total_pages ?? 0) +
-                ' | Chunk: ' + (source.chunk_count ?? 0)).join('\\n')
+                ' | Chunk: ' + (source.chunk_count ?? 0)).join('\n')
               : 'Knowledge Base-এ কোনো সংরক্ষিত ফাইল পাওয়া যায়নি।';
-            contents.push({ role: 'user', parts: [{ text: 'নিচে Supabase থেকে সরাসরি পাওয়া Knowledge Base-এর প্রকৃত ফাইল তালিকা। কেবল এই তথ্য ব্যবহার করবে; কোনো নাম বা সংখ্যা অনুমান করবে না.\\n' + inventory }] });
+            contents.push({ role: 'user', parts: [{ text: 'নিচে Supabase থেকে সরাসরি পাওয়া Knowledge Base-এর প্রকৃত ফাইল তালিকা। কেবল এই তথ্য ব্যবহার করবে; কোনো নাম বা সংখ্যা অনুমান করবে না.\n' + inventory }] });
             console.info('[SONU-CHAT] knowledge_inventory_loaded', JSON.stringify({ requestId, count: sources.length }));
           } else {
             const rows = await dbRequest('rpc/sonu_search_knowledge', 'POST', {}, {
@@ -1921,8 +1921,8 @@ app.post('/api/chat', auth, async (req, res) => {
               const kbContext = knowledgeEvidence.map((row, i) =>
                 (i + 1) + '. উৎস: ' + (row.file_name || row.source_title || 'অজানা') +
                 (row.page_number !== null && row.page_number !== undefined ? ' | পৃষ্ঠা: ' + row.page_number : '') +
-                '\\n' + String(row.content || '')).join('\\n\\n');
-              contents.push({ role: 'user', parts: [{ text: 'নিচের অংশগুলো ব্যবহারকারীর Knowledge Base থেকে সরাসরি এসেছে। এগুলোই প্রধান প্রমাণ। উৎসে উত্তর না থাকলে তা স্পষ্ট বলবে; বাইরের তথ্যকে Knowledge Base-এর তথ্য হিসেবে দেখাবে না.\\n\\n' + kbContext }] });
+                '\n' + String(row.content || '')).join('\n\n');
+              contents.push({ role: 'user', parts: [{ text: 'নিচের অংশগুলো ব্যবহারকারীর Knowledge Base থেকে সরাসরি এসেছে। এগুলোই প্রধান প্রমাণ। উৎসে উত্তর না থাকলে তা স্পষ্ট বলবে; বাইরের তথ্যকে Knowledge Base-এর তথ্য হিসেবে দেখাবে না.\n\n' + kbContext }] });
               console.info('[SONU-CHAT] knowledge_evidence_loaded', JSON.stringify({ requestId, count: knowledgeEvidence.length }));
             }
           }
@@ -1939,7 +1939,7 @@ app.post('/api/chat', auth, async (req, res) => {
         let studyEvidence;
         try { studyEvidence = await runTool('search_web', { queries: studyQueries }, lastUserPrompt); }
         catch (error) { studyEvidence = 'শিক্ষামূলক ওয়েব অনুসন্ধান সম্পন্ন করা যায়নি: ' + String(error?.message || error); }
-        contents.push({ role: 'user', parts: [{ text: 'নিচে শিক্ষামূলক প্রশ্নের জন্য স্বয়ংক্রিয় ওয়েব অনুসন্ধানের ফল। এগুলো Knowledge Base-এর তথ্য নয়; উৎস যাচাই করে উত্তর দাও।\\n\\n' + String(studyEvidence) }] });
+        contents.push({ role: 'user', parts: [{ text: 'নিচে শিক্ষামূলক প্রশ্নের জন্য স্বয়ংক্রিয় ওয়েব অনুসন্ধানের ফল। এগুলো Knowledge Base-এর তথ্য নয়; উৎস যাচাই করে উত্তর দাও।\n\n' + String(studyEvidence) }] });
       } else if (!inventoryIntent && !knowledgeEvidence.length && knowledgeOnly) {
         contents.push({ role: 'user', parts: [{ text: 'ব্যবহারকারী কেবল নিজের Knowledge Base-এর তথ্য চেয়েছেন। প্রাসঙ্গিক সংরক্ষিত তথ্য পাওয়া যায়নি। ওয়েব বা সাধারণ জ্ঞান থেকে উত্তর বানাবে না; এই সীমাবদ্ধতা স্পষ্টভাবে জানাবে।' }] });
       }
