@@ -1914,7 +1914,7 @@ app.post('/api/chat', auth, async (req, res) => {
             console.info('[SONU-CHAT] knowledge_inventory_loaded', JSON.stringify({ requestId, count: sources.length }));
           } else {
             const rows = await dbRequest('rpc/sonu_search_knowledge', 'POST', {}, {
-              query_text: String(lastUserPrompt || '').slice(0, 500), match_count: 20, filter_owner_id: SONU_OWNER_ID
+              query_text: expandKnowledgeQuery(lastUserPrompt).slice(0, 500), match_count: 20, filter_owner_id: SONU_OWNER_ID
             });
             knowledgeEvidence = filterRelevantKnowledgeEvidence(lastUserPrompt, rows);
             if (knowledgeEvidence.length) {
