@@ -1381,19 +1381,24 @@ public class MainActivity extends Activity {
 
     private void showKnowledgeMenu() {
         String saved = prefs.getString("knowledge_tree_uri", "");
+        if (saved.isEmpty()) {
+            // Keep the first-time setup simple: Android dialogs do not reliably
+            // display both a message and a choice list on every device skin.
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("SONU Knowledge Base")
+                    .setMessage("প্রথমে ফোনের একটি Documents ফোল্ডার নির্বাচন করুন। SONU সেখানে SONU Input ও SONU Output তৈরি করবে।")
+                    .setPositiveButton("ফোল্ডার নির্বাচন", (dialog, which) -> launchKnowledgeFolderPicker())
+                    .setNegativeButton("বন্ধ করুন", null)
+                    .show();
+            return;
+        }
+
         String[] choices = {"ফোনের ফোল্ডার নির্বাচন / পরিবর্তন", "SONU Input থেকে বই ও ফাইল পড়ুন", "বই থেকে প্রশ্ন করুন", "নোট / প্রশ্নপত্র / MCQ তৈরি করুন"};
         new android.app.AlertDialog.Builder(this)
                 .setTitle("SONU Knowledge Base")
-                .setMessage(saved.isEmpty()
-                        ? "প্রথমে ফোনের একটি Documents ফোল্ডার নির্বাচন করুন। SONU সেখানে SONU Input ও SONU Output তৈরি করবে।"
-                        : "SONU Input থেকে PDF, DOCX, TXT, HTML, JPG ও PNG ফাইল পড়ে Cloud Knowledge Base-এ সংরক্ষণ করা যাবে।")
                 .setItems(choices, (dialog, which) -> {
-                    if (which == 0 || saved.isEmpty()) {
-                        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
-                        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION |
-                                Intent.FLAG_GRANT_WRITE_URI_PERMISSION |
-                                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-                        startActivityForResult(intent, KNOWLEDGE_FOLDER_PICKER);
+                    if (which == 0) {
+                        launchKnowledgeFolderPicker();
                     } else if (which == 1) {
                         readKnowledgeInputFolder();
                     } else if (which == 2) {
@@ -1404,6 +1409,28 @@ public class MainActivity extends Activity {
                 })
                 .setNegativeButton("বন্ধ", null)
                 .show();
+    }
+
+    private void launchKnowledgeFolderPicker() {
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION |
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION |
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            startActivityForResult(intent, KNOWLEDGE_FOLDER_PICKER);
+        } catch (android.content.ActivityNotFoundException | SecurityException error) {
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("ফোল্ডার নির্বাচন খোলা যায়নি")
+                    .setMessage(error.getMessage() == null ? "এই ফোনে Android ফোল্ডার নির্বাচন ব্যবস্থা চালু করা যায়নি।" : error.getMessage())
+                    .setPositiveButton("ঠিক আছে", null)
+                    .show();
+        } catch (Exception error) {
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("সমস্যা হয়েছে")
+                    .setMessage(error.getMessage() == null ? "ফোল্ডার নির্বাচন চালু করা যায়নি।" : error.getMessage())
+                    .setPositiveButton("ঠিক আছে", null)
+                    .show();
+        }
     }
 
     private void readKnowledgeInputFolder() {
