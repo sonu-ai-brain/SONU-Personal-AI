@@ -1004,7 +1004,10 @@ public class MainActivity extends Activity {
         else if (q.contains("ক্যামেরা") || q.contains("camera") || q.contains("ছবি তুল")) target = "camera";
         else if (q.contains("ক্যালকুলেটর") || q.contains("calculator")) target = "calculator";
         else if (q.contains("সেটিংস") || q.contains("settings")) target = "settings";
-        else if (q.contains("ব্রাউজার") || q.contains("browser") || q.contains("ক্রোম") || q.contains("chrome") || q.contains("গুগল") || q.contains("google")) target = "browser";
+        else if (q.contains("ব্রাউজার") || q.contains("browser") || q.contains("ক্রোম") || q.contains("chrome") ||
+                ((q.contains("গুগল") || q.contains("google")) && wantsOpen) ||
+                ((q.matches(".*(গুগলে\\s*সার্চ|গুগল\\s*সার্চ|google\\s+search|search\\s+on\\s+google).*")) &&
+                        !q.matches(".*(লাইভ|ওয়েব|ওয়েব|খবর|news|প্রকাশক|যাচাই|গবেষণা|research).*"))) target = "browser";
         if (target == null) {
             if (q.contains("টর্চ") || q.contains("ফ্ল্যাশলাইট") || q.contains("flashlight") || q.contains("torch")) {
                 boolean turnOn = q.matches(".*(জ্বালাও|চালু|অন|on|জ্বলে).*");
