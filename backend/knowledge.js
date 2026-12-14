@@ -154,10 +154,19 @@ export function mountKnowledgeRoutes(app, { auth, dbRequest, ownerId, supabaseUr
   const storageHeaders = { apikey: supabaseSecretKey, Authorization: 'Bearer ' + supabaseSecretKey };
 
   async function storeSource({ title, fileName, mimeType, sourceType, sourceUrl, storagePath, checksum, pages, method }) {
-    const chunks = pages.flatMap(page => splitKnowledgeText(page.text, page.page_number));
+    // PostgreSQL text cannot contain U+0000. PDF.js may emit it for malformed
+    // or unusual embedded font mappings; remove NUL and unpaired UTF-16
+    // surrogates before chunking or calculating stored character counts.
+    const safePages = pages.map(page => ({
+      ...page,
+      text: String(page.text || '')
+        .replace(/\\u0000/g, '')
+        .replace(/[\\uD800-\\uDBFF](?![\\uDC00-\\uDFFF])|(?<![\\uD800-\\uDBFF])[\\uDC00-\\uDFFF]/g, '')
+    }));
+    const chunks = safePages.flatMap(page => splitKnowledgeText(page.text, page.page_number));
     if (!chunks.length) throw new Error('ফাইল থেকে কোনো পাঠযোগ্য লেখা পাওয়া যায়নি।');
     if (chunks.length > 5000) throw new Error('ফাইলটি অতিরিক্ত বড়; ছোট অধ্যায় বা ভাগে আপলোড করুন।');
-    const extractedChars = pages.reduce((n, page) => n + String(page.text || '').length, 0);
+    const extractedChars = safePages.reduce((n, page) => n + page.text.length, 0);
     if (extractedChars > MAX_TEXT_CHARS) throw new Error('পাঠযোগ্য লেখা ২ মিলিয়ন অক্ষরের বেশি। ছোট ভাগে আপলোড করুন।');
     const sourceRows = await dbRequest('sonu_knowledge_sources', 'POST', { select: '*' }, [{
       owner_id: ownerId, source_type: sourceType, title: String(title || fileName || 'Untitled').slice(0, 300),
