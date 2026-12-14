@@ -209,13 +209,55 @@ async function findPublisherAmpAlternative(rawUrl, sourceItem) {
   }
   return null;
 }
+function normalizePublisherUrl(rawUrl) {
+  try { const url = new URL(rawUrl); url.hash = ''; url.search = ''; url.pathname = url.pathname.replace(/\/$/, ''); return url.href.toLowerCase(); }
+  catch (_) { return ''; }
+}
+function publisherTitleSimilarity(left, right) {
+  const tokens = value => new Set(String(value || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').split(/\s+/).filter(token => token.length > 2));
+  const a = tokens(left), b = tokens(right);
+  if (!a.size || !b.size) return 0;
+  let overlap = 0;
+  for (const token of a) if (b.has(token)) overlap++;
+  return overlap / Math.max(a.size, b.size);
+}
+async function findPublisherAmpAlternative(rawUrl, sourceItem) {
+  const original = await validatePublicWebUrl(rawUrl);
+  const host = original.url.hostname.toLowerCase().replace(/^www\./, '');
+  const title = String(sourceItem?.title || '').trim();
+  if (!title || !host) return null;
+  const query = 'site:' + host + ' "' + title.slice(0, 160).replace(/["\\]/g, ' ') + '" AMP';
+  const providers = ['Bing'];
+  if (process.env.SERPAPI_API_KEY) providers.push('Google');
+  const outcomes = await Promise.allSettled(providers.map(provider => searchWithProvider(provider, query)));
+  const alternatives = outcomes.flatMap(outcome => outcome.status === 'fulfilled' ? outcome.value : [])
+    .filter(item => {
+      try {
+        const url = new URL(item.url);
+        return url.hostname.toLowerCase().replace(/^www\./, '') === host && item.url !== rawUrl &&
+          /(?:\/amp(?:\/|$)|[?&](?:amp|output)=amp|\.amp(?:\.html?)?$)/i.test(url.pathname + url.search);
+      } catch (_) { return false; }
+    }).slice(0, 3);
+  for (const candidate of alternatives) {
+    try {
+      const page = await fetchOriginalPage(candidate.url);
+      const canonical = page.canonicalUrl ? new URL(page.canonicalUrl, page.finalUrl).href : '';
+      const sameCanonical = !!canonical && normalizePublisherUrl(canonical) === normalizePublisherUrl(rawUrl);
+      const titleMatch = publisherTitleSimilarity(title, page.pageTitle) >= 0.65;
+      if (!page.isArticle || !page.publishedAt || (!sameCanonical && !titleMatch)) continue;
+      console.warn('[SONU-SEARCH] publisher_amp_fallback_success', JSON.stringify({ domain: host, alternateUrl: candidate.url, canonicalMatch: sameCanonical, titleMatch }));
+      return { ...page, extractionMethod: 'publisher_amp', publisherAlternateVerified: true };
+    } catch (_) {}
+  }
+  return null;
+}
 async function fetchPageWithFallback(rawUrl, sourceItem = {}) {
   try {
     return { ...(await fetchOriginalPage(rawUrl)), extractionMethod: 'direct' };
   } catch (directError) {
     let ampError = null;
-    // Respect publisher access controls: try only an indexed, same-publisher AMP URL
-    // and verify its canonical URL or title before accepting it as the same article.
+    // Respect publisher access controls: use only an indexed same-publisher AMP URL
+    // and verify its canonical URL or article title before accepting it as the same story.
     if (directError.status === 403) {
       try {
         const alternate = await findPublisherAmpAlternative(rawUrl, sourceItem);
@@ -238,15 +280,15 @@ async function fetchPageWithFallback(rawUrl, sourceItem = {}) {
     const content = await readLimitedBody(response, 1500000);
     const text = cleanSearchText(content).slice(0, 9000);
     if (text.length < 150) throw new Error('মূল পৃষ্ঠা ও বিকল্প পাঠ—দুটিই পর্যাপ্ত লেখা দেয়নি: ' + directError.message);
-    const titleHeader = content.match(/^Title:\\s*(.+)$/im);
-    const markdownHeading = content.match(/^#\\s+(.+)$/m);
+    const titleHeader = content.match(/^Title:\s*(.+)$/im);
+    const markdownHeading = content.match(/^#\s+(.+)$/m);
     const pageTitle = cleanSearchText(titleHeader?.[1] || markdownHeading?.[1] || '').slice(0, 300);
-    const publishedHeader = content.match(/^(?:Published Time|Published At|Date Published|Publication Date|Published|Date):\\s*(.+)$/im);
+    const publishedHeader = content.match(/^(?:Published Time|Published At|Date Published|Publication Date|Published|Date):\s*(.+)$/im);
     const parsedPublished = publishedHeader ? Date.parse(cleanSearchText(publishedHeader[1])) : NaN;
     const publishedAt = Number.isNaN(parsedPublished) ? '' : new Date(parsedPublished).toISOString();
     const readerArticleMetadata = !!(pageTitle && publishedAt && isLikelyNewsArticleUrl(original.href));
     console.warn('[SONU-SEARCH] page_read_fallback_success', JSON.stringify({
-      domain: original.hostname.toLowerCase().replace(/^www\\./, ''), method: 'jina_reader',
+      domain: original.hostname.toLowerCase().replace(/^www\./, ''), method: 'jina_reader',
       chars: text.length, titleFound: !!pageTitle, explicitPublishedDateFound: !!publishedAt,
       articleUrlShape: isLikelyNewsArticleUrl(original.href), originalHttpStatus: directError.status || null
     }));
