@@ -1381,7 +1381,7 @@ public class MainActivity extends Activity {
 
     private void showKnowledgeMenu() {
         String saved = prefs.getString("knowledge_tree_uri", "");
-        String[] choices = {"ফোনের ফোল্ডার নির্বাচন / পরিবর্তন", "SONU Input থেকে বই ও ফাইল পড়ুন"};
+        String[] choices = {"ফোনের ফোল্ডার নির্বাচন / পরিবর্তন", "SONU Input থেকে বই ও ফাইল পড়ুন", "বই থেকে প্রশ্ন করুন", "নোট / প্রশ্নপত্র / MCQ তৈরি করুন"};
         new android.app.AlertDialog.Builder(this)
                 .setTitle("SONU Knowledge Base")
                 .setMessage(saved.isEmpty()
@@ -1394,8 +1394,12 @@ public class MainActivity extends Activity {
                                 Intent.FLAG_GRANT_WRITE_URI_PERMISSION |
                                 Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
                         startActivityForResult(intent, KNOWLEDGE_FOLDER_PICKER);
-                    } else {
+                    } else if (which == 1) {
                         readKnowledgeInputFolder();
+                    } else if (which == 2) {
+                        askKnowledgeDialog();
+                    } else {
+                        createStudyMaterialDialog();
                     }
                 })
                 .setNegativeButton("বন্ধ", null)
@@ -1446,6 +1450,166 @@ public class MainActivity extends Activity {
                 });
             }
         }).start();
+    }
+
+
+    private void askKnowledgeDialog() {
+        EditText question = new EditText(this);
+        question.setHint("যেমন: সালোকসংশ্লেষণ কী?");
+        question.setMinLines(2);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("বই থেকে প্রশ্ন করুন")
+                .setView(question)
+                .setPositiveButton("উত্তর খুঁজুন", (dialog, which) -> {
+                    String value = question.getText().toString().trim();
+                    if (!value.isEmpty()) runKnowledgeRequest("/api/knowledge/ask",
+                            new JSONObject().put("question", value), "উত্তর খোঁজা হচ্ছে...",
+                            result -> showKnowledgeResult("বইয়ের ভিত্তিতে উত্তর", result.optString("answer", "উত্তর পাওয়া যায়নি।")));
+                })
+                .setNegativeButton("বাতিল", null)
+                .show();
+    }
+
+    private interface KnowledgeResultCallback {
+        void onResult(JSONObject result);
+    }
+
+    private void createStudyMaterialDialog() {
+        EditText request = new EditText(this);
+        request.setHint("কোন বই/অধ্যায় থেকে কী তৈরি হবে? যেমন: অধ্যায় ৩ থেকে ২০টি MCQ");
+        request.setMinLines(3);
+        String[] labels = {"পড়ার নোট", "পরীক্ষার প্রশ্নপত্র", "MCQ", "প্রশ্ন ও উত্তর", "সংজ্ঞা"};
+        String[] kinds = {"notes", "question_paper", "mcq", "qa", "definitions"};
+        final int[] selected = {0};
+        Spinner spinner = new Spinner(this);
+        spinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, labels));
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(24, 8, 24, 8);
+        layout.addView(spinner);
+        layout.addView(request);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Study Material তৈরি")
+                .setView(layout)
+                .setPositiveButton("তৈরি করুন", (dialog, which) -> {
+                    selected[0] = spinner.getSelectedItemPosition();
+                    String prompt = request.getText().toString().trim();
+                    if (prompt.isEmpty()) {
+                        Toast.makeText(this, "কী তৈরি করতে হবে লিখুন।", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    JSONObject payload = new JSONObject();
+                    try {
+                        payload.put("request", prompt);
+                        payload.put("kind", kinds[selected[0]]);
+                        payload.put("title", "SONU - " + labels[selected[0]]);
+                    } catch (Exception ignored) { }
+                    runKnowledgeRequest("/api/knowledge/create", payload, "বই থেকে শিক্ষাসামগ্রী তৈরি হচ্ছে...",
+                            result -> showKnowledgeResult(labels[selected[0]], result.optString("content", "")));
+                })
+                .setNegativeButton("বাতিল", null)
+                .show();
+    }
+
+    private void runKnowledgeRequest(String path, JSONObject payload, String progressText,
+                                     KnowledgeResultCallback callback) {
+        String base = prefs.getString("cloud_url", "").trim();
+        String key = prefs.getString("cloud_access_key", "");
+        if (base.isEmpty() || key.isEmpty()) {
+            Toast.makeText(this, "Cloud Backend URL ও ACCESS_KEY সেট করুন।", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (status != null) status.setText(progressText);
+        new Thread(() -> {
+            HttpURLConnection connection = null;
+            try {
+                URL url = new URL(base.replaceAll("/+$", "") + path);
+                connection = (HttpURLConnection) url.openConnection();
+                connection.setRequestMethod("POST");
+                connection.setConnectTimeout(20000);
+                connection.setReadTimeout(120000);
+                connection.setDoOutput(true);
+                connection.setRequestProperty("x-access-key", key);
+                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                byte[] body = payload.toString().getBytes(StandardCharsets.UTF_8);
+                connection.setFixedLengthStreamingMode(body.length);
+                try (OutputStream output = connection.getOutputStream()) { output.write(body); }
+                int code = connection.getResponseCode();
+                InputStream stream = code >= 200 && code < 300 ? connection.getInputStream() : connection.getErrorStream();
+                StringBuilder raw = new StringBuilder();
+                if (stream != null) try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) raw.append(line);
+                }
+                JSONObject result = new JSONObject(raw.toString());
+                if (code < 200 || code >= 300) throw new Exception(result.optString("error", "Knowledge request ব্যর্থ হয়েছে।"));
+                runOnUiThread(() -> {
+                    if (status != null) status.setText("Knowledge Base থেকে উত্তর পাওয়া গেছে");
+                    callback.onResult(result);
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (status != null) status.setText("Knowledge Base request ব্যর্থ");
+                    new android.app.AlertDialog.Builder(this).setTitle("সমস্যা হয়েছে")
+                            .setMessage(error.getMessage() == null ? "সার্ভারের উত্তর পাওয়া যায়নি।" : error.getMessage())
+                            .setPositiveButton("ঠিক আছে", null).show();
+                });
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        }).start();
+    }
+
+    private void showKnowledgeResult(String title, String content) {
+        if (content == null || content.trim().isEmpty()) content = "কোনো বিষয়বস্তু পাওয়া যায়নি।";
+        final String material = content;
+        ScrollView scrollView = new ScrollView(this);
+        TextView textView = new TextView(this);
+        textView.setText(material);
+        textView.setTextSize(16);
+        textView.setTextIsSelectable(true);
+        textView.setPadding(28, 20, 28, 20);
+        scrollView.addView(textView);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(scrollView)
+                .setPositiveButton("SONU Output-এ সংরক্ষণ", (dialog, which) -> chooseStudyExport(title, material))
+                .setNegativeButton("বন্ধ", null)
+                .show();
+    }
+
+    private void chooseStudyExport(String title, String content) {
+        String saved = prefs.getString("knowledge_tree_uri", "");
+        if (saved.isEmpty()) {
+            Toast.makeText(this, "আগে SONU Input/Output ফোল্ডার নির্বাচন করুন।", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String[] formats = {"PDF", "DOCX", "TXT", "JPG", "PNG"};
+        String[] extensions = {"pdf", "docx", "txt", "jpg", "png"};
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("কোন ফরম্যাটে সংরক্ষণ করবেন?")
+                .setItems(formats, (dialog, which) -> {
+                    if (status != null) status.setText("SONU Output-এ ফাইল তৈরি হচ্ছে...");
+                    new Thread(() -> {
+                        try {
+                            String savedFile = StudyMaterialExporter.export(this, Uri.parse(saved),
+                                    title, content, extensions[which]);
+                            runOnUiThread(() -> {
+                                if (status != null) status.setText("ফাইল SONU Output-এ সংরক্ষিত");
+                                new android.app.AlertDialog.Builder(this).setTitle("ফাইল তৈরি হয়েছে")
+                                        .setMessage(savedFile + "\\nSONU Output")
+                                        .setPositiveButton("ঠিক আছে", null).show();
+                            });
+                        } catch (Exception error) {
+                            runOnUiThread(() -> new android.app.AlertDialog.Builder(this)
+                                    .setTitle("ফাইল সংরক্ষণ ব্যর্থ")
+                                    .setMessage(error.getMessage() == null ? "ফাইল তৈরি করা যায়নি।" : error.getMessage())
+                                    .setPositiveButton("ঠিক আছে", null).show());
+                        }
+                    }).start();
+                })
+                .setNegativeButton("বাতিল", null)
+                .show();
     }
 
     private void showFacebookMenu() {
