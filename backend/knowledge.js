@@ -77,6 +77,14 @@ export function expandKnowledgeQuery(query) {
   return [...new Set([normalized, ...aliases])].filter(Boolean).join(' ');
 }
 
+export function isKnowledgeBaseIntent(prompt) {
+  return /(knowledge\\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার)/i.test(String(prompt || ''));
+}
+
+export function isKnowledgeInventoryIntent(prompt) {
+  return /কোন\\s*কোন|কি\\s*কি|কী\\s*কী|কতগুলো|সবগুলো|তালিকা|নাম|সংরক্ষিত|ফাইল|বই|pdf|ডকুমেন্ট|নথি|documents?/i.test(String(prompt || ''));
+}
+
 export function filterRelevantKnowledgeEvidence(query, rows) {
   if (!Array.isArray(rows) || !rows.length) return [];
   const terms = [...new Set((expandKnowledgeQuery(query).toLocaleLowerCase().match(/[a-z0-9_]{3,}|[\u0980-\u09ff]{2,}/g) || [])
