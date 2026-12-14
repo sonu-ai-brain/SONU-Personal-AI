@@ -61,9 +61,25 @@ const KNOWLEDGE_QUERY_STOP_WORDS = new Set([
   'আমার','তোমার','আপনার','কোন','কোনো','কোনটি','কোনগুলো','কত','কতগুলো','কি','কী','কেন','কিভাবে','কীভাবে','দাও','দেখাও','বল','বলো','করো','করুন','তৈরি','ব্যাখ্যা','সম্পর্কিত','সম্পর্কে','বিষয়ে','বিষয়','বই','বইগুলো','ফাইল','ফাইলগুলো','তথ্য','উত্তর','প্রশ্ন','থেকে','মধ্যে','জন্য','সব','সবগুলো','আমাকে','তোমাকে','জানাও','আছে','আছে কি','সংরক্ষিত','knowledge','base','pdf','list','all','stored','saved'
 ]);
 
+const KNOWLEDGE_QUERY_SYNONYMS = new Map([
+  ['পাইথন', ['python']],
+  ['জাভাস্ক্রিপ্ট', ['javascript']],
+  ['মেশিন লার্নিং', ['machine learning']]
+]);
+
+export function expandKnowledgeQuery(query) {
+  const normalized = String(query || '').trim();
+  const lower = normalized.toLocaleLowerCase();
+  const aliases = [];
+  for (const [term, equivalents] of KNOWLEDGE_QUERY_SYNONYMS) {
+    if (lower.includes(term)) aliases.push(...equivalents);
+  }
+  return [...new Set([normalized, ...aliases])].filter(Boolean).join(' ');
+}
+
 export function filterRelevantKnowledgeEvidence(query, rows) {
   if (!Array.isArray(rows) || !rows.length) return [];
-  const terms = [...new Set((String(query || '').toLocaleLowerCase().match(/[a-z0-9_]{3,}|[\u0980-\u09ff]{2,}/g) || [])
+  const terms = [...new Set((expandKnowledgeQuery(query).toLocaleLowerCase().match(/[a-z0-9_]{3,}|[\u0980-\u09ff]{2,}/g) || [])
     .filter(term => !KNOWLEDGE_QUERY_STOP_WORDS.has(term)))];
   if (!terms.length) return [];
   return rows.filter(row => {
