@@ -1462,9 +1462,16 @@ public class MainActivity extends Activity {
                 .setView(question)
                 .setPositiveButton("উত্তর খুঁজুন", (dialog, which) -> {
                     String value = question.getText().toString().trim();
-                    if (!value.isEmpty()) runKnowledgeRequest("/api/knowledge/ask",
-                            new JSONObject().put("question", value), "উত্তর খোঁজা হচ্ছে...",
-                            result -> showKnowledgeResult("বইয়ের ভিত্তিতে উত্তর", result.optString("answer", "উত্তর পাওয়া যায়নি।")));
+                    if (!value.isEmpty()) {
+                        JSONObject payload = new JSONObject();
+                        try { payload.put("question", value); }
+                        catch (JSONException error) {
+                            Toast.makeText(this, "প্রশ্ন প্রস্তুত করা যায়নি।", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        runKnowledgeRequest("/api/knowledge/ask", payload, "উত্তর খোঁজা হচ্ছে...",
+                                result -> showKnowledgeResult("বইয়ের ভিত্তিতে উত্তর", result.optString("answer", "উত্তর পাওয়া যায়নি।")));
+                    }
                 })
                 .setNegativeButton("বাতিল", null)
                 .show();
