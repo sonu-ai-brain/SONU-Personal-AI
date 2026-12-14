@@ -2,7 +2,6 @@ package com.sonu.assistant;
 
 import android.content.Context;
 import android.net.Uri;
-import android.provider.DocumentsContract;
 
 import androidx.documentfile.provider.DocumentFile;
 
@@ -49,30 +48,27 @@ final class KnowledgeFolders {
 
     private KnowledgeFolders() { }
 
-    static FolderPair ensureFolders(Context context, Uri treeUri) throws Exception {
-        DocumentFile root = DocumentFile.fromTreeUri(context, treeUri);
-        if (root == null || !root.canRead() || !root.canWrite()) {
-            throw new Exception("নির্বাচিত ফোল্ডারে পড়া ও লেখার অনুমতি নেই। Documents ফোল্ডার নির্বাচন করুন।");
+    static DocumentFile validateSelectedFolder(Context context, Uri treeUri,
+                                                String expectedName, boolean requireWrite) throws Exception {
+        DocumentFile folder = DocumentFile.fromTreeUri(context, treeUri);
+        if (folder == null || !folder.isDirectory() || !folder.canRead()) {
+            throw new Exception("নির্বাচিত ফোল্ডার পড়া যাচ্ছে না। সঠিক SONU ফোল্ডার নির্বাচন করুন।");
         }
-        DocumentFile input = findOrCreateDirectory(root, INPUT_NAME);
-        DocumentFile output = findOrCreateDirectory(root, OUTPUT_NAME);
-        if (input == null || output == null) {
-            throw new Exception("SONU Input / SONU Output ফোল্ডার তৈরি করা যায়নি। অন্য Documents ফোল্ডার নির্বাচন করুন।");
+        String actualName = folder.getName();
+        if (actualName == null || !expectedName.equalsIgnoreCase(actualName.trim())) {
+            throw new Exception("অনুগ্রহ করে ঠিক '" + expectedName + "' ফোল্ডারটিই নির্বাচন করুন। SONU কোনো ফোল্ডার তৈরি করবে না।");
         }
-        return new FolderPair(input, output);
-    }
-
-    private static DocumentFile findOrCreateDirectory(DocumentFile parent, String name) {
-        DocumentFile existing = parent.findFile(name);
-        if (existing != null) return existing.isDirectory() ? existing : null;
-        return parent.createDirectory(name);
+        if (requireWrite && !folder.canWrite()) {
+            throw new Exception("SONU Output ফোল্ডারে লেখার অনুমতি নেই। আবার Output ফোল্ডার নির্বাচন করুন।");
+        }
+        return folder;
     }
 
     static UploadReport uploadInput(Context context, Uri treeUri, String backendUrl,
                                     String accessKey, Progress progress) throws Exception {
-        FolderPair folders = ensureFolders(context, treeUri);
+        DocumentFile inputFolder = validateSelectedFolder(context, treeUri, INPUT_NAME, false);
         List<DocumentFile> files = new ArrayList<>();
-        collectSupportedFiles(folders.input, files);
+        collectSupportedFiles(inputFolder, files);
         UploadReport report = new UploadReport();
         report.found = files.size();
         int done = 0;
