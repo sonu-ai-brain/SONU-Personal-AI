@@ -1,6 +1,12 @@
 name: SONU Backend checks
 
 on:
+  push:
+    branches: ["fix/google-news-serpapi"]
+    paths:
+      - "backend/**"
+      - "render.yaml"
+      - ".github/workflows/backend-checks.yml"
   pull_request:
     branches: ["main"]
     paths:
