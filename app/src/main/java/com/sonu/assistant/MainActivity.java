@@ -1005,14 +1005,80 @@ public class MainActivity extends Activity {
             return;
         }
 
+        final boolean exportRequested = isChatExportRequest(question);
         new Thread(() -> {
             String answer = isSonuIdentityQuestion(question)
                     ? "আমার নাম সোনু। আমি আপনার ব্যক্তিগত বাংলা AI সহকারী।"
                     : askCloudOrLocal(requestHistory);
-            runOnUiThread(() -> finishReply(answer));
+            final String reply = answer;
+            runOnUiThread(() -> {
+                finishReply(reply);
+                if (exportRequested && !reply.startsWith("সার্ভার সংযোগ") &&
+                        !reply.startsWith("AI সার্ভার ত্রুটি")) {
+                    String extension = chooseChatExportFormat(question, reply);
+                    String content = extractExportContent(reply, extension);
+                    String title = "SONU - " + makeExportTitle(question);
+                    saveStudyMaterialToOutput(title, content, extension, extension.toUpperCase(Locale.ROOT));
+                }
+            });
         }).start();
     }
 
+    private boolean isChatExportRequest(String question) {
+        if (question == null) return false;
+        String q = question.toLowerCase(Locale.ROOT);
+        boolean action = q.contains("তৈরি কর") || q.contains("তৈরি করে") || q.contains("বানিয়ে দাও") ||
+                q.contains("বানিয়ে দাও") || q.contains("সংরক্ষণ কর") || q.contains("জমা কর") ||
+                q.contains("সেভ কর") || q.contains("ডাউনলোড কর") || q.contains("export") ||
+                q.contains("save as") || q.contains("save to") || q.contains("create file") ||
+                q.contains("create document") || q.contains("generate file") || q.contains("generate document");
+        boolean target = q.contains("ফাইল") || q.contains("ডকুমেন্ট") || q.contains("নথি") ||
+                q.contains("পিডিএফ") || q.contains("pdf") || q.contains("docx") || q.contains("word") ||
+                q.contains("txt") || q.contains("tex") || q.contains("latex") || q.contains("রিপোর্ট") ||
+                q.contains("প্রতিবেদন") || q.contains("আবেদনপত্র") || q.contains("প্রস্তাবনা") ||
+                q.contains("নোট") || q.contains("image file");
+        return action && target;
+    }
+
+    private String chooseChatExportFormat(String question, String answer) {
+        String q = String.valueOf(question).toLowerCase(Locale.ROOT);
+        if (q.contains(".tex") || q.contains("latex source") || q.contains("latex কোড") || q.contains("ল্যাটেক্স সোর্স")) return "tex";
+        if (q.contains(".pdf") || q.contains("pdf") || q.contains("পিডিএফ")) return "pdf";
+        if (q.contains(".docx") || q.contains("docx") || q.contains("word ফাইল") || q.contains("ওয়ার্ড ফাইল") || q.contains("ওয়ার্ড ফাইল")) return "docx";
+        if (q.contains(".txt") || q.contains("txt") || q.contains("টেক্সট ফাইল")) return "txt";
+        if (q.contains(".png") || q.contains("png")) return "png";
+        if (q.contains(".jpg") || q.contains("jpg") || q.contains("jpeg")) return "jpg";
+        String a = String.valueOf(answer).toLowerCase(Locale.ROOT);
+        if (a.contains("\\documentclass") || a.contains("\\begin{document}") || a.contains("```latex") || a.contains("```tex")) return "tex";
+        if (q.contains("রিপোর্ট") || q.contains("প্রতিবেদন") || q.contains("আবেদনপত্র") || q.contains("প্রস্তাবনা") || q.contains("প্রিন্ট করার")) return "pdf";
+        if (q.contains("editable") || q.contains("word document") || q.contains("সম্পাদনাযোগ্য")) return "docx";
+        return "txt";
+    }
+
+    private String extractExportContent(String answer, String extension) {
+        String value = String.valueOf(answer == null ? "" : answer).trim();
+        if ("tex".equals(extension)) {
+            for (String language : new String[]{"latex", "tex"}) {
+                String fence = "```" + language;
+                int start = value.indexOf(fence);
+                if (start >= 0) {
+                    int body = value.indexOf("\n", start + fence.length());
+                    int end = body < 0 ? -1 : value.indexOf("```", body + 1);
+                    if (body >= 0 && end > body) return value.substring(body + 1, end).trim();
+                }
+            }
+        }
+        return value;
+    }
+
+    private String makeExportTitle(String question) {
+        String value = String.valueOf(question == null ? "Chat Export" : question).trim();
+        String[] remove = {"ফাইল তৈরি করে", "ফাইল তৈরি কর", "ফাইলে জমা কর", "পিডিএফ করে দাও", "PDF করে দাও", "save as", "export", "ডকুমেন্ট বানাও"};
+        for (String word : remove) value = value.replace(word, " ");
+        value = value.replaceAll("[\\\\/:*?\"<>|\\r\\n]", "_").trim();
+        if (value.isEmpty()) value = "Chat Export";
+        return value.substring(0, Math.min(48, value.length()));
+    }
     // Safe, user-confirmed app launching and web searches.
     private boolean handleDeviceCommand(String question) {
         String q = question.toLowerCase(Locale.ROOT).trim();
