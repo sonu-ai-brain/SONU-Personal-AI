@@ -9,6 +9,7 @@ on:
       - "backend/test/google-news-live.integration.js"
       - "backend/test/news-page.test.js"
       - ".github/workflows/google-news-live.yml"
+      - "render.yaml"
   workflow_dispatch:
     inputs:
       query:
