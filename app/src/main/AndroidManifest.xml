@@ -15,6 +15,11 @@
         <package android:name="com.oneplus.calculator"/>
         <package android:name="com.sec.android.app.popupcalculator"/>
         <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <category android:name="android.intent.category.BROWSABLE"/>
+            <data android:scheme="https"/>
+        </intent>
+        <intent>
             <action android:name="android.intent.action.MAIN"/>
             <category android:name="android.intent.category.APP_CALCULATOR"/>
         </intent>
