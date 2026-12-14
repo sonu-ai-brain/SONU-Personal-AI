@@ -1036,7 +1036,9 @@ public class MainActivity extends Activity {
                 q.contains("পিডিএফ") || q.contains("pdf") || q.contains("docx") || q.contains("word") ||
                 q.contains("txt") || q.contains("tex") || q.contains("latex") || q.contains("রিপোর্ট") ||
                 q.contains("প্রতিবেদন") || q.contains("আবেদনপত্র") || q.contains("প্রস্তাবনা") ||
-                q.contains("নোট") || q.contains("image file");
+                q.contains("নোট") || q.contains("image file") || q.contains("পোস্টার") ||
+                q.contains("ছবি") || q.contains("ইমেজ") || q.contains("poster") ||
+                q.contains("image") || q.contains("picture");
         return action && target;
     }
 
@@ -1051,8 +1053,13 @@ public class MainActivity extends Activity {
         if (q.contains(".tex") || q.contains("latex source") || q.contains("latex কোড") || q.contains("ল্যাটেক্স সোর্স")) return "tex";
         String a = String.valueOf(answer).toLowerCase(Locale.ROOT);
         if (a.contains("\\documentclass") || a.contains("\\begin{document}") || a.contains("```latex") || a.contains("```tex")) return "tex";
-        if (q.contains("রিপোর্ট") || q.contains("প্রতিবেদন") || q.contains("আবেদনপত্র") || q.contains("প্রস্তাবনা") || q.contains("প্রিন্ট করার")) return "pdf";
-        if (q.contains("editable") || q.contains("word document") || q.contains("সম্পাদনাযোগ্য")) return "docx";
+        if (q.contains("পোস্টার") || q.contains("ছবি") || q.contains("ইমেজ") ||
+                q.contains("poster") || q.contains("image") || q.contains("picture")) return "png";
+        if (q.contains("রিপোর্ট") || q.contains("প্রতিবেদন") || q.contains("আবেদনপত্র") ||
+                q.contains("প্রস্তাবনা") || q.contains("প্রিন্ট করার")) return "pdf";
+        if (q.contains("editable") || q.contains("word document") || q.contains("সম্পাদনাযোগ্য") ||
+                q.contains("নোট") || q.contains("প্রশ্নপত্র") || q.contains("mcq") ||
+                q.contains("প্রশ্ন ও উত্তর") || q.contains("সংজ্ঞা")) return "docx";
         return "txt";
     }
 
@@ -1595,29 +1602,23 @@ public class MainActivity extends Activity {
         fileTitle.setHint("ফাইলের নাম (ঐচ্ছিক)");
         String[] labels = {"পড়ার নোট", "পরীক্ষার প্রশ্নপত্র", "MCQ", "প্রশ্ন ও উত্তর", "সংজ্ঞা"};
         String[] kinds = {"notes", "question_paper", "mcq", "qa", "definitions"};
-        String[] formats = {"PDF", "DOCX", "TXT", "JPG", "PNG"};
-        String[] extensions = {"pdf", "docx", "txt", "jpg", "png"};
         Spinner kindSpinner = new Spinner(this);
         kindSpinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, labels));
-        Spinner formatSpinner = new Spinner(this);
-        formatSpinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, formats));
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(24, 8, 24, 8);
         TextView kindLabel = text("কী তৈরি করতে হবে", 14, Color.DKGRAY, true);
-        TextView formatLabel = text("কোন ফাইলে জমা হবে", 14, Color.DKGRAY, true);
+        TextView autoFormatHint = text("ফাইলের ধরন SONU কাজ অনুযায়ী নিজে নির্বাচন করবে।", 12, Color.DKGRAY, false);
         layout.addView(kindLabel);
         layout.addView(kindSpinner);
         layout.addView(request);
         layout.addView(fileTitle);
-        layout.addView(formatLabel);
-        layout.addView(formatSpinner);
+        layout.addView(autoFormatHint);
         new android.app.AlertDialog.Builder(this)
                 .setTitle("SONU • কাজ তৈরি ও জমা")
                 .setView(layout)
                 .setPositiveButton("তৈরি করে Output-এ জমা দিন", (dialog, which) -> {
                     int selectedKind = kindSpinner.getSelectedItemPosition();
-                    int selectedFormat = formatSpinner.getSelectedItemPosition();
                     String prompt = request.getText().toString().trim();
                     String requestedTitle = fileTitle.getText().toString().trim();
                     if (prompt.isEmpty()) {
@@ -1642,8 +1643,9 @@ public class MainActivity extends Activity {
                                             .setPositiveButton("ঠিক আছে", null).show();
                                     return;
                                 }
+                                String selectedExtension = chooseChatExportFormat(prompt, material);
                                 saveStudyMaterialToOutput(result.optString("title", finalTitle),
-                                        material, extensions[selectedFormat], formats[selectedFormat]);
+                                        material, selectedExtension, selectedExtension.toUpperCase(Locale.ROOT));
                             });
                 })
                 .setNegativeButton("বাতিল", null)
