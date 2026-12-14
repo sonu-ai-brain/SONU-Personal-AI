@@ -1,7 +1,7 @@
 import express from 'express';
 import crypto from 'node:crypto';
 import path from 'node:path';
-import pdfParse from 'pdf-parse';
+import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import mammoth from 'mammoth';
 
 export const KNOWLEDGE_MAX_FILE_BYTES = 25 * 1024 * 1024;
@@ -71,26 +71,36 @@ function mimeForExtension(ext, supplied) {
 }
 
 async function extractPdf(buffer) {
-  const marker = '\n[[SONU_KNOWLEDGE_PAGE_BREAK]]\n';
-  const parsed = await pdfParse(buffer, {
-    max: 250,
-    pagerender: async page => {
+  const loadingTask = getDocument({
+    data: new Uint8Array(buffer),
+    useSystemFonts: true,
+    isEvalSupported: false,
+    disableFontFace: true,
+    verbosity: 0
+  });
+  const pdf = await loadingTask.promise;
+  try {
+    if (pdf.numPages > 250) throw new Error('PDF-এ ২৫০টির বেশি পৃষ্ঠা আছে। সম্পূর্ণতা নিশ্চিত করতে অধ্যায় ভাগ করে আপলোড করুন।');
+    const pages = [];
+    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+      const page = await pdf.getPage(pageNumber);
       const data = await page.getTextContent();
       let lastY = null;
       let output = '';
       for (const item of (data.items || [])) {
         if (!item.str) continue;
         const y = item.transform?.[5];
-        if (lastY !== null && y !== undefined && Math.abs(y - lastY) > 2) output += '\n';
+        if (lastY !== null && y !== undefined && Math.abs(y - lastY) > 2) output += '\\n';
         output += item.str + ' ';
         if (y !== undefined) lastY = y;
       }
-      return output.trim() + marker;
+      page.cleanup();
+      pages.push({ text: output.trim(), page_number: pageNumber });
     }
-  });
-  const pages = String(parsed.text || '').split(marker).map(x => x.trim());
-  const readable = pages.filter(Boolean);
-  return { pages: readable.map((text, i) => ({ text, page_number: i + 1 })), pageCount: Number(parsed.numpages || readable.length), method: 'pdf_text' };
+    return { pages, pageCount: pdf.numPages, method: 'pdf_text' };
+  } finally {
+    await pdf.destroy();
+  }
 }
 
 async function generateOcr(client, model, buffer, mimeType, instruction) {
@@ -118,7 +128,7 @@ async function extractFile(buffer, fileName, suppliedMime, getClient, model) {
   if (ext === '.pdf') {
     const parsed = await extractPdf(buffer);
     const chars = parsed.pages.reduce((n, p) => n + p.text.length, 0);
-    if (chars >= 60) return { ...parsed, mimeType };
+    if (chars >= 60 && parsed.pages.every(page => page.text.trim().length > 0)) return { ...parsed, pages: parsed.pages, mimeType };
     if (buffer.length > 10 * 1024 * 1024) throw new Error('স্ক্যান করা PDF OCR-এর জন্য ১০ MB-এর বেশি। ছোট ভাগে আপলোড করুন।');
     const ocr = await generateOcr(getClient?.(), model, buffer, 'application/pdf',
       'PDF-এর সব পৃষ্ঠা ক্রমানুসারে পড়ে সম্পূর্ণ দৃশ্যমান লেখা হুবহু লিখবে। প্রতিটি পৃষ্ঠা [পৃষ্ঠা N] দিয়ে শুরু করবে। কোনো লেখা অনুমান করবে না; অস্পষ্ট অংশ [অস্পষ্ট] লিখবে।');
@@ -127,8 +137,12 @@ async function extractFile(buffer, fileName, suppliedMime, getClient, model) {
     if (sections.length > 1) {
       for (let i = 1; i < sections.length; i += 2) pages.push({ page_number: Number(sections[i]) || pages.length + 1, text: sections[i + 1] || '' });
     }
-    return { pages: pages.length ? pages : [{ text: ocr, page_number: null }], pageCount: parsed.pageCount, method: 'pdf_ocr', mimeType };
+    if (pages.length !== parsed.pageCount || pages.some(page => !page.text.trim())) {
+      throw new Error('স্ক্যান করা PDF-এর সব পৃষ্ঠা OCR-এ যাচাই করা যায়নি। কোনো পৃষ্ঠা বাদ না দিতে ফাইলটি ছোট ভাগে দিন।');
+    }
+    return { pages, pageCount: parsed.pageCount, method: 'pdf_ocr', mimeType };
   }
+  if (buffer.length > 10 * 1024 * 1024) throw new Error('ছবির OCR-এর জন্য ফাইল ১০ MB-এর মধ্যে হতে হবে।');
   const ocr = await generateOcr(getClient?.(), model, buffer, mimeType,
     'ছবির সব দৃশ্যমান লেখা হুবহু পড়ে লিখবে। বাংলা ও ইংরেজি অক্ষর, শিরোনাম, তালিকা ও অনুচ্ছেদের বিন্যাস বজায় রাখবে। কোনো লেখা অনুমান করবে না; অস্পষ্ট অংশ [অস্পষ্ট] লিখবে।');
   return { pages: [{ text: ocr, page_number: 1 }], pageCount: 1, method: 'image_ocr', mimeType };
@@ -262,13 +276,14 @@ export function mountKnowledgeRoutes(app, { auth, dbRequest, ownerId, supabaseUr
       const rawUrl = String(req.body?.url || '').trim();
       if (!rawUrl || rawUrl.length > 2000) return res.status(400).json({ error: 'ওয়েবসাইট URL সঠিক নয়।' });
       const { fetchOriginalPage } = await import('./news-page.js');
-      const page = await fetchOriginalPage(rawUrl);
+      const page = await fetchOriginalPage(rawUrl, { maxBytes: 4 * 1024 * 1024, maxTextChars: MAX_TEXT_CHARS });
       const extractedText = String(page.text || '').trim();
       if (extractedText.length < 40) throw new Error('ওয়েবপেজে পর্যাপ্ত পাঠযোগ্য লেখা পাওয়া যায়নি।');
       const parsedUrl = new URL(page.finalUrl || rawUrl);
       const result = await storeSource({
         title: String(page.pageTitle || parsedUrl.hostname + parsedUrl.pathname).slice(0, 300),
         sourceType: 'url', sourceUrl: parsedUrl.href, mimeType: 'text/html',
+        checksum: crypto.createHash('sha256').update(parsedUrl.href + '\\n' + extractedText).digest('hex'),
         pages: [{ text: extractedText, page_number: null }], method: 'safe_public_web_page'
       });
       res.status(201).json({ ok: true, status: 'completed', ...result });
