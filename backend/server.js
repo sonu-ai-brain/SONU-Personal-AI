@@ -537,17 +537,68 @@ async function searchWithProvider(provider, query) {
     return results;
   }
 
-  const endpoints = provider === 'Google News'
-    ? ['https://news.google.com/rss/search?q=' + encodeURIComponent(query) + '&hl=bn&gl=IN&ceid=IN:bn']
-    : provider === 'DuckDuckGo'
-      ? [
-          'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query),
-          'https://lite.duckduckgo.com/lite/?q=' + encodeURIComponent(query)
-        ]
-      : [
-          'https://www.bing.com/search?format=rss&q=' + encodeURIComponent(query) + '&setlang=en-IN',
-          'https://www.bing.com/search?q=' + encodeURIComponent(query) + '&setlang=en-IN'
-        ];
+  if (provider === 'Google News') {
+    if (!process.env.SERPAPI_API_KEY) throw new Error('SERPAPI_API_KEY সেট করা নেই; structured Google News search unavailable.');
+    const endpoint = new URL('https://serpapi.com/search.json');
+    endpoint.searchParams.set('engine', 'google_news');
+    endpoint.searchParams.set('q', query);
+    endpoint.searchParams.set('api_key', process.env.SERPAPI_API_KEY);
+    endpoint.searchParams.set('gl', 'in');
+    endpoint.searchParams.set('hl', 'en');
+    endpoint.searchParams.set('google_domain', 'google.co.in');
+    const response = await fetch(endpoint, { headers, signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error('Google News via SerpApi HTTP ' + response.status);
+    const data = await response.json();
+    if (data.error) throw new Error('SerpApi Google News: ' + String(data.error).slice(0, 180));
+    const rows = [
+      ...(Array.isArray(data.news_results) ? data.news_results : []),
+      ...(Array.isArray(data.top_news) ? data.top_news.flatMap(group =>
+        Array.isArray(group.stories) ? group.stories : []
+      ) : [])
+    ];
+    const results = rows.map(item => {
+      try {
+        const target = new URL(String(item.link || ''));
+        if (target.protocol !== 'https:' || !target.hostname || !item.title ||
+            /(^|\\.)translate\\.google(?:usercontent)?\\.com$/i.test(target.hostname)) return null;
+        const sourceName = typeof item.source === 'string'
+          ? item.source
+          : String(item.source?.name || '');
+        const dateHint = String(item.published_at || item.iso_date || item.date || '').slice(0, 120);
+        const snippet = [
+          cleanSearchText(item.snippet || ''),
+          sourceName ? 'Publisher: ' + sourceName : '',
+          dateHint ? 'Google News date (unverified publisher metadata): ' + dateHint : ''
+        ].filter(Boolean).join(' | ');
+        return {
+          title: cleanSearchText(item.title).slice(0, 300),
+          url: target.href,
+          domain: target.hostname.toLowerCase().replace(/^www\\./, ''),
+          snippet: snippet.slice(0, 700),
+          newsSource: sourceName.slice(0, 180),
+          newsDateHint: dateHint,
+          foundBy: [query],
+          providers: ['Google News']
+        };
+      } catch (_) { return null; }
+    }).filter(Boolean);
+    if (!results.length) throw new Error('SerpApi Google News কোনো news_results ফেরত দেয়নি।');
+    console.log('[SONU-SEARCH] provider_success', JSON.stringify({
+      provider, host: 'serpapi.com', engine: 'google_news', status: response.status,
+      results: results.length, ms: Date.now() - startedAt
+    }));
+    return results;
+  }
+
+  const endpoints = provider === 'DuckDuckGo'
+    ? [
+        'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query),
+        'https://lite.duckduckgo.com/lite/?q=' + encodeURIComponent(query)
+      ]
+    : [
+        'https://www.bing.com/search?format=rss&q=' + encodeURIComponent(query) + '&setlang=en-IN',
+        'https://www.bing.com/search?q=' + encodeURIComponent(query) + '&setlang=en-IN'
+      ];
   const failures = [];
   for (const endpoint of endpoints) {
     try {
@@ -1037,7 +1088,33 @@ async function searchWeb(queriesInput, userPrompt = '') {
     'কারণ: ' + (p.readError || 'পাঠযোগ্য মূল লেখা পাওয়া যায়নি')
   ].join('\n')).join('\n\n');
 
-  console.log('[SONU-SEARCH] completed', JSON.stringify({ rawResults: rawCandidates.length, topicFilteredCandidates: candidates.length, rejectedByTopic, rejectedBySource, pagesAttempted: pages.length, readableCandidates: readable.length, newsEligiblePages: newsIntent ? eligiblePages.length : null, rejectedNewsPages: rejectedNewsPages.length, semanticallyRelevantPages: relevantReadable.length, rejectedBySemanticReview: irrelevantReadable, independentRelevantDomains: domains.length, ms: Date.now() - searchStartedAt }));
+  if (newsIntent) {
+    for (const item of rejectedNewsPages) {
+      console.warn('[SONU-SEARCH] news_page_rejected', JSON.stringify({
+        domain: item.page.domain,
+        title: String(item.page.pageTitle || item.page.title || '').slice(0, 140),
+        url: String(item.page.finalUrl || item.page.url || '').slice(0, 400),
+        extractionMethod: item.page.extractionMethod || 'unavailable',
+        pageReadable: !!item.page.read,
+        articleDetected: !!item.page.isArticle,
+        publisherDateFound: !!item.page.publishedAt,
+        googleNewsDateHintPresent: !!item.page.newsDateHint,
+        reason: item.reason
+      }));
+    }
+  }
+  console.log('[SONU-SEARCH] completed', JSON.stringify({
+    rawResults: rawCandidates.length, topicFilteredCandidates: candidates.length,
+    rejectedByTopic, rejectedBySource, pagesAttempted: pages.length,
+    readableCandidates: readable.length,
+    newsEligiblePages: newsIntent ? eligiblePages.length : null,
+    rejectedNewsPages: rejectedNewsPages.length,
+    semanticallyRelevantPages: relevantReadable.length,
+    rejectedBySemanticReview: irrelevantReadable,
+    independentRelevantDomains: domains.length,
+    newsSearchProvider: newsIntent ? (process.env.SERPAPI_API_KEY ? 'SerpApi google_news' : 'unavailable') : null,
+    ms: Date.now() - searchStartedAt
+  }));
   return [
     'সমন্বিত ওয়েব গবেষণার প্রমাণ (একাধিক সার্চ উৎস):',
     'ব্যবহৃত সার্চ প্রশ্ন: ' + queries.join(' || '),
