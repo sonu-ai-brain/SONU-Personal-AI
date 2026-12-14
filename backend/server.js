@@ -168,48 +168,6 @@ function cleanSearchText(value) {
     .replace(/\s+/g, ' ').trim();
 }
 function normalizePublisherUrl(rawUrl) {
-  try { const url = new URL(rawUrl); url.hash = ''; url.search = ''; url.pathname = url.pathname.replace(/\\/$/, ''); return url.href.toLowerCase(); }
-  catch (_) { return ''; }
-}
-function publisherTitleSimilarity(left, right) {
-  const tokens = value => new Set(String(value || '').toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, ' ').split(/\\s+/).filter(token => token.length > 2));
-  const a = tokens(left), b = tokens(right);
-  if (!a.size || !b.size) return 0;
-  let overlap = 0;
-  for (const token of a) if (b.has(token)) overlap++;
-  return overlap / Math.max(a.size, b.size);
-}
-async function findPublisherAmpAlternative(rawUrl, sourceItem) {
-  const original = await validatePublicWebUrl(rawUrl);
-  const host = original.url.hostname.toLowerCase().replace(/^www\\./, '');
-  const title = String(sourceItem?.title || '').trim();
-  if (!title || !host) return null;
-  const query = 'site:' + host + ' "' + title.slice(0, 160).replace(/["\\\\]/g, ' ') + '" AMP';
-  const providers = ['Bing'];
-  if (process.env.SERPAPI_API_KEY) providers.push('Google');
-  const outcomes = await Promise.allSettled(providers.map(provider => searchWithProvider(provider, query)));
-  const alternatives = outcomes.flatMap(outcome => outcome.status === 'fulfilled' ? outcome.value : [])
-    .filter(item => {
-      try {
-        const url = new URL(item.url);
-        return url.hostname.toLowerCase().replace(/^www\\./, '') === host && item.url !== rawUrl &&
-          /(?:\\/amp(?:\\/|$)|[?&](?:amp|output)=amp|\\.amp(?:\\.html?)?$)/i.test(url.pathname + url.search);
-      } catch (_) { return false; }
-    }).slice(0, 3);
-  for (const candidate of alternatives) {
-    try {
-      const page = await fetchOriginalPage(candidate.url);
-      const canonical = page.canonicalUrl ? new URL(page.canonicalUrl, page.finalUrl).href : '';
-      const sameCanonical = !!canonical && normalizePublisherUrl(canonical) === normalizePublisherUrl(rawUrl);
-      const titleMatch = publisherTitleSimilarity(title, page.pageTitle) >= 0.65;
-      if (!page.isArticle || !page.publishedAt || (!sameCanonical && !titleMatch)) continue;
-      console.warn('[SONU-SEARCH] publisher_amp_fallback_success', JSON.stringify({ domain: host, alternateUrl: candidate.url, canonicalMatch: sameCanonical, titleMatch }));
-      return { ...page, extractionMethod: 'publisher_amp', publisherAlternateVerified: true };
-    } catch (_) {}
-  }
-  return null;
-}
-function normalizePublisherUrl(rawUrl) {
   try { const url = new URL(rawUrl); url.hash = ''; url.search = ''; url.pathname = url.pathname.replace(/\/$/, ''); return url.href.toLowerCase(); }
   catch (_) { return ''; }
 }
