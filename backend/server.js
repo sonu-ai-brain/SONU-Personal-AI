@@ -9,6 +9,7 @@ import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 import { parseGoogleNewsResults } from './google-news.js';
 import { fetchOriginalPage, validatePublicWebUrl, newsArticleEligibility } from './news-page.js';
+import { readLimitedBody } from './http-body.js';
 
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
