@@ -8,6 +8,7 @@ import net from 'net';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 import { parseGoogleNewsResults } from './google-news.js';
+import { fetchOriginalPage, validatePublicWebUrl, newsArticleEligibility } from './news-page.js';
 
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -165,159 +166,6 @@ function cleanSearchText(value) {
     .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
     .replace(/\s+/g, ' ').trim();
 }
-function isPublicIPv4(address) {
-  const p = address.split('.').map(Number);
-  if (p.length !== 4 || p.some(n => !Number.isInteger(n) || n < 0 || n > 255)) return false;
-  const [a,b] = p;
-  if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
-  if (a === 100 && b >= 64 && b <= 127) return false;
-  if (a === 169 && b === 254) return false;
-  if (a === 172 && b >= 16 && b <= 31) return false;
-  if (a === 192 && (b === 0 || b === 168)) return false;
-  if (a === 198 && (b === 18 || b === 19 || b === 51)) return false;
-  if (a === 203 && b === 0) return false;
-  return true;
-}
-function isPublicAddress(address) {
-  const family = net.isIP(address);
-  if (family === 4) return isPublicIPv4(address);
-  if (family === 6) {
-    const normalized = address.toLowerCase();
-    return /^[23][0-9a-f]{3}:/.test(normalized) &&
-      !normalized.startsWith('2001:db8:') && !normalized.startsWith('2001:10:');
-  }
-  return false;
-}
-async function validatePublicWebUrl(rawUrl) {
-  let url;
-  try { url = new URL(rawUrl); } catch (_) { throw new Error('অবৈধ URL'); }
-  if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443')) {
-    throw new Error('শুধু নিরাপদ HTTPS ওয়েব ঠিকানা গ্রহণযোগ্য।');
-  }
-  const host = url.hostname.toLowerCase().replace(/\.$/, '');
-  if (!host || host === 'localhost' || host.endsWith('.localhost') ||
-      host.endsWith('.local') || host.endsWith('.internal') || net.isIP(host)) {
-    throw new Error('স্থানীয় বা IP-ভিত্তিক ঠিকানা গ্রহণযোগ্য নয়।');
-  }
-  const addresses = await dns.lookup(host, { all: true, verbatim: true });
-  if (!addresses.length || addresses.some(item => !isPublicAddress(item.address))) {
-    throw new Error('ওয়েব ঠিকানাটি পাবলিক সার্ভারে নির্দেশ করছে না।');
-  }
-  return url;
-}
-async function readLimitedBody(response, maxBytes) {
-  if (!response.body) return '';
-  const reader = response.body.getReader(), chunks = [];
-  let total = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > maxBytes) {
-      await reader.cancel().catch(() => {});
-      throw new Error('ওয়েবপেজ নির্ধারিত আকারের চেয়ে বড়।');
-    }
-    chunks.push(value);
-  }
-  const merged = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) { merged.set(chunk, offset); offset += chunk.byteLength; }
-  return new TextDecoder('utf-8').decode(merged);
-}
-function extractPageEvidence(html) {
-  const metaValues = [];
-  const metaPattern = /<meta\b[^>]*(?:property|name)\s*=\s*["']([^"']+)["'][^>]*content\s*=\s*["']([^"']+)["'][^>]*>/gi;
-  for (const m of html.matchAll(metaPattern)) metaValues.push([m[1].toLowerCase(), m[2]]);
-  const reverseMeta = /<meta\b[^>]*content\s*=\s*["']([^"']+)["'][^>]*(?:property|name)\s*=\s*["']([^"']+)["'][^>]*>/gi;
-  for (const m of html.matchAll(reverseMeta)) metaValues.push([m[2].toLowerCase(), m[1]]);
-
-  const jsonLdNodes = [];
-  for (const script of html.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
-    try {
-      const parsed = JSON.parse(script[1].replace(/^\s*<!--|-->\s*$/g, '').trim());
-      const visit = value => {
-        if (Array.isArray(value)) return value.forEach(visit);
-        if (!value || typeof value !== 'object') return;
-        jsonLdNodes.push(value);
-        if (value['@graph']) visit(value['@graph']);
-        if (value.mainEntity) visit(value.mainEntity);
-      };
-      visit(parsed);
-    } catch (_) {}
-  }
-  const articleNode = jsonLdNodes.find(node => {
-    const types = Array.isArray(node['@type']) ? node['@type'] : [node['@type'] || ''];
-    return types.some(type => /NewsArticle|Article|Report|BlogPosting/i.test(String(type)));
-  });
-  const articleTypes = articleNode
-    ? (Array.isArray(articleNode['@type']) ? articleNode['@type'] : [articleNode['@type']]).join(',')
-    : '';
-  const ogType = metaValues.find(([name]) => name === 'og:type')?.[1] || '';
-  const articlePublishedMeta = metaValues.some(([name]) => name === 'article:published_time');
-  let publishedAt = '';
-  const dateKeys = ['article:published_time','datepublished','date','pubdate','publishdate','parsely-pub-date','dc.date','dc.date.issued'];
-  const dateCandidates = [
-    ...dateKeys.map(key => metaValues.find(([name]) => name === key)?.[1] || ''),
-    articleNode?.datePublished || '',
-    articleNode?.dateCreated || ''
-  ];
-  const timeDate = html.match(/<time\b[^>]*datetime=["']([^"']+)["']/i)?.[1] || '';
-  dateCandidates.push(timeDate);
-  for (const candidate of dateCandidates) {
-    if (candidate && !Number.isNaN(Date.parse(candidate))) {
-      publishedAt = new Date(candidate).toISOString();
-      break;
-    }
-  }
-
-  const titleMatch = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
-  const title = titleMatch ? cleanSearchText(titleMatch[1]) : '';
-  const description = metaValues.find(([name]) => ['description','og:description','twitter:description'].includes(name))?.[1] || '';
-  const canonicalMatch = html.match(/<link\b[^>]*rel=["'][^"']*canonical[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>/i);
-  const canonicalReverse = html.match(/<link\b[^>]*href=["']([^"']+)["'][^>]*rel=["'][^"']*canonical[^"']*["'][^>]*>/i);
-  const canonicalUrl = canonicalMatch?.[1] || canonicalReverse?.[1] || '';
-  const hasArticleElement = /<article\b/i.test(html);
-  const isArticle = /article|newsarticle|blogposting|report/i.test(String(ogType) + ' ' + articleTypes) ||
-    articlePublishedMeta || !!articleNode || (hasArticleElement && !!publishedAt);
-  const mainMatch = html.match(/<(?:article|main)\b[^>]*>([\s\S]*?)<\/(?:article|main)>/i);
-  let content = mainMatch ? mainMatch[1] : html;
-  content = content.replace(/<(script|style|noscript|svg|nav|footer|header|aside|form|button|iframe)\b[\s\S]*?<\/\1>/gi, ' ')
-    .replace(/<(script|style|noscript|svg|nav|footer|header|aside|form|button|iframe)\b[^>]*\/?>/gi, ' ');
-  return {
-    pageTitle: title,
-    publishedAt,
-    isArticle,
-    articleType: String(ogType || articleTypes || '').slice(0, 120),
-    canonicalUrl: cleanSearchText(canonicalUrl).slice(0, 1000),
-    description: cleanSearchText(description).slice(0, 500),
-    text: cleanSearchText(content).slice(0, 9000)
-  };
-}
-async function fetchOriginalPage(rawUrl) {
-  let current = rawUrl;
-  for (let hop = 0; hop <= 3; hop++) {
-    const safeUrl = await validatePublicWebUrl(current);
-    const response = await fetch(safeUrl, {
-      redirect: 'manual',
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SONUAssistant/1.0)', 'Accept': 'text/html,application/xhtml+xml' },
-      signal: AbortSignal.timeout(12000)
-    });
-    if ([301,302,303,307,308].includes(response.status)) {
-      const location = response.headers.get('location');
-      if (!location || hop === 3) throw new Error('ওয়েবপেজের redirect সীমা অতিক্রম করেছে।');
-      current = new URL(location, safeUrl).href;
-      continue;
-    }
-    if (!response.ok) throw new Error('মূল পৃষ্ঠা HTTP ' + response.status);
-    if (!/text\/html|application\/xhtml\+xml/i.test(response.headers.get('content-type') || '')) {
-      throw new Error('লিংকটি HTML ওয়েবপেজ নয়।');
-    }
-    const html = await readLimitedBody(response, 1500000);
-    return { finalUrl: safeUrl.href, ...extractPageEvidence(html) };
-  }
-  throw new Error('মূল পৃষ্ঠা খোলা যায়নি।');
-}
-
 async function fetchPageWithFallback(rawUrl) {
   try {
     return { ...(await fetchOriginalPage(rawUrl)), extractionMethod: 'direct' };
@@ -835,23 +683,6 @@ function isLikelyNewsArticleUrl(rawUrl) {
     return segments.length >= 2 && (last.length >= 8 || /\d{4}/.test(path) || /\.html?$/.test(last));
   } catch (_) { return false; }
 }
-function newsArticleEligibility(page, prompt) {
-  if (!page.read) return { ok: false, reason: 'মূল পৃষ্ঠা বা বিকল্প পাঠ—কোনোটিই পড়া যায়নি।' };
-  const directEvidence = page.extractionMethod === 'direct';
-  const explicitReaderEvidence = page.extractionMethod === 'reader_proxy' && page.readerPublishedAtExplicit === true;
-  if (!directEvidence && !explicitReaderEvidence) return { ok: false, reason: 'সরাসরি পৃষ্ঠা বা বিকল্প Reader metadata-তে যাচাইযোগ্য প্রকাশ-তারিখ পাওয়া যায়নি।' };
-  if (!page.isArticle) return { ok: false, reason: 'পৃষ্ঠা Article/NewsArticle হিসেবে শনাক্ত হয়নি; সম্ভবত বিভাগ বা তালিকা পৃষ্ঠা।' };
-  if (!page.publishedAt || Number.isNaN(Date.parse(page.publishedAt))) return { ok: false, reason: 'প্রকাশকের পৃষ্ঠা বা স্পষ্ট Reader metadata-তে যাচাইযোগ্য প্রকাশের তারিখ পাওয়া যায়নি।' };
-  const published = Date.parse(page.publishedAt);
-  const age = Date.now() - published;
-  const promptText = String(prompt || '');
-  const asksToday = /\btoday\b/i.test(promptText) || /আজ(?:কে|কের)?/i.test(promptText);
-  const maxAge = asksToday ? 36 * 60 * 60 * 1000 : 14 * 24 * 60 * 60 * 1000;
-  if (age < -24 * 60 * 60 * 1000) return { ok: false, reason: 'প্রকাশের তারিখ ভবিষ্যতের; তারিখ যাচাই ব্যর্থ।' };
-  if (age > maxAge) return { ok: false, reason: 'প্রকাশের তারিখ নির্ধারিত সাম্প্রতিকতার সীমার বাইরে।' };
-  return { ok: true, reason: 'মূল Article পৃষ্ঠা ও প্রকাশের তারিখ যাচাই হয়েছে।' };
-}
-
 async function searchWeb(queriesInput, userPrompt = '') {
   const queries = (Array.isArray(queriesInput) ? queriesInput : [queriesInput])
     .map(q => String(q || '').trim().slice(0, 300)).filter(Boolean).slice(0, 4);
