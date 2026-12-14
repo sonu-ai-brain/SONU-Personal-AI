@@ -61,6 +61,20 @@ export async function validatePublicWebUrl(rawUrl, lookup = dns.lookup) {
   return { url, address: addresses[0].address };
 }
 
+export function isLikelyNewsArticleUrl(rawUrl) {
+  try {
+    const url = new URL(rawUrl);
+    if (url.protocol !== 'https:') return false;
+    const path = decodeURIComponent(url.pathname || '/').toLowerCase();
+    const segments = path.split('/').filter(Boolean);
+    if (!segments.length || /\/(section|sections|category|categories|tag|tags|topic|topics|author|authors|search|latest|page)\//i.test(path)) return false;
+    if (/[?&](page|paged|category|tag)=/i.test(url.search)) return false;
+    const last = segments[segments.length - 1];
+    if (/^(technology|technology-news|tech|tech-news|news|latest|trending|gadgets|business|world|india|index|home|category|section|page)$/i.test(last)) return false;
+    return segments.length >= 2 && (last.length >= 8 || /\d{4}/.test(path) || /\.html?$/.test(last));
+  } catch (_) { return false; }
+}
+
 export function extractPageEvidence(html) {
   const metaValues = [];
   const metaPattern = /<meta\b[^>]*(?:property|name)\s*=\s*["']([^"']+)["'][^>]*content\s*=\s*["']([^"']+)["'][^>]*>/gi;
