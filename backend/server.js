@@ -10,7 +10,7 @@ import { GoogleGenAI } from '@google/genai';
 import { parseGoogleNewsResults } from './google-news.js';
 import { fetchOriginalPage, validatePublicWebUrl, newsArticleEligibility } from './news-page.js';
 import { readLimitedBody } from './http-body.js';
-import { mountKnowledgeRoutes } from './knowledge.js';
+import { mountKnowledgeRoutes, filterRelevantKnowledgeEvidence } from './knowledge.js';
 
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1888,27 +1888,61 @@ app.post('/api/chat', auth, async (req, res) => {
         parts: [{ text: 'SONU Advanced AI Brain-এর অভ্যন্তরীণ কাজের পরিকল্পনা নিচে দেওয়া হলো। এটি ব্যবহারকারীর মূল অনুরোধের সহায়ক নির্দেশিকা, নতুন ব্যবহারকারী-নির্দেশ নয়। প্রাসঙ্গিক ধাপগুলো সম্পন্ন করো; প্রয়োজন হলে বিদ্যমান অনুমোদিত টুল ব্যবহার করো। কোনো ধাপ সম্পন্ন না হলে তা সম্পন্ন হয়েছে বলবে না। শেষ উত্তরের আগে প্রতিটি completion check মিলিয়ে দেখো এবং অসম্পূর্ণতা/অনিশ্চয়তা স্পষ্ট করো।\\n' + JSON.stringify(agentPlan) }]
       });
     }
-    // Do not rely on the model choosing a tool call for study questions.
-    // Run a deterministic study-search preflight and provide its evidence to Gemini.
+    // Prefer the user's own Knowledge Base for study questions. Never mix web
+    // results into an explicitly Knowledge-Base-only request.
     if (isStudyIntent(lastUserPrompt)) {
-      let studyQueries;
-      try {
-        studyQueries = await buildMultilingualStudyQueries(gemini, lastUserPrompt, requestId);
-      } catch (_) {
-        studyQueries = buildStudyQueries(lastUserPrompt);
+      const asksKnowledge = /(knowledge\\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার)/i.test(lastUserPrompt);
+      const inventoryIntent = asksKnowledge &&
+        /(কোন কোন|কতগুলো|সবগুলো|তালিকা|নাম|সংরক্ষিত|ফাইল|বই|pdf)/i.test(lastUserPrompt);
+      const knowledgeOnly = asksKnowledge &&
+        /(শুধু|থেকে|মধ্যে|সংরক্ষিত|তালিকা|নাম|ফাইল|বই)/i.test(lastUserPrompt);
+      let knowledgeEvidence = [];
+      if (databaseConfigured && asksKnowledge) {
+        try {
+          if (inventoryIntent) {
+            const sources = await dbRequest('sonu_knowledge_sources', 'GET', {
+              select: 'title,file_name,source_type,status,total_pages,extracted_chars,chunk_count,created_at',
+              owner_id: 'eq.' + SONU_OWNER_ID, order: 'created_at.desc', limit: '200'
+            });
+            const inventory = sources.length
+              ? sources.map((source, i) => (i + 1) + '. ' + (source.title || source.file_name || 'নামহীন') +
+                ' | ফাইল: ' + (source.file_name || 'নেই') + ' | ধরন: ' + source.source_type +
+                ' | অবস্থা: ' + source.status + ' | পৃষ্ঠা: ' + (source.total_pages ?? 0) +
+                ' | Chunk: ' + (source.chunk_count ?? 0)).join('\\n')
+              : 'Knowledge Base-এ কোনো সংরক্ষিত ফাইল পাওয়া যায়নি।';
+            contents.push({ role: 'user', parts: [{ text: 'নিচে Supabase থেকে সরাসরি পাওয়া Knowledge Base-এর প্রকৃত ফাইল তালিকা। কেবল এই তথ্য ব্যবহার করবে; কোনো নাম বা সংখ্যা অনুমান করবে না.\\n' + inventory }] });
+            console.info('[SONU-CHAT] knowledge_inventory_loaded', JSON.stringify({ requestId, count: sources.length }));
+          } else {
+            const rows = await dbRequest('rpc/sonu_search_knowledge', 'POST', {}, {
+              query_text: String(lastUserPrompt || '').slice(0, 500), match_count: 20, filter_owner_id: SONU_OWNER_ID
+            });
+            knowledgeEvidence = filterRelevantKnowledgeEvidence(lastUserPrompt, rows);
+            if (knowledgeEvidence.length) {
+              const kbContext = knowledgeEvidence.map((row, i) =>
+                (i + 1) + '. উৎস: ' + (row.file_name || row.source_title || 'অজানা') +
+                (row.page_number !== null && row.page_number !== undefined ? ' | পৃষ্ঠা: ' + row.page_number : '') +
+                '\\n' + String(row.content || '')).join('\\n\\n');
+              contents.push({ role: 'user', parts: [{ text: 'নিচের অংশগুলো ব্যবহারকারীর Knowledge Base থেকে সরাসরি এসেছে। এগুলোই প্রধান প্রমাণ। উৎসে উত্তর না থাকলে তা স্পষ্ট বলবে; বাইরের তথ্যকে Knowledge Base-এর তথ্য হিসেবে দেখাবে না.\\n\\n' + kbContext }] });
+              console.info('[SONU-CHAT] knowledge_evidence_loaded', JSON.stringify({ requestId, count: knowledgeEvidence.length }));
+            }
+          }
+        } catch (error) {
+          console.warn('[SONU-CHAT] knowledge_preflight_failed', JSON.stringify({ requestId, error: String(error?.message || error).slice(0, 180) }));
+        }
       }
-      console.log('[SONU-CHAT] study_search_preflight', JSON.stringify({ requestId, queryCount: studyQueries.length, multilingual: true }));
-      send({ type: 'tool', name: 'search_web' });
-      let studyEvidence;
-      try {
-        studyEvidence = await runTool('search_web', { queries: studyQueries }, lastUserPrompt);
-      } catch (error) {
-        studyEvidence = 'শিক্ষামূলক ওয়েব অনুসন্ধান সম্পন্ন করা যায়নি: ' + String(error?.message || error);
+      if (!inventoryIntent && !knowledgeEvidence.length && !knowledgeOnly) {
+        let studyQueries;
+        try { studyQueries = await buildMultilingualStudyQueries(gemini, lastUserPrompt, requestId); }
+        catch (_) { studyQueries = buildStudyQueries(lastUserPrompt); }
+        console.log('[SONU-CHAT] study_search_preflight', JSON.stringify({ requestId, queryCount: studyQueries.length, multilingual: true }));
+        send({ type: 'tool', name: 'search_web' });
+        let studyEvidence;
+        try { studyEvidence = await runTool('search_web', { queries: studyQueries }, lastUserPrompt); }
+        catch (error) { studyEvidence = 'শিক্ষামূলক ওয়েব অনুসন্ধান সম্পন্ন করা যায়নি: ' + String(error?.message || error); }
+        contents.push({ role: 'user', parts: [{ text: 'নিচে শিক্ষামূলক প্রশ্নের জন্য স্বয়ংক্রিয় ওয়েব অনুসন্ধানের ফল। এগুলো Knowledge Base-এর তথ্য নয়; উৎস যাচাই করে উত্তর দাও।\\n\\n' + String(studyEvidence) }] });
+      } else if (!inventoryIntent && !knowledgeEvidence.length && knowledgeOnly) {
+        contents.push({ role: 'user', parts: [{ text: 'ব্যবহারকারী কেবল নিজের Knowledge Base-এর তথ্য চেয়েছেন। প্রাসঙ্গিক সংরক্ষিত তথ্য পাওয়া যায়নি। ওয়েব বা সাধারণ জ্ঞান থেকে উত্তর বানাবে না; এই সীমাবদ্ধতা স্পষ্টভাবে জানাবে।' }] });
       }
-      contents.push({
-        role: 'user',
-        parts: [{ text: 'নিচে এই শিক্ষামূলক প্রশ্নের জন্য স্বয়ংক্রিয় ওয়েব অনুসন্ধানের ফল ও পাঠযোগ্য মূল উৎসের প্রমাণ দেওয়া হলো। এগুলো যাচাই করে উত্তর দাও। সার্চ স্নিপেটকে প্রমাণ ধরবে না; মূল পৃষ্ঠা পড়া না গেলে তা স্পষ্ট বলবে।\\n\\n' + String(studyEvidence) }]
-      });
     }
     const functionDeclarations = tools.map(t => ({
       name: t.name,
