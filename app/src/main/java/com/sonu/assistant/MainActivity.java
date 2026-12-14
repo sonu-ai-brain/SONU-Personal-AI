@@ -36,6 +36,7 @@ public class MainActivity extends Activity {
     private static final int VOICE = 12;
     private static final int NOTIFICATIONS = 13;
     private static final int CAMERA_PERMISSION = 14;
+    private static final int KNOWLEDGE_FOLDER_PICKER = 21;
     private static final int MAX_HISTORY = 8;
     private EditText input;
     private TextView chat, status, aiStatus;
@@ -806,7 +807,20 @@ public class MainActivity extends Activity {
 
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        // Voice results are now delivered by the in-app RecognitionListener.
+        if (requestCode == KNOWLEDGE_FOLDER_PICKER && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            Uri treeUri = data.getData();
+            try {
+                final int flags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                getContentResolver().takePersistableUriPermission(treeUri, flags);
+                KnowledgeFolders.ensureFolders(this, treeUri);
+                prefs.edit().putString("knowledge_tree_uri", treeUri.toString()).apply();
+                Toast.makeText(this, "SONU Input ও SONU Output ফোল্ডার তৈরি হয়েছে।", Toast.LENGTH_LONG).show();
+                showKnowledgeMenu();
+            } catch (Exception error) {
+                Toast.makeText(this, "ফোল্ডার প্রস্তুত করা যায়নি: " + error.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        }
+        // Voice results are delivered by the in-app RecognitionListener.
     }
 
     private void handleRecognizedSpeech(ArrayList<String> results) {
@@ -1354,14 +1368,85 @@ public class MainActivity extends Activity {
         }
     }
 
+
+    private void showKnowledgeMenu() {
+        String saved = prefs.getString("knowledge_tree_uri", "");
+        String[] choices = {"ফোনের ফোল্ডার নির্বাচন / পরিবর্তন", "SONU Input থেকে বই ও ফাইল পড়ুন"};
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("SONU Knowledge Base")
+                .setMessage(saved.isEmpty()
+                        ? "প্রথমে ফোনের একটি Documents ফোল্ডার নির্বাচন করুন। SONU সেখানে SONU Input ও SONU Output তৈরি করবে।"
+                        : "SONU Input থেকে PDF, DOCX, TXT, HTML, JPG ও PNG ফাইল পড়ে Cloud Knowledge Base-এ সংরক্ষণ করা যাবে।")
+                .setItems(choices, (dialog, which) -> {
+                    if (which == 0 || saved.isEmpty()) {
+                        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION |
+                                Intent.FLAG_GRANT_WRITE_URI_PERMISSION |
+                                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                        startActivityForResult(intent, KNOWLEDGE_FOLDER_PICKER);
+                    } else {
+                        readKnowledgeInputFolder();
+                    }
+                })
+                .setNegativeButton("বন্ধ", null)
+                .show();
+    }
+
+    private void readKnowledgeInputFolder() {
+        String saved = prefs.getString("knowledge_tree_uri", "");
+        String base = prefs.getString("cloud_url", "").trim();
+        String key = prefs.getString("cloud_access_key", "");
+        if (saved.isEmpty()) {
+            showKnowledgeMenu();
+            return;
+        }
+        if (base.isEmpty() || key.isEmpty()) {
+            Toast.makeText(this, "আগে Cloud Backend URL ও ACCESS_KEY সেট করুন।", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Uri treeUri = Uri.parse(saved);
+        status.setText("SONU Input ফোল্ডারের ফাইল খোঁজা হচ্ছে...");
+        new Thread(() -> {
+            try {
+                KnowledgeFolders.UploadReport report = KnowledgeFolders.uploadInput(
+                        this, treeUri, base, key,
+                        (done, total, name) -> runOnUiThread(() -> {
+                            if (status != null) status.setText("ফাইল পড়া হচ্ছে " + done + "/" + total + " • " + name);
+                        }));
+                runOnUiThread(() -> {
+                    if (status != null) status.setText("Knowledge Base import শেষ");
+                    StringBuilder message = new StringBuilder(report.summary());
+                    if (!report.errors.isEmpty()) {
+                        message.append("\\n\\nসমস্যা:\\n");
+                        for (String error : report.errors) message.append("• ").append(error).append("\\n");
+                    }
+                    new android.app.AlertDialog.Builder(this)
+                            .setTitle(report.failed == 0 ? "Import সম্পন্ন" : "Import আংশিক সম্পন্ন")
+                            .setMessage(message.toString())
+                            .setPositiveButton("ঠিক আছে", null)
+                            .show();
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (status != null) status.setText("Knowledge Base import ব্যর্থ");
+                    new android.app.AlertDialog.Builder(this)
+                            .setTitle("ফাইল পড়া যায়নি")
+                            .setMessage(error.getMessage() == null ? "ফোল্ডার পড়তে সমস্যা হয়েছে।" : error.getMessage())
+                            .setPositiveButton("ঠিক আছে", null).show();
+                });
+            }
+        }).start();
+    }
+
     private void showFacebookMenu() {
-        String[] choices = {"YouTube Channel যুক্ত করুন", "YouTube Analytics দেখুন", "Facebook Page যুক্ত করুন", "Facebook সংযোগের অবস্থা"};
+        String[] choices = {"জ্ঞান ভান্ডার • বই/ফাইল পড়ুন", "YouTube Channel যুক্ত করুন", "YouTube Analytics দেখুন", "Facebook Page যুক্ত করুন", "Facebook সংযোগের অবস্থা"};
         new android.app.AlertDialog.Builder(this)
                 .setTitle("SONU • YouTube ও Facebook")
                 .setItems(choices, (dialog, which) -> {
-                    if (which == 0) openYouTubeConnect();
-                    else if (which == 1) checkYouTubeAnalytics();
-                    else if (which == 2) openFacebookConnect("page");
+                    if (which == 0) showKnowledgeMenu();
+                    else if (which == 1) openYouTubeConnect();
+                    else if (which == 2) checkYouTubeAnalytics();
+                    else if (which == 3) openFacebookConnect("page");
                     else checkFacebookStatus();
                 })
                 .setNegativeButton("বন্ধ", null)
