@@ -24,7 +24,7 @@ final class StudyMaterialExporter {
         if (folder == null || !folder.isDirectory()) throw new Exception("SONU Output ফোল্ডার পাওয়া যায়নি।");
         String name = safeName(title);
         String ext = format.toLowerCase(Locale.ROOT);
-        String mime = "txt".equals(ext) ? "text/plain" :
+        String mime = ("txt".equals(ext) || "tex".equals(ext)) ? "text/plain" :
                 "pdf".equals(ext) ? "application/pdf" :
                 "docx".equals(ext) ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" :
                 "png".equals(ext) ? "image/png" : "image/jpeg";
@@ -38,11 +38,11 @@ final class StudyMaterialExporter {
         try (OutputStream out = context.getContentResolver().openOutputStream(file.getUri(), "w")) {
             if (out == null) throw new Exception("Output stream খোলা যায়নি।");
             switch (ext) {
-                case "txt": out.write(content.getBytes(StandardCharsets.UTF_8)); break;
+                case "txt": case "tex": out.write(content.getBytes(StandardCharsets.UTF_8)); break;
                 case "docx": writeDocx(out, name, content); break;
                 case "pdf": writePdf(out, name, content); break;
                 case "png": case "jpg": case "jpeg": writeImage(out, name, content, "png".equals(ext)); break;
-                default: throw new Exception("সমর্থিত ফরম্যাট: PDF, DOCX, TXT, JPG, PNG।");
+                default: throw new Exception("সমর্থিত ফরম্যাট: PDF, DOCX, TXT, TEX, JPG, PNG।");
             }
             out.flush();
         } catch (Exception error) {
