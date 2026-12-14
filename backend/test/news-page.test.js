@@ -101,7 +101,7 @@ test('rejects oversized responses, timeouts and non-HTML content from the bounde
   }), /সময়.*সীমা|সময়.*সীমা/);
   await assert.rejects(fetchOriginalPage('https://publisher.test/story', {
     lookup, requestPage: async () => ({ status: 200, headers: { 'content-type': 'application/pdf' }, body: '' })
-  }), /HTML ওয়েবপেজ নয়/);
+  }), /PDF ফাইল খালি|নির্ধারিত আকার/);
 });
 
 
