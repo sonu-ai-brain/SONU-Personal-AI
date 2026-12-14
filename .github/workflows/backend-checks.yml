@@ -40,7 +40,8 @@ jobs:
       - name: Test Google News parser behavior
         run: node --test backend/test/google-news.test.js
       - name: Test production publisher page logic
-        run: node --test backend/test/news-page.test.js
+        run: |
+          node --test backend/test/news-page.test.js
           node --test backend/test/http-body.test.js
       - name: Verify search integration guardrails
         run: |
