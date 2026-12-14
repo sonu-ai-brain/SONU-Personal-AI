@@ -226,8 +226,16 @@ export function newsArticleEligibility(page, prompt = '', options = {}) {
   }
   const published = Date.parse(page.publishedAt);
   const age = now - published;
-  const asksToday = /\btoday\b/i.test(String(prompt)) || /আজ(?:কে|কের)?/i.test(String(prompt));
-  const maxAge = asksToday ? 36 * 60 * 60 * 1000 : 14 * 24 * 60 * 60 * 1000;
+  const requestText = String(prompt || '');
+  const asksToday = /\\btoday\\b/i.test(requestText) || /আজ(?:কে|কের)?/i.test(requestText);
+  const explicitDays = requestText.match(/(?:গত|শেষের?|পূর্ববর্তী)\\s*(\\d{1,2}|[০-৯]{1,2})\\s*দিন|(?:last|past|previous)\\s*(\\d{1,2})\\s*days?/i);
+  const bengaliDigits = value => String(value).replace(/[০-৯]/g, digit => '০১২৩৪৫৬৭৮৯'.indexOf(digit));
+  const requestedDays = explicitDays
+    ? Number(bengaliDigits(explicitDays[1] || explicitDays[2]))
+    : (/গত\\s*সপ্তাহ|last\\s+week/i.test(requestText) ? 7 : 14);
+  const boundedDays = Number.isInteger(requestedDays) && requestedDays >= 1 && requestedDays <= 90
+    ? requestedDays : 14;
+  const maxAge = asksToday ? 36 * 60 * 60 * 1000 : boundedDays * 24 * 60 * 60 * 1000;
   if (age < -24 * 60 * 60 * 1000) return { ok: false, reason: 'প্রকাশের তারিখ ভবিষ্যতের; তারিখ যাচাই ব্যর্থ।' };
   if (age > maxAge) return { ok: false, reason: 'প্রকাশের তারিখ নির্ধারিত সাম্প্রতিকতার সীমার বাইরে।' };
   return { ok: true, reason: 'মূল Article পৃষ্ঠা ও প্রকাশের তারিখ যাচাই হয়েছে।' };
