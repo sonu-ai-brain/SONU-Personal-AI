@@ -4,7 +4,7 @@ export async function readLimitedBody(response, maxBytes) {
   }
 
   const contentLength = response.headers?.get?.('content-length') || '';
-  if (/^\\d+$/.test(contentLength) && Number(contentLength) > maxBytes) {
+  if (/^\d+$/.test(contentLength) && Number(contentLength) > maxBytes) {
     try { await response.body?.cancel(); } catch (_) {}
     throw new Error('Response body exceeds ' + maxBytes + ' bytes limit.');
   }
