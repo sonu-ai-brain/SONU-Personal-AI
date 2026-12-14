@@ -810,8 +810,18 @@ public class MainActivity extends Activity {
         if (requestCode == KNOWLEDGE_FOLDER_PICKER && resultCode == RESULT_OK && data != null && data.getData() != null) {
             Uri treeUri = data.getData();
             try {
-                final int flags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-                getContentResolver().takePersistableUriPermission(treeUri, flags);
+                final int grantedFlags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                if ((grantedFlags & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0 &&
+                        (grantedFlags & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0) {
+                    getContentResolver().takePersistableUriPermission(treeUri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                } else if ((grantedFlags & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) {
+                    getContentResolver().takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } else if ((grantedFlags & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0) {
+                    getContentResolver().takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                } else {
+                    throw new SecurityException("ফোল্ডার ব্যবহারের অনুমতি পাওয়া যায়নি।");
+                }
                 KnowledgeFolders.ensureFolders(this, treeUri);
                 prefs.edit().putString("knowledge_tree_uri", treeUri.toString()).apply();
                 Toast.makeText(this, "SONU Input ও SONU Output ফোল্ডার তৈরি হয়েছে।", Toast.LENGTH_LONG).show();
