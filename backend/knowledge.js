@@ -160,8 +160,8 @@ export function mountKnowledgeRoutes(app, { auth, dbRequest, ownerId, supabaseUr
     const safePages = pages.map(page => ({
       ...page,
       text: String(page.text || '')
-        .replace(/\\u0000/g, '')
-        .replace(/[\\uD800-\\uDBFF](?![\\uDC00-\\uDFFF])|(?<![\\uD800-\\uDBFF])[\\uDC00-\\uDFFF]/g, '')
+        .replace(/\u0000/g, '')
+        .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '')
     }));
     const chunks = safePages.flatMap(page => splitKnowledgeText(page.text, page.page_number));
     if (!chunks.length) throw new Error('ফাইল থেকে কোনো পাঠযোগ্য লেখা পাওয়া যায়নি।');
