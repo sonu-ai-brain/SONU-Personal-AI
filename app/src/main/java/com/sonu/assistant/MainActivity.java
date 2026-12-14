@@ -1455,32 +1455,78 @@ public class MainActivity extends Activity {
     private void showKnowledgeMenu() {
         String inputUri = prefs.getString("knowledge_input_tree_uri", "");
         String outputUri = prefs.getString("knowledge_output_tree_uri", "");
-        String inputStatus = inputUri.isEmpty() ? "নির্বাচিত নয়" : "নির্বাচিত";
-        String outputStatus = outputUri.isEmpty() ? "নির্বাচিত নয়" : "নির্বাচিত";
-        String[] choices = {
-                "SONU Input নির্বাচন / পরিবর্তন (" + inputStatus + ")",
-                "SONU Output নির্বাচন / পরিবর্তন (" + outputStatus + ")",
-                "SONU Input থেকে বই ও ফাইল পড়ুন",
-                "বই থেকে প্রশ্ন করুন",
-                "নোট / প্রশ্নপত্র / MCQ তৈরি করুন"
-        };
+        String inputStatus = inputUri.isEmpty() ? "এখনো নির্বাচন হয়নি" : "ফোল্ডার সংযুক্ত";
+        String outputStatus = outputUri.isEmpty() ? "এখনো নির্বাচন হয়নি" : "ফোল্ডার সংযুক্ত";
+
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(16), dp(12), dp(16), dp(8));
+        panel.setBackgroundColor(Color.rgb(5, 12, 43));
+        TextView intro = text("আপনার বই ও নথি থেকে SONU-কে শেখান, প্রশ্ন করুন এবং নতুন স্টাডি ম্যাটেরিয়াল তৈরি করুন।", 13, Color.rgb(220, 232, 255), false);
+        panel.addView(intro);
+
+        HorizontalScrollView slider = new HorizontalScrollView(this);
+        slider.setHorizontalScrollBarEnabled(false);
+        LinearLayout cards = new LinearLayout(this);
+        cards.setOrientation(LinearLayout.HORIZONTAL);
+        cards.addView(featureCard("📥", "SONU Input", "আগে থেকে থাকা SONU Input ফোল্ডার নির্বাচন করুন।\nঅবস্থা: " + inputStatus,
+                "ফোল্ডার নির্বাচন", Color.rgb(0, 115, 190), () -> launchKnowledgeFolderPicker(true)));
+        cards.addView(featureCard("📤", "SONU Output", "তৈরি হওয়া ফাইল এখানে সংরক্ষিত হবে।\nঅবস্থা: " + outputStatus,
+                "ফোল্ডার নির্বাচন", Color.rgb(0, 145, 125), () -> launchKnowledgeFolderPicker(false)));
+        cards.addView(featureCard("📚", "বই ও ফাইল পড়ুন", "Input ফোল্ডারের সমর্থিত PDF, DOCX, TXT, ছবি ও অন্যান্য ফাইল Knowledge Base-এ পাঠান।",
+                "ফাইল পড়ুন", Color.rgb(40, 100, 190), () -> {
+                    if (inputUri.isEmpty()) {
+                        Toast.makeText(this, "আগে SONU Input নির্বাচন করুন।", Toast.LENGTH_LONG).show();
+                        launchKnowledgeFolderPicker(true);
+                    } else readKnowledgeInputFolder();
+                }));
+        cards.addView(featureCard("💬", "বই থেকে প্রশ্ন", "আপনার সংযুক্ত বই ও নথির বিষয়বস্তু থেকে প্রশ্নের উত্তর নিন।",
+                "প্রশ্ন করুন", Color.rgb(115, 75, 190), () -> {
+                    if (inputUri.isEmpty()) {
+                        Toast.makeText(this, "আগে SONU Input নির্বাচন করুন।", Toast.LENGTH_LONG).show();
+                        launchKnowledgeFolderPicker(true);
+                    } else askKnowledgeDialog();
+                }));
+        cards.addView(featureCard("✍️", "স্টাডি ম্যাটেরিয়াল", "পড়ার নোট, প্রশ্নপত্র, MCQ, প্রশ্নোত্তর ও সংজ্ঞা তৈরি করে Output-এ জমা দিন।",
+                "তৈরি করুন", Color.rgb(190, 105, 25), this::createStudyMaterialDialog));
+        slider.addView(cards);
+        panel.addView(slider, new LinearLayout.LayoutParams(-1, dp(300)));
+        TextView hint = text("কার্ডগুলো দেখতে ডানে-বাঁয়ে সোয়াইপ করুন  •  কোনো ফোল্ডার তৈরি বা মুছে ফেলা হবে না", 11, Color.rgb(160, 190, 230), false);
+        hint.setPadding(0, dp(8), 0, 0);
+        panel.addView(hint);
+
         new android.app.AlertDialog.Builder(this)
-                .setTitle("SONU Knowledge Base")
-                .setMessage("Input: " + inputStatus + "\\nOutput: " + outputStatus +
-                        "\\n\\nআগে থেকে থাকা দুটি ফোল্ডার আলাদাভাবে নির্বাচন করুন। SONU কোনো ফোল্ডার তৈরি করবে না।")
-                .setItems(choices, (dialog, which) -> {
-                    if (which == 0) launchKnowledgeFolderPicker(true);
-                    else if (which == 1) launchKnowledgeFolderPicker(false);
-                    else if (which == 2) readKnowledgeInputFolder();
-                    else if (which == 3) {
-                        if (inputUri.isEmpty()) {
-                            Toast.makeText(this, "আগে SONU Input ফোল্ডার নির্বাচন করুন।", Toast.LENGTH_LONG).show();
-                            launchKnowledgeFolderPicker(true);
-                        } else askKnowledgeDialog();
-                    } else createStudyMaterialDialog();
-                })
+                .setTitle("📚  SONU Knowledge Base")
+                .setView(panel)
                 .setNegativeButton("বন্ধ", null)
                 .show();
+    }
+
+    private LinearLayout featureCard(String icon, String title, String description,
+                                     String action, int accent, Runnable onClick) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(16), dp(16), dp(16), dp(14));
+        card.setBackground(panel(Color.rgb(13, 29, 76), accent, 22));
+        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(dp(248), -1);
+        cardParams.setMargins(0, dp(8), dp(12), dp(8));
+        TextView symbol = text(icon, 34, Color.WHITE, true);
+        card.addView(symbol);
+        TextView heading = text(title, 18, Color.WHITE, true);
+        heading.setPadding(0, dp(10), 0, dp(6));
+        card.addView(heading);
+        TextView detail = text(description, 13, Color.rgb(215, 228, 255), false);
+        card.addView(detail, new LinearLayout.LayoutParams(-1, 0, 1));
+        Button button = new Button(this);
+        button.setText(action);
+        button.setTextSize(13);
+        button.setAllCaps(false);
+        button.setTextColor(Color.WHITE);
+        button.setBackground(panel(accent, Color.rgb(105, 205, 255), 18));
+        card.addView(button, new LinearLayout.LayoutParams(-1, dp(46)));
+        button.setOnClickListener(v -> onClick.run());
+        card.setLayoutParams(cardParams);
+        return card;
     }
 
     private void launchKnowledgeFolderPicker(boolean inputFolder) {
@@ -1789,18 +1835,57 @@ public class MainActivity extends Activity {
     }
 
     private void showFacebookMenu() {
-        String[] choices = {"জ্ঞান ভান্ডার • বই/ফাইল পড়ুন", "YouTube Channel যুক্ত করুন", "YouTube Analytics দেখুন", "Facebook Page যুক্ত করুন", "Facebook সংযোগের অবস্থা"};
-        new android.app.AlertDialog.Builder(this)
-                .setTitle("SONU • YouTube ও Facebook")
+        showFeatureHub();
+    }
+
+    private void showFeatureHub() {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(16), dp(12), dp(16), dp(8));
+        panel.setBackgroundColor(Color.rgb(5, 12, 43));
+        panel.addView(text("SONU-এর টুল ও স্মার্ট সুবিধাগুলো এক জায়গা থেকে ব্যবহার করুন। কার্ড সোয়াইপ করে ফিচার বেছে নিন।",
+                13, Color.rgb(220, 232, 255), false));
+        HorizontalScrollView slider = new HorizontalScrollView(this);
+        slider.setHorizontalScrollBarEnabled(false);
+        LinearLayout cards = new LinearLayout(this);
+        cards.setOrientation(LinearLayout.HORIZONTAL);
+        cards.addView(featureCard("📚", "Knowledge Base", "বই ও ফাইল সংযুক্ত করুন, বই থেকে প্রশ্ন করুন এবং নোট/MCQ তৈরি করুন।",
+                "খুলুন", Color.rgb(0, 115, 190), this::showKnowledgeMenu));
+        cards.addView(featureCard("🌐", "YouTube ও Facebook", "চ্যানেল/পেজ সংযোগ, YouTube Analytics এবং Facebook সংযোগের অবস্থা দেখুন।",
+                "সোশ্যাল টুলস", Color.rgb(155, 70, 165), this::showSocialTools));
+        cards.addView(featureCard("🧠", "AI সংযোগ", "Cloud Backend URL ও Access Key সেট করুন। Local AI-ও SONU-এর বিদ্যমান ব্যবস্থায় ব্যবহার করুন।",
+                "AI সেটিংস", Color.rgb(30, 105, 185), this::configureCloud));
+        cards.addView(featureCard("🎙️", "হ্যান্ডস-ফ্রি", "মাইক্রোফোনে SONU-র সঙ্গে কথা বলুন। চালু/বন্ধ করার নিয়ন্ত্রণ এখানে।",
+                handsFree ? "বন্ধ করুন" : "চালু করুন", Color.rgb(0, 140, 125), this::toggleHandsFree));
+        cards.addView(featureCard("🗣️", "ভয়েস ভাষা", "বাংলা ও English ভয়েস রিকগনিশনের মধ্যে পরিবর্তন করুন।",
+                "ভাষা বদলান", Color.rgb(185, 110, 25), () -> {
+                    if (speechLanguageButton != null) speechLanguageButton.performClick();
+                }));
+        cards.addView(featureCard("⏰", "রিমাইন্ডার", "SONU-র কাজের রিমাইন্ডার নোটিফিকেশন সিঙ্ক করুন।",
+                "সিঙ্ক করুন", Color.rgb(40, 105, 170), () -> {
+                    requestNotificationPermission();
+                    ReminderScheduler.sync(this);
+                    Toast.makeText(this, "রিমাইন্ডার সিঙ্ক করা হচ্ছে", Toast.LENGTH_SHORT).show();
+                }));
+        slider.addView(cards);
+        panel.addView(slider, new LinearLayout.LayoutParams(-1, dp(300)));
+        TextView footer = text("নতুন ফিচার যুক্ত হলে এই প্যানেল থেকেই সহজে পাওয়া যাবে।", 11, Color.rgb(160, 190, 230), false);
+        footer.setPadding(0, dp(8), 0, 0);
+        panel.addView(footer);
+        new android.app.AlertDialog.Builder(this).setTitle("👑  SONU Feature Studio")
+                .setView(panel).setNegativeButton("বন্ধ", null).show();
+    }
+
+    private void showSocialTools() {
+        String[] choices = {"YouTube Channel যুক্ত করুন", "YouTube Analytics দেখুন",
+                "Facebook Page যুক্ত করুন", "Facebook সংযোগের অবস্থা"};
+        new android.app.AlertDialog.Builder(this).setTitle("SONU • Social Tools")
                 .setItems(choices, (dialog, which) -> {
-                    if (which == 0) showKnowledgeMenu();
-                    else if (which == 1) openYouTubeConnect();
-                    else if (which == 2) checkYouTubeAnalytics();
-                    else if (which == 3) openFacebookConnect("page");
+                    if (which == 0) openYouTubeConnect();
+                    else if (which == 1) checkYouTubeAnalytics();
+                    else if (which == 2) openFacebookConnect("page");
                     else checkFacebookStatus();
-                })
-                .setNegativeButton("বন্ধ", null)
-                .show();
+                }).setNegativeButton("বন্ধ", null).show();
     }
 
     private void openYouTubeConnect() {
