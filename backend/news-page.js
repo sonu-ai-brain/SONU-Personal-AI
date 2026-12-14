@@ -1,6 +1,7 @@
 import dns from 'node:dns/promises';
 import https from 'node:https';
 import net from 'node:net';
+import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
 function cleanSearchText(value) {
   return String(value || '').replace(/<!--[\s\S]*?-->/g, ' ')
@@ -142,6 +143,54 @@ export function extractPageEvidence(html) {
   };
 }
 
+
+function parseExplicitPdfPublicationDate(text) {
+  const month = '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)';
+  const datePattern = '(?:\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}[\\/. -]\\d{1,2}[\\/. -]\\d{2,4}|\\d{1,2}\\s+' + month + '\\s+\\d{4}|' + month + '\\s+\\d{1,2},?\\s+\\d{4})';
+  const match = String(text || '').slice(0, 5000).match(new RegExp(
+    '(?:published(?:\\s+on|\\s+date)?|publication\\s+date|date\\s+of\\s+publication|dated|প্রকাশের\\s+তারিখ|প্রকাশিত)\\s*[:：–-]?\\s*(' + datePattern + ')',
+    'i'
+  ));
+  if (!match) return '';
+  const timestamp = Date.parse(match[1]);
+  return Number.isNaN(timestamp) ? '' : new Date(timestamp).toISOString();
+}
+
+export async function extractPdfEvidence(input, options = {}) {
+  const bytes = Buffer.isBuffer(input) ? input : Buffer.from(input || '');
+  if (!bytes.length || bytes.length > (options.maxBytes || 1500000)) throw new Error('PDF ফাইল খালি অথবা নির্ধারিত আকারের চেয়ে বড়।');
+  const loadPdf = options.getDocument || getDocument;
+  const loadingTask = loadPdf({ data: new Uint8Array(bytes), useSystemFonts: true, isEvalSupported: false, disableFontFace: true, verbosity: 0 });
+  try {
+    const pdf = await loadingTask.promise;
+    const pageLimit = Math.min(Number(pdf.numPages) || 0, options.maxPages || 8);
+    if (!pageLimit) throw new Error('PDF-এ পাঠযোগ্য পৃষ্ঠা নেই।');
+    const pageTexts = [];
+    for (let pageNumber = 1; pageNumber <= pageLimit; pageNumber++) {
+      const page = await pdf.getPage(pageNumber);
+      const content = await page.getTextContent({ includeMarkedContent: false });
+      pageTexts.push((content.items || []).map(item => item.str || '').join(' '));
+      page.cleanup?.();
+    }
+    const text = cleanSearchText(pageTexts.join(' ')).slice(0, 9000);
+    const metadata = await pdf.getMetadata().catch(() => null);
+    const metadataTitle = cleanSearchText(metadata?.info?.Title || '');
+    const firstLine = text.split(/(?<=[.!?])\\s+/).find(line => line.trim().length >= 8) || '';
+    const pageTitle = (metadataTitle || firstLine).slice(0, 300);
+    // PDF creation/modification metadata is deliberately NOT publication date evidence.
+    const publishedAt = parseExplicitPdfPublicationDate(text);
+    return {
+      pageTitle, publishedAt, pdfPublisherDateExplicit: !!publishedAt,
+      isArticle: !!(pageTitle && publishedAt && text.length > 100),
+      articleType: publishedAt ? 'PDF publisher document with explicit publication date' : 'PDF document',
+      canonicalUrl: '', description: 'প্রকাশকের PDF থেকে সীমিত সংখ্যক পৃষ্ঠার লেখা উদ্ধার করা হয়েছে।',
+      text, sourceFormat: 'pdf', pdfPagesRead: pageLimit, pdfPageCount: Number(pdf.numPages) || pageLimit
+    };
+  } finally {
+    try { await loadingTask.destroy?.(); } catch (_) {}
+  }
+}
+
 function requestPinnedHttps(url, address, timeoutMs, maxBytes) {
   return new Promise((resolve, reject) => {
     const lookup = (_hostname, options, callback) => {
@@ -179,7 +228,7 @@ function requestPinnedHttps(url, address, timeoutMs, maxBytes) {
       response.on('end', () => resolve({
         status: response.statusCode || 0,
         headers: response.headers,
-        body: Buffer.concat(chunks).toString('utf8')
+        body: Buffer.concat(chunks)
       }));
       response.on('error', reject);
     });
@@ -204,11 +253,22 @@ export async function fetchOriginalPage(rawUrl, options = {}) {
       current = new URL(location, safeUrl).href;
       continue;
     }
-    if (response.status < 200 || response.status >= 300) throw new Error('মূল পৃষ্ঠা HTTP ' + response.status);
-    if (!/text\/html|application\/xhtml\+xml/i.test(response.headers?.['content-type'] || '')) {
-      throw new Error('লিংকটি HTML ওয়েবপেজ নয়।');
+    if (response.status < 200 || response.status >= 300) {
+      const error = new Error('মূল পৃষ্ঠা HTTP ' + response.status);
+      error.status = response.status;
+      error.responseHeaders = response.headers || {};
+      error.url = safeUrl.href;
+      throw error;
     }
-    return { finalUrl: safeUrl.href, ...extractPageEvidence(response.body || '') };
+    const contentType = String(response.headers?.['content-type'] || '').toLowerCase();
+    const body = Buffer.isBuffer(response.body) ? response.body : Buffer.from(String(response.body || ''), 'utf8');
+    if (/application\\/pdf/i.test(contentType) || (/application\\/octet-stream/i.test(contentType) && /\\.pdf$/i.test(safeUrl.pathname))) {
+      return { finalUrl: safeUrl.href, ...(await extractPdfEvidence(body, { maxBytes })) };
+    }
+    if (!/text\\/html|application\\/xhtml\\+xml/i.test(contentType)) {
+      throw new Error('লিংকটি সমর্থিত HTML বা PDF প্রকাশনা নয়।');
+    }
+    return { finalUrl: safeUrl.href, ...extractPageEvidence(body.toString('utf8')) };
   }
   throw new Error('মূল পৃষ্ঠা খোলা যায়নি।');
 }
@@ -217,8 +277,10 @@ export function newsArticleEligibility(page, prompt = '', options = {}) {
   const now = options.now ?? Date.now();
   if (!page.read && page.read !== undefined) return { ok: false, reason: 'মূল পৃষ্ঠা পড়া যায়নি।' };
   if (page.extractionMethod && page.extractionMethod !== 'direct' &&
-      !(page.extractionMethod === 'reader_proxy' && page.readerPublishedAtExplicit === true)) {
-    return { ok: false, reason: 'সরাসরি পৃষ্ঠা বা স্পষ্ট Reader metadata যাচাই হয়নি।' };
+      !(page.extractionMethod === 'reader_proxy' && page.readerPublishedAtExplicit === true) &&
+      !(page.extractionMethod === 'publisher_amp' && page.publisherAlternateVerified === true) &&
+      !(page.extractionMethod === 'pdf_text' && page.pdfPublisherDateExplicit === true)) {
+    return { ok: false, reason: 'প্রকাশকের মূল পৃষ্ঠা, যাচাইকৃত AMP বিকল্প, অথবা PDF-এর স্পষ্ট প্রকাশ-তারিখ যাচাই হয়নি।' };
   }
   if (!page.isArticle) return { ok: false, reason: 'পৃষ্ঠা Article/NewsArticle হিসেবে শনাক্ত হয়নি।' };
   if (!page.publishedAt || Number.isNaN(Date.parse(page.publishedAt))) {
