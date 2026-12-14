@@ -55,6 +55,24 @@ export function splitKnowledgeText(text, pageNumber = null) {
   return chunks;
 }
 
+
+const KNOWLEDGE_QUERY_STOP_WORDS = new Set([
+  'the','and','for','from','with','what','when','where','which','how','why','please','show','tell','give','make','create','explain','about','into','your','this','that','these','those',
+  'আমার','তোমার','আপনার','কোন','কোনো','কোনটি','কোনগুলো','কত','কতগুলো','কি','কী','কেন','কিভাবে','কীভাবে','দাও','দেখাও','বল','বলো','করো','করুন','তৈরি','ব্যাখ্যা','সম্পর্কিত','সম্পর্কে','বিষয়ে','বিষয়','বই','বইগুলো','ফাইল','ফাইলগুলো','তথ্য','উত্তর','প্রশ্ন','থেকে','মধ্যে','জন্য','সব','সবগুলো','আমাকে','তোমাকে','জানাও','আছে','আছে কি','সংরক্ষিত','knowledge','base','pdf','list','all','stored','saved'
+]);
+
+export function filterRelevantKnowledgeEvidence(query, rows) {
+  if (!Array.isArray(rows) || !rows.length) return [];
+  const terms = [...new Set((String(query || '').toLocaleLowerCase().match(/[a-z0-9_]{3,}|[\\u0980-\\u09ff]{2,}/g) || [])
+    .filter(term => !KNOWLEDGE_QUERY_STOP_WORDS.has(term)))];
+  if (!terms.length) return [];
+  return rows.filter(row => {
+    const haystack = [row?.source_title, row?.file_name, row?.section_title, row?.content]
+      .filter(Boolean).join(' ').toLocaleLowerCase();
+    return terms.some(term => haystack.includes(term));
+  });
+}
+
 export function safeKnowledgeFileName(value) {
   const name = path.basename(String(value || 'document')).replace(/[\r\n"]/g, '_').slice(0, 180);
   if (!name || name === '.' || name === '..') throw new Error('ফাইলের নাম সঠিক নয়।');
