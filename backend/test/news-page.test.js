@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  extractPageEvidence, fetchOriginalPage, isPublicAddress,
+  extractPageEvidence, extractPdfEvidence, fetchOriginalPage, isPublicAddress,
   newsArticleEligibility, validatePublicWebUrl
 } from '../news-page.js';
 
@@ -102,4 +102,52 @@ test('rejects oversized responses, timeouts and non-HTML content from the bounde
   await assert.rejects(fetchOriginalPage('https://publisher.test/story', {
     lookup, requestPage: async () => ({ status: 200, headers: { 'content-type': 'application/pdf' }, body: '' })
   }), /HTML ওয়েবপেজ নয়/);
+});
+
+
+test('extracts PDF text and only accepts an explicitly labelled publication date', async () => {
+  const fakeLoader = () => ({
+    promise: Promise.resolve({
+      numPages: 1,
+      getPage: async () => ({ getTextContent: async () => ({ items: [
+        { str: 'India AI Technology Bulletin' }, { str: 'Published on: December 10, 2026' },
+        { str: 'Substantive publisher PDF article text. '.repeat(8) }
+      ] }), cleanup() {} }),
+      getMetadata: async () => ({ info: { Title: 'India AI Technology Bulletin', CreationDate: 'D:20261214090000' } })
+    }),
+    destroy: async () => {}
+  });
+  const page = await extractPdfEvidence(Buffer.from('%PDF-test'), { getDocument: fakeLoader });
+  assert.equal(page.isArticle, true);
+  assert.equal(page.publishedAt, '2026-12-10T00:00:00.000Z');
+  assert.equal(page.pdfPublisherDateExplicit, true);
+});
+
+test('does not mistake PDF creation metadata for publisher publication date', async () => {
+  const fakeLoader = () => ({
+    promise: Promise.resolve({
+      numPages: 1,
+      getPage: async () => ({ getTextContent: async () => ({ items: [{ str: 'Report title. ' + 'PDF text content. '.repeat(12) }] }) }),
+      getMetadata: async () => ({ info: { Title: 'Report title', CreationDate: 'D:20261214090000' } })
+    }),
+    destroy: async () => {}
+  });
+  const page = await extractPdfEvidence(Buffer.from('%PDF-test'), { getDocument: fakeLoader });
+  assert.equal(page.publishedAt, '');
+  assert.equal(page.isArticle, false);
+});
+
+test('preserves publisher HTTP 403 status for compliant alternate-page handling', async () => {
+  await assert.rejects(fetchOriginalPage('https://publisher.test/story', {
+    lookup: publicLookup,
+    requestPage: async () => ({ status: 403, headers: { 'content-type': 'text/html' }, body: '' })
+  }), error => error.status === 403 && /HTTP 403/.test(error.message));
+});
+
+test('accepts only verified publisher AMP and explicitly dated PDF extraction methods', () => {
+  const page = extractPageEvidence(validHtml());
+  assert.equal(newsArticleEligibility({ ...page, read: true, extractionMethod: 'publisher_amp', publisherAlternateVerified: true }, 'latest AI news', { now: NOW }).ok, true);
+  assert.equal(newsArticleEligibility({ ...page, read: true, extractionMethod: 'publisher_amp', publisherAlternateVerified: false }, 'latest AI news', { now: NOW }).ok, false);
+  assert.equal(newsArticleEligibility({ ...page, read: true, extractionMethod: 'pdf_text', pdfPublisherDateExplicit: true }, 'latest AI news', { now: NOW }).ok, true);
+  assert.equal(newsArticleEligibility({ ...page, read: true, extractionMethod: 'pdf_text', pdfPublisherDateExplicit: false }, 'latest AI news', { now: NOW }).ok, false);
 });
