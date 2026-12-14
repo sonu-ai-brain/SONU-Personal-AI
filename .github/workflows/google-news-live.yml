@@ -1,0 +1,38 @@
+name: SONU Google News live integration
+
+on:
+  push:
+    branches: ["fix/google-news-serpapi"]
+    paths:
+      - "backend/google-news.js"
+      - "backend/news-page.js"
+      - "backend/test/google-news-live.integration.js"
+      - "backend/test/news-page.test.js"
+      - ".github/workflows/google-news-live.yml"
+      - "render.yaml"
+  workflow_dispatch:
+    inputs:
+      query:
+        description: "Optional Google News query (India-focused)"
+        required: false
+        default: "India artificial intelligence technology news"
+
+permissions:
+  contents: read
+
+jobs:
+  live-google-news:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Run live SerpApi integration test
+        env:
+          SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
+          SERPAPI_LIVE_QUERY: ${{ inputs.query }}
+        run: node backend/test/google-news-live.integration.js
