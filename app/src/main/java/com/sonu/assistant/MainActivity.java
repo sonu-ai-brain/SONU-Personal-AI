@@ -1456,6 +1456,7 @@ public class MainActivity extends Activity {
     private void askKnowledgeDialog() {
         EditText question = new EditText(this);
         question.setHint("যেমন: সালোকসংশ্লেষণ কী?");
+        question.setSingleLine(false);
         question.setMinLines(2);
         new android.app.AlertDialog.Builder(this)
                 .setTitle("বই থেকে প্রশ্ন করুন")
