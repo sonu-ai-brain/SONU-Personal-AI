@@ -331,17 +331,33 @@ async function fetchPageWithFallback(rawUrl) {
     const content = await readLimitedBody(response, 1500000);
     const text = cleanSearchText(content).slice(0, 9000);
     if (text.length < 150) throw new Error('মূল পৃষ্ঠা ও বিকল্প পাঠ—দুটিই পর্যাপ্ত লেখা দেয়নি: ' + directError.message);
-    const heading = content.match(/^#\\s+(.+)$/m);
+
+    // Jina Reader may expose source metadata in its plain-text header.
+    // Use only explicit metadata fields; never infer a publication date from article body text.
+    const titleHeader = content.match(/^Title:\s*(.+)$/im);
+    const markdownHeading = content.match(/^#\s+(.+)$/m);
+    const pageTitle = cleanSearchText(titleHeader?.[1] || markdownHeading?.[1] || '').slice(0, 300);
+    const publishedHeader = content.match(/^(?:Published Time|Published At|Date Published|Publication Date|Published|Date):\s*(.+)$/im);
+    const parsedPublished = publishedHeader ? Date.parse(cleanSearchText(publishedHeader[1])) : NaN;
+    const publishedAt = Number.isNaN(parsedPublished) ? '' : new Date(parsedPublished).toISOString();
+    const readerArticleMetadata = !!(pageTitle && publishedAt && isLikelyNewsArticleUrl(original.href));
+
     console.warn('[SONU-SEARCH] page_read_fallback_success', JSON.stringify({
       domain: original.hostname.toLowerCase().replace(/^www\./, ''),
       method: 'jina_reader',
-      chars: text.length
+      chars: text.length,
+      titleFound: !!pageTitle,
+      explicitPublishedDateFound: !!publishedAt,
+      articleUrlShape: isLikelyNewsArticleUrl(original.href)
     }));
     return {
       finalUrl: original.href,
-      pageTitle: heading ? cleanSearchText(heading[1]).slice(0, 300) : '',
-      publishedAt: '',
-      description: 'বিকল্প টেক্সট রিডার দিয়ে সংগৃহীত; মূল URL থেকে যাচাই প্রয়োজন।',
+      pageTitle,
+      publishedAt,
+      readerPublishedAtExplicit: !!publishedAt,
+      isArticle: readerArticleMetadata,
+      articleType: readerArticleMetadata ? 'Jina Reader explicit source metadata' : '',
+      description: 'বিকল্প টেক্সট রিডার দিয়ে সংগৃহীত; প্রকাশ-তারিখ কেবল স্পষ্ট Reader metadata থেকে নেওয়া হয়েছে।',
       text,
       extractionMethod: 'reader_proxy'
     };
@@ -799,9 +815,12 @@ function isLikelyNewsArticleUrl(rawUrl) {
   } catch (_) { return false; }
 }
 function newsArticleEligibility(page, prompt) {
-  if (!page.read || page.extractionMethod !== 'direct') return { ok: false, reason: 'মূল প্রকাশক পৃষ্ঠা সরাসরি পড়া যায়নি; বিকল্প পাঠকে তারিখ-প্রমাণ ধরা হয়নি।' };
+  if (!page.read) return { ok: false, reason: 'মূল পৃষ্ঠা বা বিকল্প পাঠ—কোনোটিই পড়া যায়নি।' };
+  const directEvidence = page.extractionMethod === 'direct';
+  const explicitReaderEvidence = page.extractionMethod === 'reader_proxy' && page.readerPublishedAtExplicit === true;
+  if (!directEvidence && !explicitReaderEvidence) return { ok: false, reason: 'সরাসরি পৃষ্ঠা বা বিকল্প Reader metadata-তে যাচাইযোগ্য প্রকাশ-তারিখ পাওয়া যায়নি।' };
   if (!page.isArticle) return { ok: false, reason: 'পৃষ্ঠা Article/NewsArticle হিসেবে শনাক্ত হয়নি; সম্ভবত বিভাগ বা তালিকা পৃষ্ঠা।' };
-  if (!page.publishedAt || Number.isNaN(Date.parse(page.publishedAt))) return { ok: false, reason: 'মূল পৃষ্ঠায় যাচাইযোগ্য প্রকাশের তারিখ পাওয়া যায়নি।' };
+  if (!page.publishedAt || Number.isNaN(Date.parse(page.publishedAt))) return { ok: false, reason: 'প্রকাশকের পৃষ্ঠা বা স্পষ্ট Reader metadata-তে যাচাইযোগ্য প্রকাশের তারিখ পাওয়া যায়নি।' };
   const published = Date.parse(page.publishedAt);
   const age = Date.now() - published;
   const promptText = String(prompt || '');
