@@ -315,7 +315,7 @@ export function mountKnowledgeRoutes(app, { auth, dbRequest, ownerId, supabaseUr
         const sourceName = String(row.file_name || row.source_title || 'অজানা উৎস');
         const sourceKey = sourceName + '|' + String(row.page_number ?? '');
         const existing = sourceMap.get(sourceKey);
-        const excerpt = String(row.content || '').replace(/\\s+/g, ' ').trim();
+        const excerpt = String(row.content || '').replace(/\s+/g, ' ').trim();
         if (existing) {
           if (excerpt && !existing.excerpts.includes(excerpt)) existing.excerpts.push(excerpt);
         } else {
