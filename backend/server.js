@@ -2061,4 +2061,22 @@ app.post('/api/chat', auth, async (req, res) => {
   if (!res.writableEnded) res.end();
   console.log('[SONU-CHAT] request_finished', JSON.stringify({ requestId, disconnected, ms: Date.now() - requestStartedAt }));
 });
-app.listen(PORT, () => console.log('SONU AI Brain চলছে, port ' + PORT + ', model ' + MODEL));
+const server = app.listen(PORT, '0.0.0.0', () => {
+  const address = server.address();
+  const boundAddress = address && typeof address === 'object'
+    ? address.address + ':' + address.port
+    : String(address || 'unknown');
+  console.log('[SONU-BOOT] listening', JSON.stringify({
+    port: PORT,
+    address: boundAddress,
+    model: MODEL,
+    healthCheck: '/api/health'
+  }));
+});
+server.on('error', error => {
+  console.error('[SONU-BOOT] listen_failed', JSON.stringify({
+    code: error.code || 'UNKNOWN',
+    message: error.message
+  }));
+  process.exit(1);
+});
