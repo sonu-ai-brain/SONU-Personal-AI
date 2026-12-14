@@ -7,6 +7,7 @@ import dns from 'dns/promises';
 import net from 'net';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
+import { parseGoogleNewsResults } from './google-news.js';
 
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -550,38 +551,7 @@ async function searchWithProvider(provider, query) {
     if (!response.ok) throw new Error('Google News via SerpApi HTTP ' + response.status);
     const data = await response.json();
     if (data.error) throw new Error('SerpApi Google News: ' + String(data.error).slice(0, 180));
-    const rows = [
-      ...(Array.isArray(data.news_results) ? data.news_results : []),
-      ...(Array.isArray(data.top_news) ? data.top_news.flatMap(group =>
-        Array.isArray(group.stories) ? group.stories : []
-      ) : [])
-    ];
-    const results = rows.map(item => {
-      try {
-        const target = new URL(String(item.link || ''));
-        if (target.protocol !== 'https:' || !target.hostname || !item.title ||
-            /(^|\.)translate\.google(?:usercontent)?\.com$/i.test(target.hostname)) return null;
-        const sourceName = typeof item.source === 'string'
-          ? item.source
-          : String(item.source?.name || '');
-        const dateHint = String(item.published_at || item.iso_date || item.date || '').slice(0, 120);
-        const snippet = [
-          cleanSearchText(item.snippet || ''),
-          sourceName ? 'Publisher: ' + sourceName : '',
-          dateHint ? 'Google News date (unverified publisher metadata): ' + dateHint : ''
-        ].filter(Boolean).join(' | ');
-        return {
-          title: cleanSearchText(item.title).slice(0, 300),
-          url: target.href,
-          domain: target.hostname.toLowerCase().replace(/^www\./, ''),
-          snippet: snippet.slice(0, 700),
-          newsSource: sourceName.slice(0, 180),
-          newsDateHint: dateHint,
-          foundBy: [query],
-          providers: ['Google News']
-        };
-      } catch (_) { return null; }
-    }).filter(Boolean);
+    const results = parseGoogleNewsResults(data, query, cleanSearchText);
     if (!results.length) throw new Error('SerpApi Google News কোনো news_results ফেরত দেয়নি।');
     console.log('[SONU-SEARCH] provider_success', JSON.stringify({
       provider, host: 'serpapi.com', engine: 'google_news', status: response.status,
