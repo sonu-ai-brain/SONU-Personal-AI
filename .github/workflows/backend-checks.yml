@@ -22,20 +22,26 @@ jobs:
         with:
           node-version: "20"
       - name: Check backend JavaScript syntax
-        run: node --check backend/server.js
-      - name: Verify structured Google News integration guardrails
+        run: |
+          node --check backend/server.js
+          node --check backend/google-news.js
+          node --check backend/test/google-news.test.js
+      - name: Test Google News parser behavior
+        run: node --test backend/test/google-news.test.js
+      - name: Verify search integration guardrails
         run: |
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
           const source = fs.readFileSync('backend/server.js', 'utf8');
+          const parser = fs.readFileSync('backend/google-news.js', 'utf8');
           const checks = [
             ['SerpApi Google News engine', source.includes("endpoint.searchParams.set('engine', 'google_news')")],
-            ['structured news_results parsing', source.includes('data.news_results')],
-            ['Google News translated-host rejection', source.includes('translate') && source.includes('target.hostname')],
-            ['Google News source-domain normalization', source.includes(".replace(/^www")],
+            ['server imports isolated parser', source.includes("from './google-news.js'")],
+            ['parser reads structured news_results', parser.includes('data?.news_results')],
+            ['parser marks discovery-only metadata', parser.includes('discoveryOnly: true')],
             ['publisher original-page date validation retained', source.includes('function newsArticleEligibility')],
-            ['reader proxy cannot bypass explicit date checks', source.includes('readerPublishedAtExplicit === true')],
-            ['news rejection diagnostics', source.includes('news_page_rejected')],
+            ['reader proxy requires explicit date metadata', source.includes('readerPublishedAtExplicit === true')],
+            ['news rejection diagnostics retained', source.includes('news_page_rejected')],
             ['Bing provider retained', source.includes("'Bing'")],
             ['Google provider retained', source.includes("provider === 'Google'")]
           ];
