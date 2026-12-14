@@ -1,0 +1,47 @@
+name: SONU Backend checks
+
+on:
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend-checks.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend-syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Check backend JavaScript syntax
+        run: node --check backend/server.js
+      - name: Verify structured Google News integration guardrails
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const source = fs.readFileSync('backend/server.js', 'utf8');
+          const checks = [
+            ['SerpApi Google News engine', /engine',\s*'google_news/],
+            ['structured news_results parsing', /data\.news_results/],
+            ['publisher original-page date validation retained', /function newsArticleEligibility/],
+            ['reader proxy cannot bypass explicit date checks', /readerPublishedAtExplicit === true/],
+            ['news rejection diagnostics', /news_page_rejected/],
+            ['Bing provider retained', /'Bing'/],
+            ['Google provider retained', /provider === 'Google'/]
+          ];
+          let failed = false;
+          for (const [name, pattern] of checks) {
+            const ok = pattern.test(source);
+            console.log((ok ? 'PASS ' : 'FAIL ') + name);
+            if (!ok) failed = true;
+          }
+          if (failed) process.exit(1);
+          NODE
