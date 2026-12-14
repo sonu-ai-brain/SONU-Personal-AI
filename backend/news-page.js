@@ -267,10 +267,10 @@ export async function fetchOriginalPage(rawUrl, options = {}) {
     }
     const contentType = String(response.headers?.['content-type'] || '').toLowerCase();
     const body = Buffer.isBuffer(response.body) ? response.body : Buffer.from(String(response.body || ''), 'utf8');
-    if (/application\\/pdf/i.test(contentType) || (/application\\/octet-stream/i.test(contentType) && /\\.pdf$/i.test(safeUrl.pathname))) {
+    if (/application\/pdf/i.test(contentType) || (/application\/octet-stream/i.test(contentType) && /\.pdf$/i.test(safeUrl.pathname))) {
       return { finalUrl: safeUrl.href, ...(await extractPdfEvidence(body, { maxBytes })) };
     }
-    if (!/text\\/html|application\\/xhtml\\+xml/i.test(contentType)) {
+    if (!/text\/html|application\/xhtml\+xml/i.test(contentType)) {
       throw new Error('লিংকটি সমর্থিত HTML বা PDF প্রকাশনা নয়।');
     }
     return { finalUrl: safeUrl.href, ...extractPageEvidence(body.toString('utf8')) };
