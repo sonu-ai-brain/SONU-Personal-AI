@@ -529,10 +529,11 @@ async function buildMultilingualStudyQueries(gemini, prompt, requestId) {
     const indiaAiResearch = /\bindia\b|\bindian\b|\bbharat\b|ভারত|ভারতের|ভারতীয়|ভারতীয়/i.test(promptText) &&
       /কৃত্রিম বুদ্ধিমত্তা|artificial intelligence|\bai\b|machine learning/i.test(promptText);
     // Preserve region-specific primary-source queries for India AI research.
+    const indiaAiSince = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
     const indiaAiQueries = [
-      'IndiaAI Mission official Government of India MeitY artificial intelligence',
-      'site:indiaai.gov.in India AI ecosystem mission compute datasets startups',
-      'site: niti.gov.in OR site:meity.gov.in India artificial intelligence strategy report'
+      'India AI and technology news after:' + indiaAiSince + ' India',
+      'India semiconductor AI startups data centre technology news after:' + indiaAiSince,
+      'site:indiaai.gov.in OR site:meity.gov.in India AI technology news after:' + indiaAiSince
     ];
     // For West Bengal Work Education, preserve all four carefully targeted
     // regional/official queries instead of allowing the original prompt to
@@ -827,7 +828,7 @@ async function searchWeb(queriesInput, userPrompt = '') {
     if (count >= 2) continue;
     selected.push(item);
     domainCounts.set(item.domain, count + 1);
-    if (selected.length >= 14) break;
+    if (selected.length >= (newsIntent ? 18 : 14)) break;
   }
 
   if (studyIntent) {
