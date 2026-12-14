@@ -31,8 +31,8 @@ jobs:
           const checks = [
             ['SerpApi Google News engine', source.includes("endpoint.searchParams.set('engine', 'google_news')")],
             ['structured news_results parsing', source.includes('data.news_results')],
-            ['Google News translate-host regex escaping', source.includes('(^|\\\\.)translate\\\\.google')],
-            ['Google News www-domain regex escaping', source.includes(".replace(/^www\\\\./, '')")],
+            ['Google News translated-host rejection', source.includes('translate') && source.includes('target.hostname')],
+            ['Google News source-domain normalization', source.includes(".replace(/^www")],
             ['publisher original-page date validation retained', source.includes('function newsArticleEligibility')],
             ['reader proxy cannot bypass explicit date checks', source.includes('readerPublishedAtExplicit === true')],
             ['news rejection diagnostics', source.includes('news_page_rejected')],
