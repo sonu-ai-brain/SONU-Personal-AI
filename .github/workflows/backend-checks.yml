@@ -28,17 +28,16 @@ jobs:
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
           const source = fs.readFileSync('backend/server.js', 'utf8');
-          const slash = String.fromCharCode(92);
           const checks = [
-            ['SerpApi Google News engine', /engine',\\s*'google_news/.test(source)],
-            ['structured news_results parsing', /data\\.news_results/.test(source)],
-            ['Google News translate-host regex escaping', source.includes('(^|' + slash + '.)translate' + slash + '.google')],
-            ['Google News www-domain regex escaping', source.includes('replace(/^www' + slash + './')],
-            ['publisher original-page date validation retained', /function newsArticleEligibility/.test(source)],
-            ['reader proxy cannot bypass explicit date checks', /readerPublishedAtExplicit === true/.test(source)],
-            ['news rejection diagnostics', /news_page_rejected/.test(source)],
-            ['Bing provider retained', /'Bing'/.test(source)],
-            ['Google provider retained', /provider === 'Google'/.test(source)]
+            ['SerpApi Google News engine', source.includes("endpoint.searchParams.set('engine', 'google_news')")],
+            ['structured news_results parsing', source.includes('data.news_results')],
+            ['Google News translate-host regex escaping', source.includes('(^|\\\\.)translate\\\\.google')],
+            ['Google News www-domain regex escaping', source.includes(".replace(/^www\\\\./, '')")],
+            ['publisher original-page date validation retained', source.includes('function newsArticleEligibility')],
+            ['reader proxy cannot bypass explicit date checks', source.includes('readerPublishedAtExplicit === true')],
+            ['news rejection diagnostics', source.includes('news_page_rejected')],
+            ['Bing provider retained', source.includes("'Bing'")],
+            ['Google provider retained', source.includes("provider === 'Google'")]
           ];
           let failed = false;
           for (const [name, passed] of checks) {
