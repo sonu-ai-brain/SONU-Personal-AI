@@ -1,4 +1,4 @@
-export function parseGoogleNewsResults(data, query, cleanSearchText = value => String(value || '').replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim()) {
+export function parseGoogleNewsResults(data, query, cleanSearchText = value => String(value || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()) {
   const rows = [
     ...(Array.isArray(data?.news_results) ? data.news_results : []),
     ...(Array.isArray(data?.top_news) ? data.top_news.flatMap(group =>
@@ -7,13 +7,20 @@ export function parseGoogleNewsResults(data, query, cleanSearchText = value => S
   ];
   const results = [];
   const seen = new Set();
+
   for (const item of rows) {
     try {
-      const target = new URL(String(item?.link || ''));
-      if (target.protocol !== 'https:' || !target.hostname || !item?.title ||
-          /(^|\\.)translate\\.google(?:usercontent)?\\.com$/i.test(target.hostname)) continue;
+      if (!item || typeof item !== 'object' || typeof item.title !== 'string' || !item.title.trim()) continue;
+      const target = new URL(String(item.link || ''));
+      if (target.protocol !== 'https:' || !target.hostname ||
+          /(^|\.)translate\.google(?:usercontent)?\.com$/i.test(target.hostname) ||
+          /(^|\.)news\.google\.com$/i.test(target.hostname)) continue;
       if (seen.has(target.href)) continue;
+
+      const title = cleanSearchText(item.title).slice(0, 300);
+      if (!title) continue;
       seen.add(target.href);
+
       const sourceName = typeof item.source === 'string'
         ? item.source
         : String(item.source?.name || '');
@@ -23,13 +30,16 @@ export function parseGoogleNewsResults(data, query, cleanSearchText = value => S
         sourceName ? 'Publisher: ' + sourceName : '',
         dateHint ? 'Google News date (unverified publisher metadata): ' + dateHint : ''
       ].filter(Boolean).join(' | ');
+
       results.push({
-        title: cleanSearchText(item.title).slice(0, 300),
+        title,
         url: target.href,
-        domain: target.hostname.toLowerCase().replace(/^www\\./, ''),
+        domain: target.hostname.toLowerCase().replace(/^www\./, ''),
         snippet: snippet.slice(0, 700),
         newsSource: sourceName.slice(0, 180),
         newsDateHint: dateHint,
+        // Discovery metadata is never treated as publisher verification.
+        discoveryOnly: true,
         foundBy: [query],
         providers: ['Google News']
       });
