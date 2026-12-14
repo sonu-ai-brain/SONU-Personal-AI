@@ -986,6 +986,10 @@ public class MainActivity extends Activity {
             }
             return false;
         }
+        // Mentioning YouTube is not an instruction to launch it.
+        // Ordinary questions about YouTube must go to the AI backend.
+        if ("youtube".equals(target) && !wantsSearch && !wantsOpen) return false;
+
         // Facebook mentions in questions/tasks must go to the AI backend.
         // Open the Facebook app only when the user explicitly asks to open it,
         // or asks for a Facebook search handled by the dedicated search flow.
