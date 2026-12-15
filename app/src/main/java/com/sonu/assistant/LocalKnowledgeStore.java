@@ -93,63 +93,82 @@ public final class LocalKnowledgeStore extends SQLiteOpenHelper {
     public static void sync(Context context, String baseUrl, String accessKey, Progress progress) throws Exception {
         String base = String.valueOf(baseUrl == null ? "" : baseUrl).replaceAll("/+$", "");
         if (base.isEmpty()) throw new IllegalArgumentException("Cloud Backend URL সেট করা নেই।");
-        int offset = 0;
-        int total = 0;
-        while (true) {
-            String endpoint = base + "/api/knowledge/sync?offset=" + offset + "&limit=" + PAGE_SIZE;
-            HttpURLConnection connection = (HttpURLConnection) new URL(endpoint).openConnection();
-            try {
-                connection.setRequestMethod("GET");
-                connection.setConnectTimeout(15000);
-                connection.setReadTimeout(45000);
-                connection.setRequestProperty("Accept", "application/json");
-                if (accessKey != null && !accessKey.isEmpty()) connection.setRequestProperty("x-access-key", accessKey);
-                int code = connection.getResponseCode();
-                InputStream stream = code >= 200 && code < 300 ? connection.getInputStream() : connection.getErrorStream();
-                StringBuilder raw = new StringBuilder();
-                if (stream != null) try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
-                    String line;
-                    while ((line = reader.readLine()) != null) raw.append(line);
-                }
-                if (code < 200 || code >= 300) throw new IllegalStateException("Cloud Sync HTTP " + code);
-                JSONObject payload = new JSONObject(raw.toString());
-                if (!payload.optBoolean("ok", false)) throw new IllegalStateException("Cloud Sync response যাচাই করা যায়নি।");
-                JSONArray chunks = payload.optJSONArray("chunks");
-                if (chunks == null) throw new IllegalStateException("Cloud Sync-এ জ্ঞানের তালিকা নেই।");
-                SQLiteDatabase db = new LocalKnowledgeStore(context).getWritableDatabase();
-                db.beginTransaction();
-                try {
-                    for (int i = 0; i < chunks.length(); i++) {
-                        JSONObject row = chunks.getJSONObject(i);
-                        if (row.optString("id").isEmpty() || row.optString("content").trim().isEmpty()) continue;
-                        ContentValues values = new ContentValues();
-                        values.put("id", row.getString("id"));
-                        values.put("source_id", row.optString("source_id", ""));
-                        values.put("source_title", row.optString("source_title", "অজানা বই"));
-                        values.put("file_name", row.optString("file_name", ""));
-                        values.put("chunk_index", row.optInt("chunk_index", 0));
-                        values.put("content", row.getString("content"));
-                        if (row.isNull("page_number")) values.putNull("page_number");
-                        else values.put("page_number", row.optInt("page_number"));
-                        values.put("section_title", row.optString("section_title", ""));
-                        values.put("updated_at", System.currentTimeMillis());
-                        db.insertWithOnConflict("knowledge_chunks", null, values, SQLiteDatabase.CONFLICT_REPLACE);
-                    }
-                    db.setTransactionSuccessful();
-                } finally { db.endTransaction(); }
-                total += chunks.length();
-                offset = payload.optInt("nextOffset", offset + chunks.length());
-                boolean more = payload.optBoolean("hasMore", false);
-                if (progress != null) progress.onProgress(total, !more, more ? "জ্ঞান সিঙ্ক হচ্ছে..." : "জ্ঞান সিঙ্ক সম্পন্ন");
-                if (!more || chunks.length() == 0) break;
-            } finally { connection.disconnect(); }
-        }
         try (LocalKnowledgeStore helper = new LocalKnowledgeStore(context)) {
             SQLiteDatabase db = helper.getWritableDatabase();
-            ContentValues state = new ContentValues();
-            state.put("key", "last_sync");
-            state.put("value", String.valueOf(System.currentTimeMillis()));
-            db.insertWithOnConflict("sync_state", null, state, SQLiteDatabase.CONFLICT_REPLACE);
+            db.execSQL("CREATE TABLE IF NOT EXISTS knowledge_chunks_stage (" +
+                    "id TEXT PRIMARY KEY NOT NULL, source_id TEXT NOT NULL, source_title TEXT NOT NULL," +
+                    "file_name TEXT, chunk_index INTEGER NOT NULL, content TEXT NOT NULL," +
+                    "page_number INTEGER, section_title TEXT, updated_at INTEGER NOT NULL)");
+            db.delete("knowledge_chunks_stage", null, null);
+
+            int offset = 0;
+            int total = 0;
+            while (true) {
+                String endpoint = base + "/api/knowledge/sync?offset=" + offset + "&limit=" + PAGE_SIZE;
+                HttpURLConnection connection = (HttpURLConnection) new URL(endpoint).openConnection();
+                try {
+                    connection.setRequestMethod("GET");
+                    connection.setConnectTimeout(15000);
+                    connection.setReadTimeout(45000);
+                    connection.setRequestProperty("Accept", "application/json");
+                    if (accessKey != null && !accessKey.isEmpty()) connection.setRequestProperty("x-access-key", accessKey);
+                    int code = connection.getResponseCode();
+                    InputStream stream = code >= 200 && code < 300 ? connection.getInputStream() : connection.getErrorStream();
+                    StringBuilder raw = new StringBuilder();
+                    if (stream != null) try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                        String line;
+                        while ((line = reader.readLine()) != null) raw.append(line);
+                    }
+                    if (code < 200 || code >= 300) throw new IllegalStateException("Cloud Sync HTTP " + code);
+                    JSONObject payload = new JSONObject(raw.toString());
+                    if (!payload.optBoolean("ok", false)) throw new IllegalStateException("Cloud Sync response যাচাই করা যায়নি।");
+                    JSONArray chunks = payload.optJSONArray("chunks");
+                    if (chunks == null) throw new IllegalStateException("Cloud Sync-এ জ্ঞানের তালিকা নেই।");
+
+                    db.beginTransaction();
+                    try {
+                        for (int i = 0; i < chunks.length(); i++) {
+                            JSONObject row = chunks.getJSONObject(i);
+                            if (row.optString("id").isEmpty() || row.optString("content").trim().isEmpty()) continue;
+                            ContentValues values = new ContentValues();
+                            values.put("id", row.getString("id"));
+                            values.put("source_id", row.optString("source_id", ""));
+                            values.put("source_title", row.optString("source_title", "অজানা বই"));
+                            values.put("file_name", row.optString("file_name", ""));
+                            values.put("chunk_index", row.optInt("chunk_index", 0));
+                            values.put("content", row.getString("content"));
+                            if (row.isNull("page_number")) values.putNull("page_number");
+                            else values.put("page_number", row.optInt("page_number"));
+                            values.put("section_title", row.optString("section_title", ""));
+                            values.put("updated_at", System.currentTimeMillis());
+                            db.insertWithOnConflict("knowledge_chunks_stage", null, values, SQLiteDatabase.CONFLICT_REPLACE);
+                        }
+                        db.setTransactionSuccessful();
+                    } finally { db.endTransaction(); }
+
+                    total += chunks.length();
+                    offset = payload.optInt("nextOffset", offset + chunks.length());
+                    boolean more = payload.optBoolean("hasMore", false);
+                    if (progress != null) progress.onProgress(total, !more, more ? "জ্ঞান সিঙ্ক হচ্ছে..." : "জ্ঞান যাচাই সম্পন্ন; Local Database আপডেট হচ্ছে...");
+                    if (!more || chunks.length() == 0) break;
+                } finally { connection.disconnect(); }
+            }
+
+            // Publish the complete snapshot atomically. If any network/page request failed above,
+            // the previous Local Knowledge remains untouched. Deleted Cloud chunks disappear here.
+            db.beginTransaction();
+            try {
+                db.delete("knowledge_chunks", null, null);
+                db.execSQL("INSERT INTO knowledge_chunks (id,source_id,source_title,file_name,chunk_index,content,page_number,section_title,updated_at) " +
+                        "SELECT id,source_id,source_title,file_name,chunk_index,content,page_number,section_title,updated_at FROM knowledge_chunks_stage");
+                db.delete("knowledge_chunks_stage", null, null);
+                ContentValues state = new ContentValues();
+                state.put("key", "last_sync");
+                state.put("value", String.valueOf(System.currentTimeMillis()));
+                db.insertWithOnConflict("sync_state", null, state, SQLiteDatabase.CONFLICT_REPLACE);
+                db.setTransactionSuccessful();
+            } finally { db.endTransaction(); }
+            if (progress != null) progress.onProgress(total, true, "Cloud ও Local Knowledge Sync সম্পন্ন");
         }
     }
 }
