@@ -94,9 +94,13 @@ export function getKnowledgeFileNameFromPrompt(prompt) {
 }
 
 export function isKnowledgeFileReadIntent(prompt) {
-  const fileName = getKnowledgeFileNameFromPrompt(prompt);
+  const text = String(prompt || '');
+  const fileName = getKnowledgeFileNameFromPrompt(text);
   if (!fileName) return false;
-  return /দেখাও|দেখান|পড়|পড়|পাঠ|লেখা|বিষয়বস্তু|বিষয়বস্তু|হুবহু|লাইন|content|read|show|inside|lines|extract/i.test(String(prompt || ''));
+  // Ignore the filename itself: names such as READ-ME.txt must not
+  // accidentally turn an inventory question into a file-content request.
+  const requestText = text.replace(fileName, ' ');
+  return /দেখাও|দেখান|পড়|পড়|পাঠ|লেখা|বিষয়বস্তু|বিষয়বস্তু|হুবহু|লাইন|content|read|show|inside|lines|extract/i.test(requestText);
 }
 
 export function filterRelevantKnowledgeEvidence(query, rows) {
