@@ -2,13 +2,13 @@ name: SONU Backend checks
 
 on:
   push:
-    branches: ["fix/google-news-serpapi", "feature/sonu-knowledge-study-assistant"]
+    branches: ["fix/google-news-serpapi", "feature/sonu-knowledge-study-assistant", "feature/sonu-live-activity"]
     paths:
       - "backend/**"
       - "render.yaml"
       - ".github/workflows/backend-checks.yml"
   pull_request:
-    branches: ["main"]
+    branches: ["main", "feature/sonu-knowledge-study-assistant"]
     paths:
       - "backend/**"
       - ".github/workflows/backend-checks.yml"
