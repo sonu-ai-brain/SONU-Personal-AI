@@ -1906,7 +1906,7 @@ app.post('/api/chat', auth, async (req, res) => {
     const shouldCheckKnowledge = databaseConfigured && !inventoryIntent;
     if (inventoryIntent || namedFileReadIntent || shouldCheckKnowledge || shouldSearchExternal) {
       let knowledgeEvidence = [];
-      if (shouldCheckKnowledge) {
+      if (inventoryIntent || shouldCheckKnowledge) {
         try {
           if (inventoryIntent) {
             const sources = await dbRequest('sonu_knowledge_sources', 'GET', {
