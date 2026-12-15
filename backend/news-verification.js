@@ -94,7 +94,29 @@ export function parseVerifiedPublicationDate(value) {
   return Number.isFinite(timestamp) ? timestamp : null;
 }
 
-export function selectIndependentNewsPages(pages) {
+export function isValidPublicationDate(value, now = new Date()) {
+  if (value === null || value === undefined || value === '') return false;
+  const parsed = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(parsed.getTime())) return false;
+
+  // JavaScript may normalize impossible date-only values such as 2026-02-30.
+  const raw = String(value).trim();
+  const dateOnly = raw.match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);
+  if (dateOnly) {
+    const year = Number(dateOnly[1]);
+    const month = Number(dateOnly[2]);
+    const day = Number(dateOnly[3]);
+    const check = new Date(Date.UTC(year, month - 1, day));
+    if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) return false;
+  }
+
+  const referenceTime = now instanceof Date ? now.getTime() : new Date(now).getTime();
+  if (!Number.isFinite(referenceTime)) return false;
+  // Allow a small clock/time-zone skew, but never count implausibly future-dated pages.
+  return parsed.getTime() <= referenceTime + 24 * 60 * 60 * 1000;
+}
+
+export function selectIndependentNewsPages(pages, now = new Date()) {
   const selected = [];
   const domains = new Set();
   for (const page of Array.isArray(pages) ? pages : []) {
