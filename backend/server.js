@@ -1906,7 +1906,7 @@ app.post('/api/chat', auth, async (req, res) => {
       (asksKnowledge || isStudyIntent(lastUserPrompt) || namedFileReadIntent || !shouldSearchExternal);
     if (inventoryIntent || namedFileReadIntent || shouldCheckKnowledge || shouldSearchExternal) {
       let knowledgeEvidence = [];
-      if (databaseConfigured && asksKnowledge) {
+      if (shouldCheckKnowledge) {
         try {
           if (inventoryIntent) {
             const sources = await dbRequest('sonu_knowledge_sources', 'GET', {
@@ -1934,16 +1934,33 @@ app.post('/api/chat', auth, async (req, res) => {
             });
             if (sources.length) {
               const source = sources[0];
-              const chunks = await dbRequest('sonu_knowledge_chunks', 'GET', {
-                select: 'content,page_number,section_title,chunk_index',
-                owner_id: 'eq.' + SONU_OWNER_ID,
-                source_id: 'eq.' + source.id,
-                order: 'chunk_index.asc',
-                limit: '12'
-              });
-              knowledgeEvidence = chunks
+              const chunks = [];
+              const expectedChunks = Math.max(0, Number(source.chunk_count || 0));
+              const pageSize = 500;
+              for (let offset = 0; offset < expectedChunks; offset += pageSize) {
+                const page = await dbRequest('sonu_knowledge_chunks', 'GET', {
+                  select: 'content,page_number,section_title,chunk_index',
+                  owner_id: 'eq.' + SONU_OWNER_ID,
+                  source_id: 'eq.' + source.id,
+                  order: 'chunk_index.asc',
+                  limit: String(pageSize),
+                  offset: String(offset)
+                });
+                chunks.push(...page);
+                if (page.length < pageSize) break;
+              }
+              const allFileChunks = chunks
                 .filter(row => String(row.content || '').trim())
                 .map(row => ({ ...row, file_name: source.file_name, source_title: source.title }));
+              const matchedChunks = filterRelevantKnowledgeEvidence(lastUserPrompt, allFileChunks);
+              const asksForWholeFile = /সব তথ্য|সমস্ত তথ্য|পুরো ফাইল|সম্পূর্ণ ফাইল|পুরো লেখ|সম্পূর্ণ লেখ|সবগুলো অংশ|all (?:the )?contents|entire file|full text/i.test(lastUserPrompt);
+              knowledgeEvidence = asksForWholeFile || !matchedChunks.length
+                ? allFileChunks.slice(0, 80)
+                : matchedChunks.slice(0, 80);
+              console.info('[SONU-CHAT] knowledge_named_file_chunks', JSON.stringify({
+                requestId, fileName: requestedFileName, storedChunks: allFileChunks.length,
+                selectedChunks: knowledgeEvidence.length, matchedChunks: matchedChunks.length
+              }));
               console.info('[SONU-CHAT] knowledge_named_file_loaded', JSON.stringify({
                 requestId, fileName: requestedFileName, chunks: knowledgeEvidence.length
               }));
@@ -1978,7 +1995,8 @@ app.post('/api/chat', auth, async (req, res) => {
           console.warn('[SONU-CHAT] knowledge_preflight_failed', JSON.stringify({ requestId, error: String(error?.message || error).slice(0, 180) }));
         }
       }
-      if (!inventoryIntent && !knowledgeEvidence.length && !knowledgeOnly) {
+      const shouldRunWebSearch = shouldSearchExternal || (isStudyIntent(lastUserPrompt) && !knowledgeOnly);
+      if (!inventoryIntent && shouldRunWebSearch && (!knowledgeEvidence.length || mixedResearch || shouldSearchExternal)) {
         let studyQueries;
         try { studyQueries = await buildMultilingualStudyQueries(gemini, lastUserPrompt, requestId); }
         catch (_) { studyQueries = buildStudyQueries(lastUserPrompt); }
