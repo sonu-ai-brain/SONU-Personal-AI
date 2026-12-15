@@ -81,6 +81,14 @@ export function isKnowledgeBaseIntent(prompt) {
   return /(knowledge\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার)/i.test(String(prompt || ''));
 }
 
+export function isExternalSearchIntent(prompt) {
+  const text = String(prompt || '').toLocaleLowerCase();
+  const forbidsSearch = /(?:সার্চ|search).{0,35}(?:করবে না|করো না|করবেন না|করতে হবে না|কোরো না|নয়|নয়)|(?:don't|do not|no)\\s+(?:live\\s+|web\\s+|online\\s+)?search/i.test(text);
+  const freshness = /সাম্প্রতিক|সর্বশেষ|আজকের|আজকে|এখনকার|বর্তমান|বর্তমানে|এই মুহূর্তে|লাইভ|খবর|সংবাদ|নতুন আপডেট|latest|recent|current|today|tonight|breaking news|live update|right now|this week|this month/i.test(text);
+  const explicitWeb = /ওয়েবে সার্চ|ওয়েবে সার্চ|ইন্টারনেটে খুঁজ|লাইভ সার্চ কর|search (?:the )?web|search online|look up online|on the internet/i.test(text);
+  return freshness || (explicitWeb && !forbidsSearch);
+}
+
 export function isKnowledgeInventoryIntent(prompt) {
   const text = String(prompt || '').toLowerCase();
   const asksKnowledge = /(knowledge\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার)/i.test(text);
