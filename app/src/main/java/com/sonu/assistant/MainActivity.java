@@ -1013,7 +1013,7 @@ public class MainActivity extends Activity {
             liveActivityStage.setText(liveStage);
             liveActivityBar.setIndeterminate(!liveDone && liveProgress < 0);
             if (liveProgress >= 0) liveActivityBar.setProgress(liveProgress);
-            liveActivityPercent.setText(!liveDone && liveProgress < 0 ? "লাইভ" : (liveFailed ? "ব্যর্থ" : "সম্পন্ন"));
+            liveActivityPercent.setText(!liveDone && liveProgress < 0 ? "লাইভ" : (liveFailed ? "ব্যর্থ" : (liveDone ? "সম্পন্ন" : "~" + liveProgress + "%")));
             if (liveDetailStage != null) refreshLiveActivityDetails();
         });
     }
@@ -1021,7 +1021,7 @@ public class MainActivity extends Activity {
     private void refreshLiveActivityDetails() {
         if (liveDetailStage == null) return;
         liveDetailStage.setText(liveStage + "\n\n" + liveDetail);
-        liveDetailPercent.setText(!liveDone && liveProgress < 0 ? "প্রকৃত অগ্রগতি নির্ধারিত হচ্ছে" : (liveFailed ? "কাজ ব্যর্থ" : liveProgress + "% সম্পন্ন"));
+        liveDetailPercent.setText(!liveDone && liveProgress < 0 ? "লাইভ • প্রকৃত অগ্রগতি নির্ধারিত হচ্ছে" : (liveFailed ? "কাজ ব্যর্থ" : (liveDone ? "১০০% সম্পন্ন" : "ধাপভিত্তিক আনুমানিক অগ্রগতি: ~" + liveProgress + "%")));
         liveDetailBar.setIndeterminate(!liveDone && liveProgress < 0);
         if (liveProgress >= 0) liveDetailBar.setProgress(liveProgress);
         liveDetailSteps.setText((liveProgress >= 5 ? "✓" : "○") + " অনুরোধ গ্রহণ\n" +
