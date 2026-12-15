@@ -59,6 +59,12 @@ public class MainActivity extends Activity {
     private int consecutiveSpeechErrors = 0;
     private boolean recreateRecognizerOnRetry = false;
     private String currentProgressMessage = "";
+    private LinearLayout liveActivityCard;
+    private TextView liveActivityStage, liveActivityPercent, liveDetailStage, liveDetailPercent, liveDetailSteps;
+    private ProgressBar liveActivityBar, liveDetailBar;
+    private String liveStage = "প্রস্তুত", liveDetail = "কাজ শুরু হলে অগ্রগতি দেখা যাবে।";
+    private int liveProgress = -1;
+    private boolean liveDone = true, liveFailed = false;
     private TextView handsFreeButton;
     private TextView speechLanguageButton;
     private boolean englishSpeech = false;
@@ -295,6 +301,32 @@ public class MainActivity extends Activity {
         chat.setPadding(dp(3),dp(6),dp(3),dp(6));
         scroll.addView(chat);
         chatPanel.addView(scroll,new LinearLayout.LayoutParams(-1,dp(112)));
+
+        liveActivityCard = new LinearLayout(this);
+        liveActivityCard.setOrientation(LinearLayout.VERTICAL);
+        liveActivityCard.setPadding(dp(12),dp(9),dp(12),dp(9));
+        liveActivityCard.setBackground(panel(Color.rgb(9,42,105),Color.rgb(55,155,255),16));
+        LinearLayout activityTop = new LinearLayout(this);
+        activityTop.setGravity(Gravity.CENTER_VERTICAL);
+        TextView activityName = text("✦ SONU Live Activity",14,Color.WHITE,true);
+        activityTop.addView(activityName,new LinearLayout.LayoutParams(0,-2,1));
+        liveActivityPercent = text("প্রস্তুত",12,Color.rgb(130,220,255),true);
+        activityTop.addView(liveActivityPercent);
+        liveActivityCard.addView(activityTop);
+        liveActivityStage = text(liveStage,12,Color.rgb(220,235,255),false);
+        liveActivityCard.addView(liveActivityStage);
+        liveActivityBar = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        liveActivityBar.setMax(100);
+        LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(-1,dp(6));
+        barParams.topMargin = dp(7);
+        liveActivityCard.addView(liveActivityBar,barParams);
+        TextView hint = text("বিস্তারিত অগ্রগতি দেখতে চাপ দিন  ›",10,Color.rgb(165,210,255),false);
+        liveActivityCard.addView(hint);
+        liveActivityCard.setVisibility(View.GONE);
+        liveActivityCard.setOnClickListener(v -> showLiveActivityDetails());
+        LinearLayout.LayoutParams activityParams = new LinearLayout.LayoutParams(-1,-2);
+        activityParams.topMargin = dp(8);
+        chatPanel.addView(liveActivityCard,activityParams);
 
         Button copyAnswerButton = new Button(this);
         copyAnswerButton.setText("📋  সোনুর শেষ উত্তর কপি করুন");
@@ -952,6 +984,74 @@ public class MainActivity extends Activity {
                 "হ্যাঁ, বলুন—আপনার প্রশ্নের উত্তর তৈরি করছি।");
     }
 
+    private void startLiveActivity() {
+        liveDone = false; liveFailed = false; liveProgress = -1;
+        liveStage = "অনুরোধ গ্রহণ করা হয়েছে";
+        liveDetail = "SONU আপনার বার্তা গ্রহণ করেছে এবং কাজ শুরু করছে।";
+        renderLiveActivity();
+    }
+
+    private void updateLiveActivity(String stage, int progress, String detail) {
+        if (stage != null && !stage.trim().isEmpty()) liveStage = stage;
+        liveProgress = progress < 0 ? -1 : Math.min(100, Math.max(0, progress));
+        if (detail != null && !detail.trim().isEmpty()) liveDetail = detail;
+        renderLiveActivity();
+    }
+
+    private void finishLiveActivity(boolean failed, String detail) {
+        liveDone = true; liveFailed = failed;
+        if (!failed) liveProgress = 100;
+        liveStage = failed ? "কাজ সম্পন্ন করা যায়নি" : "কাজ সফলভাবে সম্পন্ন হয়েছে";
+        liveDetail = detail;
+        renderLiveActivity();
+    }
+
+    private void renderLiveActivity() {
+        runOnUiThread(() -> {
+            if (liveActivityCard == null) return;
+            liveActivityCard.setVisibility(View.VISIBLE);
+            liveActivityStage.setText(liveStage);
+            liveActivityBar.setIndeterminate(!liveDone && liveProgress < 0);
+            if (liveProgress >= 0) liveActivityBar.setProgress(liveProgress);
+            liveActivityPercent.setText(!liveDone && liveProgress < 0 ? "লাইভ" : (liveFailed ? "ব্যর্থ" : "সম্পন্ন"));
+            if (liveDetailStage != null) refreshLiveActivityDetails();
+        });
+    }
+
+    private void refreshLiveActivityDetails() {
+        if (liveDetailStage == null) return;
+        liveDetailStage.setText(liveStage + "\n\n" + liveDetail);
+        liveDetailPercent.setText(!liveDone && liveProgress < 0 ? "প্রকৃত অগ্রগতি নির্ধারিত হচ্ছে" : (liveFailed ? "কাজ ব্যর্থ" : liveProgress + "% সম্পন্ন"));
+        liveDetailBar.setIndeterminate(!liveDone && liveProgress < 0);
+        if (liveProgress >= 0) liveDetailBar.setProgress(liveProgress);
+        liveDetailSteps.setText((liveProgress >= 5 ? "✓" : "○") + " অনুরোধ গ্রহণ\n" +
+                (liveProgress >= 20 ? "✓" : "○") + " প্রাসঙ্গিক তথ্য যাচাই\n" +
+                (liveProgress >= 45 ? "✓" : "○") + " Knowledge Base / অনুসন্ধান\n" +
+                (liveProgress >= 65 ? "✓" : "○") + " AI বিশ্লেষণ ও উত্তর তৈরি\n" +
+                (liveProgress >= 92 ? "✓" : "○") + " উত্তর পাঠানো\n" +
+                (liveProgress >= 100 ? "✓" : "○") + " সম্পন্ন");
+    }
+
+    private void showLiveActivityDetails() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18),dp(16),dp(18),dp(16));
+        box.setBackground(panel(Color.rgb(7,20,65),Color.rgb(55,145,255),20));
+        box.addView(text("✦ SONU Live Activity",20,Color.WHITE,true));
+        liveDetailPercent = text("",14,Color.rgb(120,220,255),true);
+        box.addView(liveDetailPercent);
+        liveDetailBar = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        liveDetailBar.setMax(100);
+        box.addView(liveDetailBar,new LinearLayout.LayoutParams(-1,dp(8)));
+        liveDetailStage = text("",14,Color.WHITE,true);
+        box.addView(liveDetailStage);
+        liveDetailSteps = text("",13,Color.rgb(195,215,250),false);
+        box.addView(liveDetailSteps);
+        refreshLiveActivityDetails();
+        new android.app.AlertDialog.Builder(this).setView(box).setPositiveButton("বন্ধ করুন",(d,w)->{
+            liveDetailStage=null; liveDetailPercent=null; liveDetailSteps=null; liveDetailBar=null;
+        }).show();
+    }
     private void updateProgressForTool(String toolName) {
         String message;
         if ("search_web".equals(toolName)) message = pickProgress(
@@ -990,6 +1090,7 @@ public class MainActivity extends Activity {
         addMessage("user", question);
         appendChat("আপনি", question);
         currentProgressMessage = progressMessageFor(question);
+        startLiveActivity();
         appendChat("সোনু", currentProgressMessage);
         if (ttsReady) tts.speak(currentProgressMessage, TextToSpeech.QUEUE_FLUSH, null, "progress");
         busy = true;
@@ -1416,6 +1517,8 @@ public class MainActivity extends Activity {
     }
 
     private void finishReply(String answer) {
+        boolean failed = answer == null || answer.startsWith("সার্ভার সংযোগ") || answer.startsWith("AI সার্ভার ত্রুটি") || answer.startsWith("__CLOUD_FAIL__");
+        finishLiveActivity(failed, failed ? "উত্তর তৈরি করতে সমস্যা হয়েছে। চ্যাটে ত্রুটির বিবরণ দেখুন।" : "SONU উত্তর প্রস্তুত করেছে।");
         String current = chat.getText().toString();
         int marker = current.lastIndexOf("সোনু: " + currentProgressMessage);
         if (marker >= 0) {
@@ -2257,7 +2360,8 @@ public class MainActivity extends Activity {
                     if (payload.isEmpty()) continue;
                     JSONObject event = new JSONObject(payload);
                     String type = event.optString("type", "");
-                    if ("text".equals(type)) answer.append(event.optString("text", ""));
+                    if ("activity".equals(type)) updateLiveActivity(event.optString("stage", "SONU কাজ করছে"), event.optInt("progress", -1), event.optString("detail", ""));
+                    else if ("text".equals(type)) answer.append(event.optString("text", ""));
                     else if ("tool".equals(type)) updateProgressForTool(event.optString("name", ""));
                     else if ("error".equals(type)) errorMessage = event.optString("message", "Cloud AI error");
                     else if ("done".equals(type)) break;
