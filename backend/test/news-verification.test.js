@@ -58,8 +58,8 @@ test('counts unique independent publishers, excluding official primary source an
 
 test('candidate selection prioritizes publisher diversity before second stories', () => {
   const input = [
-    { domain:'a.example.com', id:'a1' }, { domain:'a.example.com', id:'a2' },
-    { domain:'b.example.com', id:'b1' }, { domain:'c.example.com', id:'c1' }
+    { domain:'a.com', id:'a1' }, { domain:'a.com', id:'a2' },
+    { domain:'b.net', id:'b1' }, { domain:'c.org', id:'c1' }
   ];
   const selected = selectPublisherDiverseCandidates(input, 4, 2);
   assert.deepEqual(selected.map(x=>x.id), ['a1','b1','c1','a2']);
