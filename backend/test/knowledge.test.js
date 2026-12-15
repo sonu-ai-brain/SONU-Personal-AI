@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanKnowledgeHtml, splitKnowledgeText, safeKnowledgeFileName, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt, getKnowledgeRequestMode, isExternalSearchIntent } from '../knowledge.js';
+import { cleanKnowledgeHtml, splitKnowledgeText, safeKnowledgeFileName, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt, getKnowledgeRequestMode, isExternalSearchIntent, normalizeKnowledgeSyncPage } from '../knowledge.js';
 
 test('HTML cleaner removes scripts and markup while retaining Bengali text', () => {
   const result = cleanKnowledgeHtml('<h1>বাংলা বই</h1><script>alert(1)</script><p>প্রথম অধ্যায়</p>');
@@ -84,4 +84,34 @@ test('external search intent distinguishes current information from explicit no-
 test('Knowledge Base is consulted before current web research', () => {
   assert.equal(getKnowledgeRequestMode('আমার Knowledge Base-এ থাকা notes.pdf ফাইলের তথ্যের সঙ্গে আজকের খবর তুলনা করো'), 'named_file_read');
   assert.equal(isExternalSearchIntent('আমার Knowledge Base-এর তথ্যের সঙ্গে আজকের খবর তুলনা করো'), true);
+});
+
+
+test('Cloud sync page normalizes completed knowledge chunks only', () => {
+  const rows = [
+    { id: 'chunk-1', source_id: 'source-1', chunk_index: 0, content: 'বাংলা জ্ঞান', page_number: 2, section_title: 'অধ্যায় ১',
+      sonu_knowledge_sources: { title: 'বাংলা বই', file_name: 'book.pdf', status: 'completed' } },
+    { id: 'chunk-2', source_id: 'source-2', chunk_index: 1, content: 'processing content',
+      sonu_knowledge_sources: { title: 'অসম্পূর্ণ বই', file_name: 'draft.pdf', status: 'processing' } },
+    { id: 'chunk-3', source_id: 'source-3', chunk_index: 2, content: 'missing relation' }
+  ];
+  const page = normalizeKnowledgeSyncPage(rows, 200, 250);
+  assert.equal(page.chunks.length, 1);
+  assert.equal(page.chunks[0].id, 'chunk-1');
+  assert.equal(page.chunks[0].source_title, 'বাংলা বই');
+  assert.equal(page.chunks[0].file_name, 'book.pdf');
+  assert.equal(page.chunks[0].page_number, 2);
+  assert.equal(page.nextOffset, 203);
+  assert.equal(page.hasMore, false);
+});
+
+test('Cloud sync page reports pagination only when page is full', () => {
+  const rows = Array.from({ length: 250 }, (_, i) => ({
+    id: 'id-' + i, source_id: 'source-1', chunk_index: i, content: 'content ' + i,
+    sonu_knowledge_sources: { title: 'Book', file_name: 'book.txt', status: 'completed' }
+  }));
+  const page = normalizeKnowledgeSyncPage(rows, 0, 250);
+  assert.equal(page.chunks.length, 250);
+  assert.equal(page.nextOffset, 250);
+  assert.equal(page.hasMore, true);
 });
