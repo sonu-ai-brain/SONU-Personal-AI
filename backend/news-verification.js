@@ -78,8 +78,8 @@ export function parseVerifiedPublicationDate(value) {
     const timestamp = Date.parse(raw);
     return Number.isFinite(timestamp) ? timestamp : null;
   }
-  const named = raw.match(/^(?:\\w{3},?\\s+)?(\d{1,2})\\s+([A-Za-z]{3,9})\\s+(\d{4})/);
-  const us = raw.match(/^([A-Za-z]{3,9})\\s+(\d{1,2}),?\\s+(\d{4})/);
+  const named = raw.match(/^(?:\w{3},?\s+)?(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{4})/);
+  const us = raw.match(/^([A-Za-z]{3,9})\s+(\d{1,2}),?\s+(\d{4})/);
   const months = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
   let year, month, day;
   if (named) {
