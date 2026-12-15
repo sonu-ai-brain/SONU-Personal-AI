@@ -2,7 +2,7 @@ name: SONU Backend checks
 
 on:
   push:
-    branches: ["fix/google-news-serpapi"]
+    branches: ["fix/google-news-serpapi", "feature/sonu-knowledge-study-assistant"]
     paths:
       - "backend/**"
       - "render.yaml"
