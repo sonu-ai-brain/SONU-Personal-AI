@@ -1,0 +1,174 @@
+package com.sonu.assistant;
+
+import android.content.ContentValues;
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteOpenHelper;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/** Stores only extracted knowledge chunks and source labels; never downloads original documents. */
+public final class LocalKnowledgeStore extends SQLiteOpenHelper {
+    private static final String DB_NAME = "sonu_knowledge.db";
+    private static final int DB_VERSION = 1;
+    private static final int PAGE_SIZE = 200;
+
+    public interface Progress {
+        void onProgress(int received, boolean complete, String message);
+    }
+
+    public LocalKnowledgeStore(Context context) {
+        super(context.getApplicationContext(), DB_NAME, null, DB_VERSION);
+    }
+
+    @Override public void onCreate(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE knowledge_chunks (" +
+                "id TEXT PRIMARY KEY NOT NULL, source_id TEXT NOT NULL, source_title TEXT NOT NULL," +
+                "file_name TEXT, chunk_index INTEGER NOT NULL, content TEXT NOT NULL," +
+                "page_number INTEGER, section_title TEXT, updated_at INTEGER NOT NULL)");
+        db.execSQL("CREATE INDEX knowledge_source_idx ON knowledge_chunks(source_id, chunk_index)");
+        db.execSQL("CREATE TABLE sync_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+    }
+
+    @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        // Keep existing knowledge when schema versions advance.
+    }
+
+    public static int count(Context context) {
+        try (LocalKnowledgeStore helper = new LocalKnowledgeStore(context);
+             Cursor c = helper.getReadableDatabase().rawQuery("SELECT COUNT(*) FROM knowledge_chunks", null)) {
+            return c.moveToFirst() ? c.getInt(0) : 0;
+        } catch (Exception ignored) { return 0; }
+    }
+
+    public static List<String> search(Context context, String query, int maxResults) {
+        List<String> result = new ArrayList<>();
+        Set<String> terms = new LinkedHashSet<>();
+        for (String token : String.valueOf(query == null ? "" : query)
+                .toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}_]+")) {
+            if (token.length() >= 2) terms.add(token);
+        }
+        if (terms.isEmpty()) return result;
+        StringBuilder where = new StringBuilder();
+        List<String> args = new ArrayList<>();
+        for (String term : terms) {
+            if (where.length() > 0) where.append(" OR ");
+            where.append("content LIKE ?");
+            args.add("%" + term.replace("%", "\\%").replace("_", "\\_") + "%");
+        }
+        args.add(String.valueOf(Math.max(1, Math.min(8, maxResults))));
+        try (LocalKnowledgeStore helper = new LocalKnowledgeStore(context);
+             Cursor c = helper.getReadableDatabase().rawQuery(
+                     "SELECT source_title, file_name, page_number, section_title, content FROM knowledge_chunks WHERE " +
+                             where + " ORDER BY updated_at DESC, chunk_index ASC LIMIT ?", args.toArray(new String[0]))) {
+            while (c.moveToNext()) {
+                StringBuilder item = new StringBuilder();
+                item.append("বই: ").append(c.getString(0));
+                if (c.getString(1) != null && !c.getString(1).isEmpty()) item.append(" (").append(c.getString(1)).append(")");
+                if (!c.isNull(2)) item.append(", পৃষ্ঠা: ").append(c.getInt(2));
+                if (c.getString(3) != null && !c.getString(3).isEmpty()) item.append(", অধ্যায়: ").append(c.getString(3));
+                item.append("\n").append(c.getString(4));
+                result.add(item.toString());
+            }
+        } catch (Exception ignored) { }
+        return result;
+    }
+
+    public static void sync(Context context, String baseUrl, String accessKey, Progress progress) throws Exception {
+        String base = String.valueOf(baseUrl == null ? "" : baseUrl).replaceAll("/+$", "");
+        if (base.isEmpty()) throw new IllegalArgumentException("Cloud Backend URL সেট করা নেই।");
+        try (LocalKnowledgeStore helper = new LocalKnowledgeStore(context)) {
+            SQLiteDatabase db = helper.getWritableDatabase();
+            db.execSQL("CREATE TABLE IF NOT EXISTS knowledge_chunks_stage (" +
+                    "id TEXT PRIMARY KEY NOT NULL, source_id TEXT NOT NULL, source_title TEXT NOT NULL," +
+                    "file_name TEXT, chunk_index INTEGER NOT NULL, content TEXT NOT NULL," +
+                    "page_number INTEGER, section_title TEXT, updated_at INTEGER NOT NULL)");
+            db.delete("knowledge_chunks_stage", null, null);
+
+            int offset = 0;
+            int total = 0;
+            while (true) {
+                String endpoint = base + "/api/knowledge/sync?offset=" + offset + "&limit=" + PAGE_SIZE;
+                HttpURLConnection connection = (HttpURLConnection) new URL(endpoint).openConnection();
+                try {
+                    connection.setRequestMethod("GET");
+                    connection.setConnectTimeout(15000);
+                    connection.setReadTimeout(45000);
+                    connection.setRequestProperty("Accept", "application/json");
+                    if (accessKey != null && !accessKey.isEmpty()) connection.setRequestProperty("x-access-key", accessKey);
+                    int code = connection.getResponseCode();
+                    InputStream stream = code >= 200 && code < 300 ? connection.getInputStream() : connection.getErrorStream();
+                    StringBuilder raw = new StringBuilder();
+                    if (stream != null) try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                        String line;
+                        while ((line = reader.readLine()) != null) raw.append(line);
+                    }
+                    if (code < 200 || code >= 300) throw new IllegalStateException("Cloud Sync HTTP " + code);
+                    JSONObject payload = new JSONObject(raw.toString());
+                    if (!payload.optBoolean("ok", false)) throw new IllegalStateException("Cloud Sync response যাচাই করা যায়নি।");
+                    JSONArray chunks = payload.optJSONArray("chunks");
+                    if (chunks == null) throw new IllegalStateException("Cloud Sync-এ জ্ঞানের তালিকা নেই।");
+
+                    db.beginTransaction();
+                    try {
+                        for (int i = 0; i < chunks.length(); i++) {
+                            JSONObject row = chunks.getJSONObject(i);
+                            if (row.optString("id").isEmpty() || row.optString("content").trim().isEmpty()) continue;
+                            ContentValues values = new ContentValues();
+                            values.put("id", row.getString("id"));
+                            values.put("source_id", row.optString("source_id", ""));
+                            values.put("source_title", row.optString("source_title", "অজানা বই"));
+                            values.put("file_name", row.optString("file_name", ""));
+                            values.put("chunk_index", row.optInt("chunk_index", 0));
+                            values.put("content", row.getString("content"));
+                            if (row.isNull("page_number")) values.putNull("page_number");
+                            else values.put("page_number", row.optInt("page_number"));
+                            values.put("section_title", row.optString("section_title", ""));
+                            values.put("updated_at", System.currentTimeMillis());
+                            db.insertWithOnConflict("knowledge_chunks_stage", null, values, SQLiteDatabase.CONFLICT_REPLACE);
+                        }
+                        db.setTransactionSuccessful();
+                    } finally { db.endTransaction(); }
+
+                    total += chunks.length();
+                    offset = payload.optInt("nextOffset", offset + chunks.length());
+                    boolean more = payload.optBoolean("hasMore", false);
+                    if (progress != null) progress.onProgress(total, !more, more ? "জ্ঞান সিঙ্ক হচ্ছে..." : "জ্ঞান যাচাই সম্পন্ন; Local Database আপডেট হচ্ছে...");
+                    if (!more || chunks.length() == 0) break;
+                } finally { connection.disconnect(); }
+            }
+
+            // Publish the complete snapshot atomically. If any network/page request failed above,
+            // the previous Local Knowledge remains untouched. Deleted Cloud chunks disappear here.
+            db.beginTransaction();
+            try {
+                db.delete("knowledge_chunks", null, null);
+                db.execSQL("INSERT INTO knowledge_chunks (id,source_id,source_title,file_name,chunk_index,content,page_number,section_title,updated_at) " +
+                        "SELECT id,source_id,source_title,file_name,chunk_index,content,page_number,section_title,updated_at FROM knowledge_chunks_stage");
+                db.delete("knowledge_chunks_stage", null, null);
+                ContentValues state = new ContentValues();
+                state.put("key", "last_sync");
+                state.put("value", String.valueOf(System.currentTimeMillis()));
+                db.insertWithOnConflict("sync_state", null, state, SQLiteDatabase.CONFLICT_REPLACE);
+                db.setTransactionSuccessful();
+            } finally { db.endTransaction(); }
+            if (progress != null) progress.onProgress(total, true, "Cloud ও Local Knowledge Sync সম্পন্ন");
+        }
+    }
+}
