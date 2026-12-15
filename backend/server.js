@@ -10,7 +10,7 @@ import { GoogleGenAI } from '@google/genai';
 import { parseGoogleNewsResults } from './google-news.js';
 import { fetchOriginalPage, validatePublicWebUrl, newsArticleEligibility } from './news-page.js';
 import { readLimitedBody } from './http-body.js';
-import { mountKnowledgeRoutes, expandKnowledgeQuery, filterRelevantKnowledgeEvidence, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt, getKnowledgeRequestMode } from './knowledge.js';
+import { mountKnowledgeRoutes, expandKnowledgeQuery, filterRelevantKnowledgeEvidence, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt, getKnowledgeRequestMode, isExternalSearchIntent } from './knowledge.js';
 
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1896,10 +1896,15 @@ app.post('/api/chat', auth, async (req, res) => {
     const knowledgeRequestMode = getKnowledgeRequestMode(lastUserPrompt);
     const inventoryIntent = knowledgeRequestMode === 'inventory';
     const namedFileReadIntent = knowledgeRequestMode === 'named_file_read';
-    if (isStudyIntent(lastUserPrompt) || inventoryIntent || namedFileReadIntent) {
-      const asksKnowledge = namedFileReadIntent || /(knowledge\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার)/i.test(lastUserPrompt);
-      const knowledgeOnly = asksKnowledge &&
-        (namedFileReadIntent || /(শুধু|থেকে|মধ্যে|সংরক্ষিত|তালিকা|নাম|ফাইল|বই)/i.test(lastUserPrompt));
+    const asksKnowledge = namedFileReadIntent || /(knowledge\\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার|আমার\\s+(?:সংরক্ষিত\\s+)?(?:নথি|ফাইল|বই)|নিজস্ব\\s+(?:নথি|ফাইল|বই)|আমার\\s+(?:ফাইল|বই))/i.test(lastUserPrompt);
+    const explicitKnowledgeOnly = /শুধু.{0,35}(?:knowledge\\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার|ফাইল|নথি|বই)|(?:knowledge\\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার|নিজস্ব ফাইল|সংরক্ষিত তথ্য).{0,45}(?:থেকেই|থেকে উত্তর|এর বাইরে নয়|এর বাইরে নয়|কেবল)/i.test(lastUserPrompt);
+    const mixedResearch = asksKnowledge && isExternalSearchIntent(lastUserPrompt) &&
+      /তুলনা|যাচাই|মিলিয়ে|মিলিয়ে|পার্থক্য|সঙ্গে|সাথে|বাইরের|বর্তমান|সাম্প্রতিক|latest|current|compare|versus|vs\\.?/i.test(lastUserPrompt);
+    const shouldSearchExternal = isExternalSearchIntent(lastUserPrompt);
+    const knowledgeOnly = explicitKnowledgeOnly || (asksKnowledge && !mixedResearch && !shouldSearchExternal);
+    const shouldCheckKnowledge = databaseConfigured && !inventoryIntent &&
+      (asksKnowledge || isStudyIntent(lastUserPrompt) || namedFileReadIntent || !shouldSearchExternal);
+    if (inventoryIntent || namedFileReadIntent || shouldCheckKnowledge || shouldSearchExternal) {
       let knowledgeEvidence = [];
       if (databaseConfigured && asksKnowledge) {
         try {
