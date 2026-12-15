@@ -10,15 +10,6 @@ const CHUNK_CHARS = 1400;
 const CHUNK_OVERLAP = 180;
 const ALLOWED_EXTENSIONS = new Set(['.pdf', '.txt', '.md', '.html', '.htm', '.docx', '.jpg', '.jpeg', '.png']);
 
-// File-inventory requests are Knowledge Base operations, not necessarily study questions.
-// Keep this intent check independent from server.js's isStudyIntent() gate.
-export function isKnowledgeInventoryIntent(prompt) {
-  const text = String(prompt || '').toLowerCase();
-  const asksKnowledge = /(knowledge\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার)/i.test(text);
-  if (!asksKnowledge) return false;
-  return /(কোন\s*কোন|কী\s*কী|কি\s*কি|কতগুলো|কতটি|সবগুলো|তালিকা|নামগুলো?|সংরক্ষিত|ফাইল|বই|pdf|documents?|files?|list|count|inventory)/i.test(text);
-}
-
 export function cleanKnowledgeHtml(value) {
   return String(value || '')
     .replace(/<!--[\s\S]*?-->/g, ' ')
