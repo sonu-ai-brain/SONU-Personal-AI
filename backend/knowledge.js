@@ -103,6 +103,14 @@ export function isKnowledgeFileReadIntent(prompt) {
   return /দেখাও|দেখান|পড়|পড়|পাঠ|লেখা|বিষয়বস্তু|বিষয়বস্তু|হুবহু|লাইন|প্রশ্ন|উত্তর|পরীক্ষা|কী\s*কী|কি\s*কি|সারাংশ|ব্যাখ্যা|content|read|show|inside|lines|extract|questions?|answers?|exam|summary|summari[sz]e|explain/i.test(requestText);
 }
 
+// A request that names a file and asks about its contents must take
+// precedence over inventory words such as "list", "files", or "Knowledge Base".
+export function getKnowledgeRequestMode(prompt) {
+  if (isKnowledgeFileReadIntent(prompt)) return 'named_file_read';
+  if (isKnowledgeInventoryIntent(prompt)) return 'inventory';
+  return 'semantic';
+}
+
 export function filterRelevantKnowledgeEvidence(query, rows) {
   if (!Array.isArray(rows) || !rows.length) return [];
   const terms = [...new Set((expandKnowledgeQuery(query).toLocaleLowerCase().match(/[a-z0-9_]{3,}|[\u0980-\u09ff]{2,}/g) || [])
