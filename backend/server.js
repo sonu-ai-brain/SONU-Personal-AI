@@ -12,6 +12,7 @@ import { fetchOriginalPage, validatePublicWebUrl, newsArticleEligibility } from 
 import { readLimitedBody } from './http-body.js';
 import { buildCurrentNewsQueries } from './news-query.js';
 import { isPrimarySourceDomain, selectIndependentNewsPages, selectPublisherDiverseCandidates } from './news-verification.js';
+import { isGeneralWebSearchIntent } from './search-verification.js';
 import { mountKnowledgeRoutes, expandKnowledgeQuery, filterRelevantKnowledgeEvidence, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt, getKnowledgeRequestMode, isExternalSearchIntent } from './knowledge.js';
 
 
@@ -1898,7 +1899,7 @@ app.post('/api/chat', auth, async (req, res) => {
     const explicitKnowledgeOnly = /শুধু.{0,35}(?:knowledge\\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার|ফাইল|নথি|বই)|(?:knowledge\\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার|নিজস্ব ফাইল|সংরক্ষিত তথ্য).{0,45}(?:থেকেই|থেকে উত্তর|এর বাইরে নয়|এর বাইরে নয়|কেবল)/i.test(lastUserPrompt);
     const mixedResearch = asksKnowledge && isExternalSearchIntent(lastUserPrompt) &&
       /তুলনা|যাচাই|মিলিয়ে|মিলিয়ে|পার্থক্য|সঙ্গে|সাথে|বাইরের|বর্তমান|সাম্প্রতিক|latest|current|compare|versus|vs\\.?/i.test(lastUserPrompt);
-    const shouldSearchExternal = isExternalSearchIntent(lastUserPrompt);
+    const shouldSearchExternal = isExternalSearchIntent(lastUserPrompt) || isGeneralWebSearchIntent(lastUserPrompt);
     const knowledgeOnly = explicitKnowledgeOnly || (asksKnowledge && !mixedResearch && !shouldSearchExternal);
     // Always check stored knowledge first, including before current-news/web searches.
     const shouldCheckKnowledge = databaseConfigured && !inventoryIntent;
