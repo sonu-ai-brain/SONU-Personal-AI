@@ -10,6 +10,7 @@ import { GoogleGenAI } from '@google/genai';
 import { parseGoogleNewsResults } from './google-news.js';
 import { fetchOriginalPage, validatePublicWebUrl, newsArticleEligibility } from './news-page.js';
 import { readLimitedBody } from './http-body.js';
+import { buildCurrentNewsQueries } from './news-query.js';
 import { mountKnowledgeRoutes, expandKnowledgeQuery, filterRelevantKnowledgeEvidence, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt, getKnowledgeRequestMode, isExternalSearchIntent } from './knowledge.js';
 
 
@@ -515,6 +516,8 @@ async function buildMultilingualStudyQueries(gemini, prompt, requestId) {
         'Return JSON only: {"queries":["...","...","...","..."]}.',
         'Create distinct queries: preserve the original wording and named entities; an accurate English meaning-equivalent; the most relevant source language for the subject or region; and an official or primary-source query where useful.',
         'Do not translate proper names, book titles, or technical terms incorrectly. Do not invent facts or assume the answer. Avoid unrelated languages.',
+        'CURRENT DATE (Asia/Kolkata): ' + new Date().toLocaleDateString('en-CA', { timeZone: TZ }) + '. For latest, recent, today, or news requests, every query must target this current date/year or a clearly stated recent time window. Never insert an older year (such as 2024) unless the user explicitly asks about it.',
+        'For current news, include at least two date-aware queries using the current year and one query aimed at a primary/official source. Preserve the topic and region.',
         'Each query must be concise and independently useful. Maximum 4 queries.',
         'User question: ' + String(prompt || '').slice(0, 1500)
       ].join('\n') }] }],
@@ -538,12 +541,7 @@ async function buildMultilingualStudyQueries(gemini, prompt, requestId) {
     // For West Bengal Work Education, preserve all four carefully targeted
     // regional/official queries instead of allowing the original prompt to
     // consume one slot and silently dropping the SCERT/NCERT query.
-    const merged = [...new Set(indiaAiResearch
-      ? [String(promptText).trim().slice(0, 300), ...indiaAiQueries]
-      : workEducation
-        ? [...fallback, ...planned]
-        : [String(promptText).trim().slice(0, 300), ...fallback, ...planned]
-    )].filter(Boolean).slice(0, 4);
+    const merged = buildCurrentNewsQueries(promptText, planned, fallback, new Date());
     if (merged.length < 2) throw new Error('Planner returned fewer than two usable queries');
     console.log('[SONU-SEARCH] multilingual_query_plan', JSON.stringify({ requestId, count: merged.length, queries: merged }));
     return merged;
