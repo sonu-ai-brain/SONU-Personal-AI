@@ -61,3 +61,13 @@ test('named Knowledge Base file read intent works without saying Knowledge Base'
   assert.equal(getKnowledgeFileNameFromPrompt('Show contents of notes.docx'), 'notes.docx');
   assert.equal(getKnowledgeFileNameFromPrompt('এই ফাইলটি পড়ো'), '');
 });
+
+
+test('named file content request takes precedence over Knowledge Base inventory wording', async () => {
+  const { getKnowledgeRequestMode } = await import('../knowledge.js');
+  const prompt = 'আমার নথিপত্র বা Knowledge Base-এ "00-READ-ME-FIRST.txt" নামের ফাইলের অস্তিত্বের তালিকা দেওয়া থাকলেও, এই ফাইলের ভেতরের নির্দিষ্ট প্রশ্নগুলোর উত্তর দাও। শুধু ওই ফাইলের সংরক্ষিত তথ্য ব্যবহার করবে; Google বা Bing-এ লাইভ সার্চ করবে না।';
+  assert.equal(isKnowledgeInventoryIntent(prompt), true);
+  assert.equal(isKnowledgeFileReadIntent(prompt), true);
+  assert.equal(getKnowledgeRequestMode(prompt), 'named_file_read');
+  assert.equal(getKnowledgeRequestMode('Knowledge Base-এ কী কী ফাইল আছে?'), 'inventory');
+});
