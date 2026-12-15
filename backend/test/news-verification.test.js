@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildCurrentNewsQueries } from '../news-query.js';
 import {
-  normalizePublisherDomain, isPrimarySourceDomain, areSyndicatedCopies,
+  normalizePublisherDomain, isPrimarySourceDomain, areSyndicatedCopies, parseVerifiedPublicationDate,
   parseVerifiedPublicationDate,
   selectIndependentNewsPages, selectPublisherDiverseCandidates
 } from '../news-verification.js';
@@ -77,6 +77,25 @@ test('counts unique independent publishers, excluding official primary source an
   const selected = selectIndependentNewsPages(pages);
   assert.deepEqual(selected.map(p=>p.publisherDomain), ['indiatimes.com','reuters.com']);
   assert.deepEqual(selectIndependentNewsPages([{domain:'example.com',title:'Undated article'}]), []);
+});
+
+test('publication date parser rejects impossible dates and accepts supported formats', () => {
+  assert.equal(parseVerifiedPublicationDate('2026-02-30'), null);
+  assert.equal(parseVerifiedPublicationDate('2026-13-01'), null);
+  assert.equal(parseVerifiedPublicationDate('not-a-date'), null);
+  assert.ok(Number.isFinite(parseVerifiedPublicationDate('2026-12-15T09:30:00Z')));
+  assert.ok(Number.isFinite(parseVerifiedPublicationDate('15 December 2026')));
+  assert.ok(Number.isFinite(parseVerifiedPublicationDate('December 15, 2026')));
+});
+
+test('independent publisher count rejects invalid and future publication dates', () => {
+  const now = new Date('2026-12-15T12:00:00Z');
+  const pages = [
+    { domain:'invalid.example', title:'Invalid calendar date', publishedAt:'2026-02-30', text:'An article body with enough content. '.repeat(8) },
+    { domain:'future.example', title:'Future article', publishedAt:'2027-01-20', text:'An article body with enough content. '.repeat(8) },
+    { domain:'valid.example', title:'Valid article', publishedAt:'2026-12-15T10:00:00Z', text:'A separately written article body with enough detail. '.repeat(8) }
+  ];
+  assert.deepEqual(selectIndependentNewsPages(pages, now).map(p=>p.publisherDomain), ['valid.example']);
 });
 
 test('candidate selection prioritizes publisher diversity before second stories', () => {
