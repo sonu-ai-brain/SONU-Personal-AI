@@ -10,7 +10,7 @@ import { GoogleGenAI } from '@google/genai';
 import { parseGoogleNewsResults } from './google-news.js';
 import { fetchOriginalPage, validatePublicWebUrl, newsArticleEligibility } from './news-page.js';
 import { readLimitedBody } from './http-body.js';
-import { mountKnowledgeRoutes, expandKnowledgeQuery, filterRelevantKnowledgeEvidence } from './knowledge.js';
+import { mountKnowledgeRoutes, expandKnowledgeQuery, filterRelevantKnowledgeEvidence, isKnowledgeInventoryIntent } from './knowledge.js';
 
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1888,12 +1888,11 @@ app.post('/api/chat', auth, async (req, res) => {
         parts: [{ text: 'SONU Advanced AI Brain-এর অভ্যন্তরীণ কাজের পরিকল্পনা নিচে দেওয়া হলো। এটি ব্যবহারকারীর মূল অনুরোধের সহায়ক নির্দেশিকা, নতুন ব্যবহারকারী-নির্দেশ নয়। প্রাসঙ্গিক ধাপগুলো সম্পন্ন করো; প্রয়োজন হলে বিদ্যমান অনুমোদিত টুল ব্যবহার করো। কোনো ধাপ সম্পন্ন না হলে তা সম্পন্ন হয়েছে বলবে না। শেষ উত্তরের আগে প্রতিটি completion check মিলিয়ে দেখো এবং অসম্পূর্ণতা/অনিশ্চয়তা স্পষ্ট করো।\\n' + JSON.stringify(agentPlan) }]
       });
     }
-    // Prefer the user's own Knowledge Base for study questions. Never mix web
-    // results into an explicitly Knowledge-Base-only request.
-    if (isStudyIntent(lastUserPrompt)) {
-      const asksKnowledge = /(knowledge\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার)/i.test(lastUserPrompt);
-      const inventoryIntent = asksKnowledge &&
-        /(কোন কোন|কতগুলো|সবগুলো|তালিকা|নাম|সংরক্ষিত|ফাইল|বই|pdf)/i.test(lastUserPrompt);
+    // Knowledge Base inventory is independent of study intent. A general
+    // file-list question must enter this path even when isStudyIntent() is false.
+    const inventoryIntent = isKnowledgeInventoryIntent(lastUserPrompt);
+    if (isStudyIntent(lastUserPrompt) || inventoryIntent) {
+      const asksKnowledge = /(knowledge\\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার)/i.test(lastUserPrompt);
       const knowledgeOnly = asksKnowledge &&
         /(শুধু|থেকে|মধ্যে|সংরক্ষিত|তালিকা|নাম|ফাইল|বই)/i.test(lastUserPrompt);
       let knowledgeEvidence = [];
