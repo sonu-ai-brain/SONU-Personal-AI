@@ -11,7 +11,7 @@ import { parseGoogleNewsResults } from './google-news.js';
 import { fetchOriginalPage, validatePublicWebUrl, newsArticleEligibility } from './news-page.js';
 import { readLimitedBody } from './http-body.js';
 import { buildCurrentNewsQueries } from './news-query.js';
-import { selectIndependentNewsPages, selectPublisherDiverseCandidates } from './news-verification.js';
+import { isPrimarySourceDomain, selectIndependentNewsPages, selectPublisherDiverseCandidates } from './news-verification.js';
 import { mountKnowledgeRoutes, expandKnowledgeQuery, filterRelevantKnowledgeEvidence, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt, getKnowledgeRequestMode, isExternalSearchIntent } from './knowledge.js';
 
 
