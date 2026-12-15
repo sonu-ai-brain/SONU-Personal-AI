@@ -225,6 +225,30 @@ async function extractFile(buffer, fileName, suppliedMime, getClient, model) {
   return { pages: [{ text: ocr, page_number: 1 }], pageCount: 1, method: 'image_ocr', mimeType };
 }
 
+export function normalizeKnowledgeSyncPage(rows, offset = 0, limit = 200) {
+  const safeRows = Array.isArray(rows) ? rows : [];
+  const chunks = safeRows.map((row) => {
+    const related = row?.sonu_knowledge_sources;
+    const source = Array.isArray(related) ? related[0] : related;
+    if (!source || source.status !== 'completed' || !row?.id || !row?.content) return null;
+    return {
+      id: String(row.id),
+      source_id: String(row.source_id || ''),
+      source_title: String(source.title || 'অজানা বই').slice(0, 300),
+      file_name: source.file_name ? String(source.file_name).slice(0, 180) : '',
+      chunk_index: Number(row.chunk_index) || 0,
+      content: String(row.content),
+      page_number: row.page_number == null ? null : Number(row.page_number),
+      section_title: row.section_title ? String(row.section_title).slice(0, 300) : ''
+    };
+  }).filter(Boolean);
+  return {
+    chunks,
+    nextOffset: Number(offset) + safeRows.length,
+    hasMore: safeRows.length === Number(limit)
+  };
+}
+
 export function mountKnowledgeRoutes(app, { auth, dbRequest, ownerId, supabaseUrl, supabaseSecretKey, getClient, model }) {
   const router = express.Router();
   const storageBase = String(supabaseUrl || '').replace(/\/+$/, '');
@@ -300,6 +324,26 @@ export function mountKnowledgeRoutes(app, { auth, dbRequest, ownerId, supabaseUr
       filter_owner_id: ownerId
     });
   }
+
+  router.get('/sync', async (req, res) => {
+    try {
+      const offset = Math.max(0, Math.min(10000000, Number.parseInt(req.query.offset, 10) || 0));
+      const limit = Math.max(1, Math.min(250, Number.parseInt(req.query.limit, 10) || 200));
+      const rows = await dbRequest('sonu_knowledge_chunks', 'GET', {
+        select: 'id,source_id,chunk_index,content,page_number,section_title,sonu_knowledge_sources!inner(title,file_name,status)',
+        owner_id: 'eq.' + ownerId,
+        'sonu_knowledge_sources.status': 'eq.completed',
+        order: 'source_id.asc,chunk_index.asc',
+        offset: String(offset),
+        limit: String(limit)
+      });
+      const page = normalizeKnowledgeSyncPage(rows, offset, limit);
+      res.json({ ok: true, ...page });
+    } catch (error) {
+      console.error('[SONU-KNOWLEDGE] local_sync_failed', error.message);
+      res.status(503).json({ error: 'Local Knowledge Sync-এর তথ্য আনা যায়নি।' });
+    }
+  });
 
   router.get('/sources', async (_req, res) => {
     try {
