@@ -10,7 +10,7 @@ import { GoogleGenAI } from '@google/genai';
 import { parseGoogleNewsResults } from './google-news.js';
 import { fetchOriginalPage, validatePublicWebUrl, newsArticleEligibility } from './news-page.js';
 import { readLimitedBody } from './http-body.js';
-import { mountKnowledgeRoutes, expandKnowledgeQuery, filterRelevantKnowledgeEvidence, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt } from './knowledge.js';
+import { mountKnowledgeRoutes, expandKnowledgeQuery, filterRelevantKnowledgeEvidence, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt, getKnowledgeRequestMode } from './knowledge.js';
 
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1893,8 +1893,9 @@ app.post('/api/chat', auth, async (req, res) => {
     }
     // Knowledge Base inventory is independent of study intent. A general
     // file-list question must enter this path even when isStudyIntent() is false.
-    const inventoryIntent = isKnowledgeInventoryIntent(lastUserPrompt);
-    const namedFileReadIntent = isKnowledgeFileReadIntent(lastUserPrompt);
+    const knowledgeRequestMode = getKnowledgeRequestMode(lastUserPrompt);
+    const inventoryIntent = knowledgeRequestMode === 'inventory';
+    const namedFileReadIntent = knowledgeRequestMode === 'named_file_read';
     if (isStudyIntent(lastUserPrompt) || inventoryIntent || namedFileReadIntent) {
       const asksKnowledge = namedFileReadIntent || /(knowledge\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার)/i.test(lastUserPrompt);
       const knowledgeOnly = asksKnowledge &&
