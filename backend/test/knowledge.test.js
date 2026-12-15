@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanKnowledgeHtml, splitKnowledgeText, safeKnowledgeFileName, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt, isExternalSearchIntent } from '../knowledge.js';
+import { cleanKnowledgeHtml, splitKnowledgeText, safeKnowledgeFileName, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt, getKnowledgeRequestMode, isExternalSearchIntent } from '../knowledge.js';
 
 test('HTML cleaner removes scripts and markup while retaining Bengali text', () => {
   const result = cleanKnowledgeHtml('<h1>বাংলা বই</h1><script>alert(1)</script><p>প্রথম অধ্যায়</p>');
