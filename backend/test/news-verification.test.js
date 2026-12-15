@@ -46,14 +46,15 @@ test('near-identical headlines and copied article text are syndicated duplicates
 
 test('counts unique independent publishers, excluding official primary source and syndicated copies', () => {
   const pages = [
-    { domain:'apple.com', title:'Official announcement', text:'Official vendor announcement text.' },
-    { domain:'timesofindia.indiatimes.com', title:'Apple launches Siri AI features', text:'The company launched Siri AI features. '.repeat(12) },
-    { domain:'www.indiatimes.com', title:'Same publisher mirror', text:'Different story text.' },
-    { domain:'tech.example.com', title:'Apple launches Siri AI features', text:'The company launched Siri AI features. '.repeat(12) },
-    { domain:'reuters.com', title:'Independent report on Siri update', text:'Reuters separately reports on the software update. '.repeat(12) }
+    { domain:'apple.com', title:'Official announcement', publishedAt:'2026-12-15', text:'Official vendor announcement text.' },
+    { domain:'timesofindia.indiatimes.com', title:'Apple launches Siri AI features', publishedAt:'2026-12-15', text:'The company launched Siri AI features. '.repeat(12) },
+    { domain:'www.indiatimes.com', title:'Same publisher mirror', publishedAt:'2026-12-15', text:'Different story text.' },
+    { domain:'tech.example.com', title:'Apple launches Siri AI features', publishedAt:'2026-12-15', text:'The company launched Siri AI features. '.repeat(12) },
+    { domain:'reuters.com', title:'Independent report on Siri update', publishedAt:'2026-12-15', text:'Reuters separately reports on the software update. '.repeat(12) }
   ];
   const selected = selectIndependentNewsPages(pages);
   assert.deepEqual(selected.map(p=>p.publisherDomain), ['indiatimes.com','reuters.com']);
+  assert.deepEqual(selectIndependentNewsPages([{domain:'example.com',title:'Undated article'}]), []);
 });
 
 test('candidate selection prioritizes publisher diversity before second stories', () => {
