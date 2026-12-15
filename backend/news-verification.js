@@ -72,7 +72,8 @@ export function selectIndependentNewsPages(pages) {
   const domains = new Set();
   for (const page of Array.isArray(pages) ? pages : []) {
     const domain = normalizePublisherDomain(page?.domain || page?.finalUrl || page?.url);
-    if (!domain || isPrimarySourceDomain(domain) || domains.has(domain)) continue;
+    // A publisher is counted only when its original page exposes a publication date.
+    if (!page?.publishedAt || !domain || isPrimarySourceDomain(domain) || domains.has(domain)) continue;
     if (selected.some(existing => areSyndicatedCopies(existing, page))) continue;
     selected.push({ ...page, publisherDomain: domain, sourceIndependence: 'independent_publisher' });
     domains.add(domain);
