@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { buildCurrentNewsQueries } from '../news-query.js';
 import {
   normalizePublisherDomain, isPrimarySourceDomain, areSyndicatedCopies, parseVerifiedPublicationDate,
-  parseVerifiedPublicationDate,
   selectIndependentNewsPages, selectPublisherDiverseCandidates
 } from '../news-verification.js';
 
