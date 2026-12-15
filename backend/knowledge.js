@@ -81,6 +81,15 @@ export function isKnowledgeBaseIntent(prompt) {
   return /(knowledge\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার)/i.test(String(prompt || ''));
 }
 
+export function isExternalSearchIntent(prompt) {
+  const text = String(prompt || '').toLocaleLowerCase();
+  const forbidsSearch = /(?:সার্চ|search).{0,35}(?:করবে না|করো না|করবেন না|করতে হবে না|কোরো না|নয়|নয়)|(?:don't|do not|no)\s+(?:live\s+|web\s+|online\s+)?search/i.test(text);
+  const freshness = /সাম্প্রতিক|সর্বশেষ|আজকের|আজকে|এখনকার|বর্তমান|বর্তমানে|এই মুহূর্তে|লাইভ|খবর|সংবাদ|নতুন আপডেট|latest|recent|current|today|tonight|breaking news|live update|right now|this week|this month/i.test(text);
+  const explicitWeb = /ওয়েবে সার্চ|ওয়েবে সার্চ|ইন্টারনেটে খুঁজ|লাইভ সার্চ কর|search (?:the )?web|search online|look up online|on the internet/i.test(text);
+  if (forbidsSearch) return false;
+  return freshness || explicitWeb;
+}
+
 export function isKnowledgeInventoryIntent(prompt) {
   const text = String(prompt || '').toLowerCase();
   const asksKnowledge = /(knowledge\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার)/i.test(text);
@@ -100,7 +109,15 @@ export function isKnowledgeFileReadIntent(prompt) {
   // Ignore the filename itself: names such as READ-ME.txt must not
   // accidentally turn an inventory question into a file-content request.
   const requestText = text.replace(fileName, ' ');
-  return /দেখাও|দেখান|পড়|পড়|পাঠ|লেখা|বিষয়বস্তু|বিষয়বস্তু|হুবহু|লাইন|প্রশ্ন|উত্তর|পরীক্ষা|কী\s*কী|কি\s*কি|সারাংশ|ব্যাখ্যা|content|read|show|inside|lines|extract|questions?|answers?|exam|summary|summari[sz]e|explain/i.test(requestText);
+  return /দেখাও|দেখান|পড়|পড়|পাঠ|লেখা|বিষয়বস্তু|বিষয়বস্তু|ভেতরে|মধ্যে|তথ্য|হুবহু|লাইন|প্রশ্ন|উত্তর|পরীক্ষা|থেকে\\s*উত্তর|ব্যবহার|তুলনা|মিলিয়ে|মিলিয়ে|কী\\s*কী|কি\\s*কি|সারাংশ|ব্যাখ্যা|content|read|show|inside|lines|extract|questions?|answers?|exam|summary|summari[sz]e|explain|compare|versus/i.test(requestText);
+}
+
+// A request that names a file and asks about its contents must take
+// precedence over inventory words such as "list", "files", or "Knowledge Base".
+export function getKnowledgeRequestMode(prompt) {
+  if (isKnowledgeFileReadIntent(prompt)) return 'named_file_read';
+  if (isKnowledgeInventoryIntent(prompt)) return 'inventory';
+  return 'semantic';
 }
 
 export function filterRelevantKnowledgeEvidence(query, rows) {

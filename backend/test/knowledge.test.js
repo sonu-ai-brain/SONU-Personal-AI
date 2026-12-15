@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanKnowledgeHtml, splitKnowledgeText, safeKnowledgeFileName, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt } from '../knowledge.js';
+import { cleanKnowledgeHtml, splitKnowledgeText, safeKnowledgeFileName, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt, getKnowledgeRequestMode, isExternalSearchIntent } from '../knowledge.js';
 
 test('HTML cleaner removes scripts and markup while retaining Bengali text', () => {
   const result = cleanKnowledgeHtml('<h1>বাংলা বই</h1><script>alert(1)</script><p>প্রথম অধ্যায়</p>');
@@ -60,4 +60,28 @@ test('named Knowledge Base file read intent works without saying Knowledge Base'
   assert.equal(isKnowledgeFileReadIntent('Knowledge Base-এ কী কী ফাইল আছে?'), false);
   assert.equal(getKnowledgeFileNameFromPrompt('Show contents of notes.docx'), 'notes.docx');
   assert.equal(getKnowledgeFileNameFromPrompt('এই ফাইলটি পড়ো'), '');
+});
+
+
+test('named file content request takes precedence over Knowledge Base inventory wording', async () => {
+  const { getKnowledgeRequestMode } = await import('../knowledge.js');
+  const prompt = 'আমার নথিপত্র বা Knowledge Base-এ "00-READ-ME-FIRST.txt" নামের ফাইলের অস্তিত্বের তালিকা দেওয়া থাকলেও, এই ফাইলের ভেতরের নির্দিষ্ট প্রশ্নগুলোর উত্তর দাও। শুধু ওই ফাইলের সংরক্ষিত তথ্য ব্যবহার করবে; Google বা Bing-এ লাইভ সার্চ করবে না।';
+  assert.equal(isKnowledgeInventoryIntent(prompt), true);
+  assert.equal(isKnowledgeFileReadIntent(prompt), true);
+  assert.equal(getKnowledgeRequestMode(prompt), 'named_file_read');
+  assert.equal(getKnowledgeRequestMode('Knowledge Base-এ কী কী ফাইল আছে?'), 'inventory');
+});
+
+
+test('external search intent distinguishes current information from explicit no-search instructions', () => {
+  assert.equal(isExternalSearchIntent('আজকের সর্বশেষ প্রযুক্তি খবর কী?'), true);
+  assert.equal(isExternalSearchIntent('What are the latest AI updates this week?'), true);
+  assert.equal(isExternalSearchIntent('ইন্টারনেটে সার্চ করে বর্তমান তথ্য জানাও'), true);
+  assert.equal(isExternalSearchIntent('Google বা Bing-এ কোনো লাইভ সার্চ করবে না; শুধু ফাইল থেকে উত্তর দাও'), false);
+  assert.equal(isExternalSearchIntent('Explain what a database is'), false);
+});
+
+test('Knowledge Base is consulted before current web research', () => {
+  assert.equal(getKnowledgeRequestMode('আমার Knowledge Base-এ থাকা notes.pdf ফাইলের তথ্যের সঙ্গে আজকের খবর তুলনা করো'), 'named_file_read');
+  assert.equal(isExternalSearchIntent('আমার Knowledge Base-এর তথ্যের সঙ্গে আজকের খবর তুলনা করো'), true);
 });
