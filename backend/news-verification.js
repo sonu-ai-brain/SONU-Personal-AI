@@ -70,7 +70,7 @@ export function areSyndicatedCopies(left, right) {
 export function parseVerifiedPublicationDate(value) {
   if (typeof value !== 'string' || !value.trim()) return null;
   const raw = value.trim();
-  const iso = raw.match(/^(\\d{4})-(\\d{2})-(\\d{2})(?:$|[Tt ])/);
+  const iso = raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|[Tt ])/);
   if (iso) {
     const year = Number(iso[1]), month = Number(iso[2]), day = Number(iso[3]);
     const calendar = new Date(Date.UTC(year, month - 1, day));
@@ -78,8 +78,8 @@ export function parseVerifiedPublicationDate(value) {
     const timestamp = Date.parse(raw);
     return Number.isFinite(timestamp) ? timestamp : null;
   }
-  const named = raw.match(/^(?:\\w{3},?\\s+)?(\\d{1,2})\\s+([A-Za-z]{3,9})\\s+(\\d{4})/);
-  const us = raw.match(/^([A-Za-z]{3,9})\\s+(\\d{1,2}),?\\s+(\\d{4})/);
+  const named = raw.match(/^(?:\\w{3},?\\s+)?(\d{1,2})\\s+([A-Za-z]{3,9})\\s+(\d{4})/);
+  const us = raw.match(/^([A-Za-z]{3,9})\\s+(\d{1,2}),?\\s+(\d{4})/);
   const months = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
   let year, month, day;
   if (named) {
@@ -94,28 +94,6 @@ export function parseVerifiedPublicationDate(value) {
   return Number.isFinite(timestamp) ? timestamp : null;
 }
 
-export function isValidPublicationDate(value, now = new Date()) {
-  if (value === null || value === undefined || value === '') return false;
-  const parsed = value instanceof Date ? value : new Date(value);
-  if (!Number.isFinite(parsed.getTime())) return false;
-
-  // JavaScript may normalize impossible date-only values such as 2026-02-30.
-  const raw = String(value).trim();
-  const dateOnly = raw.match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);
-  if (dateOnly) {
-    const year = Number(dateOnly[1]);
-    const month = Number(dateOnly[2]);
-    const day = Number(dateOnly[3]);
-    const check = new Date(Date.UTC(year, month - 1, day));
-    if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) return false;
-  }
-
-  const referenceTime = now instanceof Date ? now.getTime() : new Date(now).getTime();
-  if (!Number.isFinite(referenceTime)) return false;
-  // Allow a small clock/time-zone skew, but never count implausibly future-dated pages.
-  return parsed.getTime() <= referenceTime + 24 * 60 * 60 * 1000;
-}
-
 export function selectIndependentNewsPages(pages, now = new Date()) {
   const selected = [];
   const domains = new Set();
@@ -123,7 +101,8 @@ export function selectIndependentNewsPages(pages, now = new Date()) {
     const domain = normalizePublisherDomain(page?.domain || page?.finalUrl || page?.url);
     // Count only pages with a real calendar date; reject malformed and implausibly future dates.
     const publishedAt = parseVerifiedPublicationDate(page?.publishedAt);
-    if (publishedAt === null || publishedAt > Date.now() + 24 * 60 * 60 * 1000 ||
+    const referenceTime = now instanceof Date ? now.getTime() : new Date(now).getTime();
+    if (publishedAt === null || !Number.isFinite(referenceTime) || publishedAt > referenceTime + 24 * 60 * 60 * 1000 ||
         !domain || isPrimarySourceDomain(domain) || domains.has(domain)) continue;
     if (selected.some(existing => areSyndicatedCopies(existing, page))) continue;
     selected.push({ ...page, publisherDomain: domain, sourceIndependence: 'independent_publisher' });
