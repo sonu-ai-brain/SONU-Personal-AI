@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanKnowledgeHtml, splitKnowledgeText, safeKnowledgeFileName, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt } from '../knowledge.js';
+import { cleanKnowledgeHtml, splitKnowledgeText, safeKnowledgeFileName, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt, isExternalSearchIntent } from '../knowledge.js';
 
 test('HTML cleaner removes scripts and markup while retaining Bengali text', () => {
   const result = cleanKnowledgeHtml('<h1>বাংলা বই</h1><script>alert(1)</script><p>প্রথম অধ্যায়</p>');
@@ -70,4 +70,18 @@ test('named file content request takes precedence over Knowledge Base inventory 
   assert.equal(isKnowledgeFileReadIntent(prompt), true);
   assert.equal(getKnowledgeRequestMode(prompt), 'named_file_read');
   assert.equal(getKnowledgeRequestMode('Knowledge Base-এ কী কী ফাইল আছে?'), 'inventory');
+});
+
+
+test('external search intent distinguishes current information from explicit no-search instructions', () => {
+  assert.equal(isExternalSearchIntent('আজকের সর্বশেষ প্রযুক্তি খবর কী?'), true);
+  assert.equal(isExternalSearchIntent('What are the latest AI updates this week?'), true);
+  assert.equal(isExternalSearchIntent('ইন্টারনেটে সার্চ করে বর্তমান তথ্য জানাও'), true);
+  assert.equal(isExternalSearchIntent('Google বা Bing-এ কোনো লাইভ সার্চ করবে না; শুধু ফাইল থেকে উত্তর দাও'), false);
+  assert.equal(isExternalSearchIntent('Explain what a database is'), false);
+});
+
+test('Knowledge Base is consulted before current web research', () => {
+  assert.equal(getKnowledgeRequestMode('আমার Knowledge Base-এ থাকা notes.pdf ফাইলের তথ্যের সঙ্গে আজকের খবর তুলনা করো'), 'named_file_read');
+  assert.equal(isExternalSearchIntent('আমার Knowledge Base-এর তথ্যের সঙ্গে আজকের খবর তুলনা করো'), true);
 });
