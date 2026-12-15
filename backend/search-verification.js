@@ -1,12 +1,14 @@
 import { normalizePublisherDomain } from './news-verification.js';
 const KNOWLEDGE_CONTEXT = /knowledge\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার|আমার\s+(?:সংরক্ষিত\s+)?(?:ফাইল|নথি|বই)|নিজস্ব\s+(?:ফাইল|নথি|বই)/i;
 const NO_SEARCH = /(?:সার্চ|search).{0,35}(?:করবে না|করো না|করবেন না|করতে হবে না|নয়|নয়)|(?:don't|do not|no)\s+(?:live\s+|web\s+|online\s+)?search/i;
+const ASSISTANT_CHAT = /^(?:তুমি|আপনি)\s+(?:কে|কি|কী|কেমন|বাংলা বলতে পারো|আমাকে চিনতে পারো)|^(?:hello|hi|hey)\b/i;
+const QUESTION = /(?:\?|？)|(?:^|\s)(?:কে|কার|কী|কি|কখন|কোথায়|কোথায়|কেন|কত|কোন|কিভাবে|কীভাবে|what|who|when|where|why|how|which)\b/i;
+const CREATIVE_REQUEST = /(?:লিখে দাও|লিখে দিন|তৈরি করো|তৈরি করে দাও|বানিয়ে দাও|বানিয়ে দাও|কল্পনা কর|গল্প বল|write me|create a|make me)\b/i;
 export function isGeneralWebSearchIntent(prompt) {
  const text=String(prompt||'').trim();
- if(!text||KNOWLEDGE_CONTEXT.test(text)||NO_SEARCH.test(text)) return false;
- const bn=/(?:গান|গানটি|গানটিতে|সঙ্গীত|সিনেমা|ছবি|চলচ্চিত্র).{0,90}(?:কে.{0,35}(?:কণ্ঠ|কন্ঠ|গেয়েছেন|গেয়েছেন|গায়ক|গায়ক|কণ্ঠশিল্পী|অভিনয়|অভিনয়|পরিচালনা|লিখেছেন)|(?:গায়ক|গায়ক|কণ্ঠশিল্পী|কণ্ঠ দিয়েছেন|কন্ঠ দিয়েছেন|কন্ঠ দিয়েছেন))|(?:কে|কার).{0,45}(?:গেয়েছেন|গেয়েছেন|গেয়েছে|গেয়েছে|কণ্ঠ দিয়েছেন|কন্ঠ দিয়েছেন|কণ্ঠ দিয়েছেন|কন্ঠ দিয়েছেন|লিখেছেন|পরিচালনা করেছেন|অভিনয় করেছেন|অভিনয় করেছেন|অভিনেতা|অভিনেত্রী|গায়ক|গায়ক|কণ্ঠশিল্পী)/i.test(text);
- const en=/\bwho\s+(?:sang|sings|is the singer|performed|wrote|directed|starred|invented|founded|discovered)|\bwho is the (?:author|writer|director|singer|actor|actress)|\bwhen (?:was|did)|\bwhere (?:was|is|did)|\bwhich (?:film|movie|song|book|country|person)/i.test(text);
- return bn||en;
+ if(!text||KNOWLEDGE_CONTEXT.test(text)||NO_SEARCH.test(text)||ASSISTANT_CHAT.test(text)) return false;
+ if(CREATIVE_REQUEST.test(text)) return false;
+ return QUESTION.test(text);
 }
 export function shouldExposeSearchSources(prompt) {
  return /উৎস|সূত্র|সোর্স|রেফারেন্স|তথ্যসূত্র|লিংক|লিঙ্ক|ওয়েবসাইট|ওয়েবসাইট|কোথা থেকে|সার্চের বিবরণ|কীভাবে সার্চ|source|citation|reference|\burls?\b|\blinks?\b|where did you find/i.test(String(prompt||''));
