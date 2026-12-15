@@ -1915,7 +1915,9 @@ app.post('/api/chat', auth, async (req, res) => {
               : 'Knowledge Base-এ কোনো সংরক্ষিত ফাইল পাওয়া যায়নি।';
             contents.push({ role: 'user', parts: [{ text: 'নিচে Supabase থেকে সরাসরি পাওয়া Knowledge Base-এর প্রকৃত ফাইল তালিকা। কেবল এই তথ্য ব্যবহার করবে; কোনো নাম বা সংখ্যা অনুমান করবে না.\n' + inventory }] });
             console.info('[SONU-CHAT] knowledge_inventory_loaded', JSON.stringify({ requestId, count: sources.length }));
+            activity('Knowledge Base ফাইলের তালিকা পড়া হয়েছে', 45, sources.length + 'টি সংরক্ষিত ফাইলের তথ্য যাচাই হয়েছে।');
           } else if (namedFileReadIntent) {
+            activity('নির্দিষ্ট Knowledge Base ফাইল খোঁজা হচ্ছে', 35, 'আপনার উল্লেখ করা ফাইলটি যাচাই করা হচ্ছে।');
             const requestedFileName = getKnowledgeFileNameFromPrompt(lastUserPrompt);
             const sources = await dbRequest('sonu_knowledge_sources', 'GET', {
               select: 'id,title,file_name,status,extracted_chars,chunk_count',
@@ -1939,6 +1941,7 @@ app.post('/api/chat', auth, async (req, res) => {
               console.info('[SONU-CHAT] knowledge_named_file_loaded', JSON.stringify({
                 requestId, fileName: requestedFileName, chunks: knowledgeEvidence.length
               }));
+              activity('Knowledge Base ফাইল পড়া হয়েছে', 50, requestedFileName + ' থেকে ' + knowledgeEvidence.length + 'টি তথ্যাংশ সংগ্রহ করা হয়েছে।');
             } else {
               console.info('[SONU-CHAT] knowledge_named_file_not_found', JSON.stringify({
                 requestId, fileName: requestedFileName
@@ -2040,6 +2043,7 @@ app.post('/api/chat', auth, async (req, res) => {
     }
   } catch (error) {
     const status = Number(error?.status || error?.statusCode || 0);
+    activity('AI সার্ভারে সমস্যা হয়েছে', -1, String(error?.message || 'অজানা ত্রুটি').slice(0, 180));
     console.error('Gemini API error:', status, error?.message);
     let message = 'AI পরিষেবায় সমস্যা হয়েছে। আবার চেষ্টা করুন।';
     if (status === 400 || status === 403 || status === 401) message = 'Gemini API Key বা API অনুরোধে সমস্যা হয়েছে। Google AI Studio-তে Key ও মডেল যাচাই করুন।';
