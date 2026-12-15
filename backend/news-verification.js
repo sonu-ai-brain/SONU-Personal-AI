@@ -67,13 +67,42 @@ export function areSyndicatedCopies(left, right) {
   return leftText.size >= 35 && rightText.size >= 35 && similarity(leftText, rightText) >= 0.92;
 }
 
+export function parseVerifiedPublicationDate(value) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  const raw = value.trim();
+  const iso = raw.match(/^(\\d{4})-(\\d{2})-(\\d{2})(?:$|[Tt ])/);
+  if (iso) {
+    const year = Number(iso[1]), month = Number(iso[2]), day = Number(iso[3]);
+    const calendar = new Date(Date.UTC(year, month - 1, day));
+    if (calendar.getUTCFullYear() !== year || calendar.getUTCMonth() !== month - 1 || calendar.getUTCDate() !== day) return null;
+    const timestamp = Date.parse(raw);
+    return Number.isFinite(timestamp) ? timestamp : null;
+  }
+  const named = raw.match(/^(?:\\w{3},?\\s+)?(\\d{1,2})\\s+([A-Za-z]{3,9})\\s+(\\d{4})/);
+  const us = raw.match(/^([A-Za-z]{3,9})\\s+(\\d{1,2}),?\\s+(\\d{4})/);
+  const months = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+  let year, month, day;
+  if (named) {
+    day = Number(named[1]); month = months.indexOf(named[2].slice(0,3).toLowerCase()) + 1; year = Number(named[3]);
+  } else if (us) {
+    month = months.indexOf(us[1].slice(0,3).toLowerCase()) + 1; day = Number(us[2]); year = Number(us[3]);
+  } else return null;
+  if (!month) return null;
+  const calendar = new Date(Date.UTC(year, month - 1, day));
+  if (calendar.getUTCFullYear() !== year || calendar.getUTCMonth() !== month - 1 || calendar.getUTCDate() !== day) return null;
+  const timestamp = Date.parse(raw);
+  return Number.isFinite(timestamp) ? timestamp : null;
+}
+
 export function selectIndependentNewsPages(pages) {
   const selected = [];
   const domains = new Set();
   for (const page of Array.isArray(pages) ? pages : []) {
     const domain = normalizePublisherDomain(page?.domain || page?.finalUrl || page?.url);
-    // A publisher is counted only when its original page exposes a publication date.
-    if (!page?.publishedAt || !domain || isPrimarySourceDomain(domain) || domains.has(domain)) continue;
+    // Count only pages with a real calendar date; reject malformed and implausibly future dates.
+    const publishedAt = parseVerifiedPublicationDate(page?.publishedAt);
+    if (publishedAt === null || publishedAt > Date.now() + 24 * 60 * 60 * 1000 ||
+        !domain || isPrimarySourceDomain(domain) || domains.has(domain)) continue;
     if (selected.some(existing => areSyndicatedCopies(existing, page))) continue;
     selected.push({ ...page, publisherDomain: domain, sourceIndependence: 'independent_publisher' });
     domains.add(domain);
