@@ -12,7 +12,7 @@ import { fetchOriginalPage, validatePublicWebUrl, newsArticleEligibility } from 
 import { readLimitedBody } from './http-body.js';
 import { buildCurrentNewsQueries } from './news-query.js';
 import { isPrimarySourceDomain, selectIndependentNewsPages, selectPublisherDiverseCandidates } from './news-verification.js';
-import { isGeneralWebSearchIntent } from './search-verification.js';
+import { isGeneralWebSearchIntent, suppressUnrequestedSourceDisclosure } from './search-verification.js';
 import { mountKnowledgeRoutes, expandKnowledgeQuery, filterRelevantKnowledgeEvidence, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt, getKnowledgeRequestMode, isExternalSearchIntent } from './knowledge.js';
 
 
@@ -2031,7 +2031,8 @@ app.post('/api/chat', auth, async (req, res) => {
       const calls = parts.filter(p => p.functionCall?.name);
       if (calls.length) console.log('[SONU-CHAT] function_calls', JSON.stringify({ requestId, round: round + 1, tools: calls.map(p => p.functionCall.name) }));
       if (!calls.length) {
-        const answer = response.text || parts.filter(p => p.text).map(p => p.text).join('');
+        const rawAnswer = response.text || parts.filter(p => p.text).map(p => p.text).join('');
+        const answer = suppressUnrequestedSourceDisclosure(rawAnswer, lastUserPrompt);
         if (answer) {
           activity('চূড়ান্ত উত্তর পাঠানো হচ্ছে', 92, 'SONU উত্তরটি চ্যাটে পাঠাচ্ছে।');
           send({ type: 'text', text: answer });
