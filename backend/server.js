@@ -10,6 +10,7 @@ import { GoogleGenAI } from '@google/genai';
 import { parseGoogleNewsResults } from './google-news.js';
 import { fetchOriginalPage, validatePublicWebUrl, newsArticleEligibility } from './news-page.js';
 import { readLimitedBody } from './http-body.js';
+import { buildCurrentNewsQueries } from './news-query.js';
 import { mountKnowledgeRoutes, expandKnowledgeQuery, filterRelevantKnowledgeEvidence, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt, getKnowledgeRequestMode, isExternalSearchIntent } from './knowledge.js';
 
 
@@ -540,16 +541,7 @@ async function buildMultilingualStudyQueries(gemini, prompt, requestId) {
     // For West Bengal Work Education, preserve all four carefully targeted
     // regional/official queries instead of allowing the original prompt to
     // consume one slot and silently dropping the SCERT/NCERT query.
-    const currentYear = new Date().toLocaleDateString('en-CA', { timeZone: TZ }).slice(0, 4);
-    const currentNewsQuery = isNewsIntent(promptText)
-      ? String(promptText).trim().slice(0, 220) + ' ' + currentYear + ' latest news'
-      : String(promptText).trim().slice(0, 300);
-    const merged = [...new Set(indiaAiResearch
-      ? [currentNewsQuery, ...indiaAiQueries]
-      : workEducation
-        ? [...fallback, ...planned]
-        : [currentNewsQuery, ...fallback, ...planned]
-    )].filter(Boolean).slice(0, 4);
+    const merged = buildCurrentNewsQueries(promptText, planned, fallback, new Date());
     if (merged.length < 2) throw new Error('Planner returned fewer than two usable queries');
     console.log('[SONU-SEARCH] multilingual_query_plan', JSON.stringify({ requestId, count: merged.length, queries: merged }));
     return merged;
