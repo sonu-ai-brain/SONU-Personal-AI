@@ -1892,7 +1892,7 @@ app.post('/api/chat', auth, async (req, res) => {
     // file-list question must enter this path even when isStudyIntent() is false.
     const inventoryIntent = isKnowledgeInventoryIntent(lastUserPrompt);
     if (isStudyIntent(lastUserPrompt) || inventoryIntent) {
-      const asksKnowledge = /(knowledge\\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার)/i.test(lastUserPrompt);
+      const asksKnowledge = /(knowledge\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার)/i.test(lastUserPrompt);
       const knowledgeOnly = asksKnowledge &&
         /(শুধু|থেকে|মধ্যে|সংরক্ষিত|তালিকা|নাম|ফাইল|বই)/i.test(lastUserPrompt);
       let knowledgeEvidence = [];
