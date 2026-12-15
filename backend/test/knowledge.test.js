@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanKnowledgeHtml, splitKnowledgeText, safeKnowledgeFileName } from '../knowledge.js';
+import { cleanKnowledgeHtml, splitKnowledgeText, safeKnowledgeFileName, isKnowledgeInventoryIntent } from '../knowledge.js';
 
 test('HTML cleaner removes scripts and markup while retaining Bengali text', () => {
   const result = cleanKnowledgeHtml('<h1>বাংলা বই</h1><script>alert(1)</script><p>প্রথম অধ্যায়</p>');
@@ -37,4 +37,15 @@ test('knowledge evidence filter rejects generic false positives and keeps topic 
   ];
   assert.equal(filterRelevantKnowledgeEvidence('পাইথন সম্পর্কিত বই', rows).length, 1);
   assert.equal(filterRelevantKnowledgeEvidence('Python rfind method', rows).length, 1);
+});
+
+
+test('Knowledge Base inventory intent is independent of study intent', () => {
+  assert.equal(isKnowledgeInventoryIntent('Knowledge Base-এ কী কী ফাইল আছে?'), true);
+  assert.equal(isKnowledgeInventoryIntent('আমার Knowledge Base-এর ফাইলগুলো দেখাও'), true);
+  assert.equal(isKnowledgeInventoryIntent('How many files are in my Knowledge Base?'), true);
+  assert.equal(isKnowledgeInventoryIntent('Knowledge Base-এর তালিকা দেখাও'), true);
+  assert.equal(isKnowledgeInventoryIntent('আজকের আবহাওয়া কেমন?'), false);
+  assert.equal(isKnowledgeInventoryIntent('পাইথন কীভাবে শিখব?'), false);
+  assert.equal(isKnowledgeInventoryIntent('ফাইলের তালিকা দেখাও'), false);
 });
