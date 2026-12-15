@@ -32,3 +32,13 @@ export function buildGeneralSearchAudit(pages,prompt=''){
  const independent=selectIndependentSearchPages(readable),urls=new Set(independent.map(p=>p.finalUrl||p.url));
  return {sourceDisclosureRequested:shouldExposeSearchSources(prompt),readablePageCount:readable.length,independentPublisherCount:independent.length,independentPublisherDomains:independent.map(p=>p.publisherDomain),sources:readable.map(p=>({title:String(p.pageTitle||p.title||'').slice(0,180),domain:normalizePublisherDomain(p.domain||p.finalUrl||p.url),url:String(p.finalUrl||p.url||'').slice(0,500),providers:Array.isArray(p.providers)?p.providers:[],publishedAt:p.publishedAt||null,independentPublisher:urls.has(p.finalUrl||p.url)}))};
 }
+
+export function suppressUnrequestedSourceDisclosure(answer, prompt = '') {
+  const text = String(answer || '');
+  if (shouldExposeSearchSources(prompt)) return text;
+  return text
+    .replace(/^\s*(?:#{1,4}\s*)?(?:sources?|references?|citations?|তথ্যসূত্র|সূত্র|সোর্স|উৎস)\s*:?\s*[\s\S]*$/gim, '')
+    .replace(/\bhttps?:\/\/[^\s<>()\]]+/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
