@@ -1902,8 +1902,8 @@ app.post('/api/chat', auth, async (req, res) => {
       /তুলনা|যাচাই|মিলিয়ে|মিলিয়ে|পার্থক্য|সঙ্গে|সাথে|বাইরের|বর্তমান|সাম্প্রতিক|latest|current|compare|versus|vs\\.?/i.test(lastUserPrompt);
     const shouldSearchExternal = isExternalSearchIntent(lastUserPrompt);
     const knowledgeOnly = explicitKnowledgeOnly || (asksKnowledge && !mixedResearch && !shouldSearchExternal);
-    const shouldCheckKnowledge = databaseConfigured && !inventoryIntent &&
-      (asksKnowledge || isStudyIntent(lastUserPrompt) || namedFileReadIntent || !shouldSearchExternal);
+    // Always check stored knowledge first, including before current-news/web searches.
+    const shouldCheckKnowledge = databaseConfigured && !inventoryIntent;
     if (inventoryIntent || namedFileReadIntent || shouldCheckKnowledge || shouldSearchExternal) {
       let knowledgeEvidence = [];
       if (shouldCheckKnowledge) {
