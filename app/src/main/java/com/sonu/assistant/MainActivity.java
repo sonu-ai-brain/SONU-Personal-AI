@@ -992,10 +992,12 @@ public class MainActivity extends Activity {
     }
 
     private void updateLiveActivity(String stage, int progress, String detail) {
-        if (stage != null && !stage.trim().isEmpty()) liveStage = stage;
-        liveProgress = progress < 0 ? -1 : Math.min(100, Math.max(0, progress));
-        if (detail != null && !detail.trim().isEmpty()) liveDetail = detail;
-        renderLiveActivity();
+        runOnUiThread(() -> {
+            if (stage != null && !stage.trim().isEmpty()) liveStage = stage;
+            if (progress >= 0) liveProgress = Math.max(liveProgress, Math.min(100, progress));
+            if (detail != null && !detail.trim().isEmpty()) liveDetail = detail;
+            renderLiveActivity();
+        });
     }
 
     private void finishLiveActivity(boolean failed, String detail) {
