@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { buildCurrentNewsQueries } from '../news-query.js';
 import {
   normalizePublisherDomain, isPrimarySourceDomain, areSyndicatedCopies,
+  parseVerifiedPublicationDate,
   selectIndependentNewsPages, selectPublisherDiverseCandidates
 } from '../news-verification.js';
 
@@ -42,6 +43,27 @@ test('near-identical headlines and copied article text are syndicated duplicates
   ), true);
   const common = 'The company announced a new artificial intelligence feature for its devices and users can now manage tasks more easily. '.repeat(8);
   assert.equal(areSyndicatedCopies({ title:'Outlet A story', text:common }, { title:'Outlet B story', text:common }), true);
+});
+
+test('publication date parser rejects invalid calendar dates and accepts publisher date formats', () => {
+  assert.equal(parseVerifiedPublicationDate('2026-12-15T10:00:00.000Z'), Date.parse('2026-12-15T10:00:00.000Z'));
+  assert.equal(parseVerifiedPublicationDate('2026-02-30'), null);
+  assert.equal(parseVerifiedPublicationDate('2026-13-01'), null);
+  assert.equal(parseVerifiedPublicationDate('not-a-date'), null);
+  assert.equal(parseVerifiedPublicationDate('Tue, 15 Dec 2026 10:00:00 GMT'), Date.parse('Tue, 15 Dec 2026 10:00:00 GMT'));
+  assert.equal(parseVerifiedPublicationDate('December 15, 2026'), Date.parse('December 15, 2026'));
+});
+
+test('independent publisher selection rejects malformed and implausibly future dates', () => {
+  const pages = [
+    { domain: 'invalid.example', publishedAt: '2026-02-30', text: 'A'.repeat(150) },
+    { domain: 'future.example', publishedAt: '2099-12-15T00:00:00Z', text: 'B'.repeat(150) },
+    { domain: 'valid.example', publishedAt: '2026-12-15T00:00:00Z', text: 'C'.repeat(150) }
+  ];
+  assert.deepEqual(
+    selectIndependentNewsPages(pages).map(page => page.publisherDomain),
+    ['valid.example']
+  );
 });
 
 test('counts unique independent publishers, excluding official primary source and syndicated copies', () => {
