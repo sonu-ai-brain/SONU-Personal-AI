@@ -1192,6 +1192,14 @@ public class MainActivity extends Activity {
     // Safe, user-confirmed app launching and web searches.
     private boolean handleDeviceCommand(String question) {
         String q = question.toLowerCase(Locale.ROOT).trim();
+
+        // Knowledge Base file-reading requests must reach the AI/backend.
+        // Do not misinterpret words such as "Google/Bing" in a no-search
+        // instruction as a request to launch the browser.
+        boolean namesKnowledgeFile = q.matches("(?s).*(knowledge\\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার).*\\.[a-z0-9]{2,5}.*");
+        boolean explicitlyForbidsSearch = q.matches("(?s).*(সার্চ\\s*(করবে|করো|করবেন|করতে)\\s*না|লাইভ\\s*সার্চ\\s*(নয়|নয়|করবে\\s*না)|কোনো\\s*(লাইভ\\s*)?সার্চ\\s*করবে\\s*না|don't\\s+search|do\\s+not\\s+search|no\\s+(web\\s+)?search).*");
+        if (namesKnowledgeFile || explicitlyForbidsSearch) return false;
+
         boolean wantsSearch = q.matches(".*(সার্চ|খুঁজে দাও|খুঁজে দেখ|search).*");
         boolean wantsOpen = q.matches(".*(খুলে দাও|খুলুন|খোলো|খুলে ফেল|চালু করো|চালু করুন|open|launch).*");
         String target = null;
