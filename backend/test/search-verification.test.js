@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {isGeneralWebSearchIntent,shouldExposeSearchSources,selectIndependentSearchPages,buildGeneralSearchAudit} from '../search-verification.js';
 const longText=s=>(s+' ').repeat(45);
 test('Bengali song singer question routes to general web search',()=>{assert.equal(isGeneralWebSearchIntent('এ দিল হিন্দুস্থান এই গানটিতে কে কণ্ঠ দিয়েছেন?'),true);});
@@ -10,3 +11,17 @@ test('sources remain hidden unless explicitly requested',()=>{assert.equal(shoul
 test('publisher count uses distinct domains and readable pages only',()=>{const pages=[{domain:'www.alpha.com',url:'https://www.alpha.com/song',read:true,text:longText('alpha singer song information')},{domain:'m.alpha.com',url:'https://m.alpha.com/copy',read:true,text:longText('different alpha article text')},{domain:'beta.org',url:'https://beta.org/song',read:true,text:longText('independent beta singer biography')},{domain:'gamma.net',url:'https://gamma.net/unreadable',read:false,text:longText('not readable')}];assert.deepEqual(selectIndependentSearchPages(pages).map(p=>p.publisherDomain),['alpha.com','beta.org']);});
 test('near-identical syndicated copies are not independent evidence',()=>{const copied=longText('the singer recorded this song for the original film soundtrack');assert.equal(selectIndependentSearchPages([{domain:'publisher-one.com',url:'https://publisher-one.com/a',read:true,text:copied},{domain:'publisher-two.net',url:'https://publisher-two.net/b',read:true,text:copied}]).length,1);});
 test('audit keeps source evidence internally and respects disclosure intent',()=>{const pages=[{domain:'alpha.com',url:'https://alpha.com/story',title:'Story A',read:true,text:longText('alpha evidence'),providers:['Bing'],publishedAt:'2026-12-15'},{domain:'beta.org',url:'https://beta.org/story',title:'Story B',read:true,text:longText('beta evidence'),providers:['Google']}];const audit=buildGeneralSearchAudit(pages,'এই তথ্যের উৎস দেখাও');assert.equal(audit.sourceDisclosureRequested,true);assert.equal(audit.independentPublisherCount,2);assert.equal(audit.sources[0].url,'https://alpha.com/story');assert.equal(audit.sources[0].publishedAt,'2026-12-15');assert.equal(buildGeneralSearchAudit(pages,'এই গানটির গায়ক কে?').sourceDisclosureRequested,false);});
+test('production chat wiring routes general factual prompts and keeps source metadata out of normal chat events',()=>{
+ const server=readFileSync(new URL('../server.js',import.meta.url),'utf8');
+ assert.match(server,/isGeneralWebSearchIntent\(lastUserPrompt\)/);
+ assert.match(server,/উৎস চাইলে দাবির পাশে উৎসের নাম/);
+ assert.match(server,/না চাইলে এসব দেখাবে না/);
+ assert.match(server,/send\(\{\s*type:\s*'text',\s*text:\s*answer\s*\}\)/);
+ assert.doesNotMatch(server,/send\(\{\s*type:\s*'sources'|send\(\{\s*type:\s*'source_list'/);
+});
+test('production news pipeline selects independently published articles and instructs one-source disclosure',()=>{
+ const server=readFileSync(new URL('../server.js',import.meta.url),'utf8');
+ assert.match(server,/selectIndependentNewsPages\(relevantReadable\)/);
+ assert.match(server,/independentNewsDomains\.length/);
+ assert.match(server,/একই দাবিকে অন্তত দুইটি স্বাধীন প্রকাশক-ডোমেইন সমর্থন না করলে সেটিকে নিশ্চিত খবর বলবে না/);
+});
