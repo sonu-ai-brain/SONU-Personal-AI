@@ -40,6 +40,7 @@ jobs:
           node --check backend/knowledge.js
           node --check backend/search-verification.js
           node --check backend/test/knowledge.test.js
+          node --check backend/test/knowledge-sync.test.js
           node --check backend/test/search-verification.test.js
           node --check backend/test/google-news.test.js
           node --check backend/test/news-page.test.js
@@ -55,7 +56,9 @@ jobs:
           node --test backend/test/news-page.test.js
           node --test backend/test/http-body.test.js
       - name: Test Knowledge Base helpers
-        run: node --test backend/test/knowledge.test.js
+        run: |
+          node --test backend/test/knowledge.test.js
+          node --test backend/test/knowledge-sync.test.js
       - name: Test general search routing and source privacy
         run: node --test backend/test/search-verification.test.js
       - name: Verify search integration guardrails
