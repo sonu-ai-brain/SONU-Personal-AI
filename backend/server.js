@@ -11,6 +11,7 @@ import { parseGoogleNewsResults } from './google-news.js';
 import { fetchOriginalPage, validatePublicWebUrl, newsArticleEligibility } from './news-page.js';
 import { readLimitedBody } from './http-body.js';
 import { buildCurrentNewsQueries } from './news-query.js';
+import { selectIndependentNewsPages, selectPublisherDiverseCandidates } from './news-verification.js';
 import { mountKnowledgeRoutes, expandKnowledgeQuery, filterRelevantKnowledgeEvidence, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt, getKnowledgeRequestMode, isExternalSearchIntent } from './knowledge.js';
 
 
@@ -818,16 +819,8 @@ async function searchWeb(queriesInput, userPrompt = '') {
     if (providerSupport) return providerSupport;
     return (b.snippet?.length || 0) - (a.snippet?.length || 0);
   });
-  // একই ডোমেইনের ফলাফল সীমিত রেখে বিভিন্ন উৎসকে অগ্রাধিকার।
-  const selected = [];
-  const domainCounts = new Map();
-  for (const item of candidates) {
-    const count = domainCounts.get(item.domain) || 0;
-    if (count >= 2) continue;
-    selected.push(item);
-    domainCounts.set(item.domain, count + 1);
-    if (selected.length >= 14) break;
-  }
+  // First select one result per publisher, then allow a second only when capacity remains.
+  const selected = selectPublisherDiverseCandidates(candidates, 18, 2);
 
   if (studyIntent) {
     console.log('[SONU-SEARCH] selected_sources', JSON.stringify(selected.map(item => ({
@@ -868,6 +861,9 @@ async function searchWeb(queriesInput, userPrompt = '') {
     if (outcome.status === 'rejected') console.warn('[SONU-SEARCH] page_read_failed', JSON.stringify({ domain: selected[index]?.domain || 'unknown', error: String(outcome.reason?.message || outcome.reason || 'unknown').slice(0, 160) }));
   });
   const domains = [...new Set(relevantReadable.map(p => p.domain))];
+  const independentNewsPages = newsIntent ? selectIndependentNewsPages(relevantReadable) : [];
+  const independentNewsDomains = [...new Set(independentNewsPages.map(p => p.publisherDomain))];
+  const independentNewsUrls = new Set(independentNewsPages.map(p => p.finalUrl || p.url));
   // Only text extracted from successfully opened original pages is passed as evidence candidates.
   // Gemini must independently judge semantic relevance; search snippets and unreadable URLs are not evidence.
   const evidence = relevantReadable.map((p, i) => [
@@ -876,6 +872,7 @@ async function searchWeb(queriesInput, userPrompt = '') {
     'মূল URL: ' + (p.finalUrl || p.url),
     'যে প্রশ্নে পাওয়া: ' + p.foundBy.join(' | '),
     'সার্চ আবিষ্কারের উৎস: ' + p.providers.join(', '),
+    newsIntent ? 'স্বাধীন প্রকাশক যাচাই: ' + (independentNewsUrls.has(p.finalUrl || p.url) ? 'স্বাধীন সংবাদমাধ্যম; স্বাধীন উৎস হিসেবে গণ্য' : (isPrimarySourceDomain(p.domain) ? 'প্রাথমিক/অফিশিয়াল উৎস; স্বাধীন সংবাদমাধ্যমের সংখ্যায় গণ্য নয়' : 'একই প্রকাশকের পুনরাবৃত্তি বা syndicated অনুলিপি; স্বাধীন উৎস হিসেবে গণ্য নয়')) : '',
     'প্রকাশের তারিখ: ' + (p.publishedAt || 'মূল পৃষ্ঠা থেকে শনাক্ত করা যায়নি'),
     newsIntent ? 'Article metadata যাচাই: ' + (p.isArticle ? 'Article হিসেবে শনাক্ত' : 'Article হিসেবে শনাক্ত নয়') : '',
     p.description ? 'মূল পৃষ্ঠার বর্ণনা: ' + p.description : '',
@@ -912,7 +909,9 @@ async function searchWeb(queriesInput, userPrompt = '') {
     rejectedNewsPages: rejectedNewsPages.length,
     semanticallyRelevantPages: relevantReadable.length,
     rejectedBySemanticReview: irrelevantReadable,
-    independentRelevantDomains: domains.length,
+    relevantDomains: domains.length,
+    independentNewsDomains: newsIntent ? independentNewsDomains.length : null,
+    independentNewsPublishers: newsIntent ? independentNewsDomains : null,
     newsSearchProvider: newsIntent ? (process.env.SERPAPI_API_KEY ? 'SerpApi google_news' : 'unavailable') : null,
     ms: Date.now() - searchStartedAt
   }));
@@ -921,8 +920,9 @@ async function searchWeb(queriesInput, userPrompt = '') {
     'ব্যবহৃত সার্চ প্রশ্ন: ' + queries.join(' || '),
     'সার্চ ইঞ্জিনের পরিসংখ্যান: ' + JSON.stringify(providerStats),
     'সার্চ ফলাফল: ' + rawCandidates.length + '; বাছাই করা প্রার্থী: ' + candidates.length + '; মূল পৃষ্ঠা পড়ার চেষ্টা: ' + pages.length +
-      '; Gemini-পর্যালোচিত প্রাসঙ্গিক মূল পৃষ্ঠা: ' + relevantReadable.length + '; স্বাধীন প্রাসঙ্গিক ডোমেইন: ' +
-      domains.length + ' (' + domains.join(', ') + '). এই পর্যালোচনা বিষয়-প্রাসঙ্গিকতা যাচাই করে; কোনো তথ্যদাবির সত্যতা আলাদাভাবে প্রমাণ করে না.',
+      '; Gemini-পর্যালোচিত প্রাসঙ্গিক মূল পৃষ্ঠা: ' + relevantReadable.length +
+      (newsIntent ? '; স্বাধীন সংবাদমাধ্যম: ' + independentNewsDomains.length + ' (' + independentNewsDomains.join(', ') + ')' : '; প্রাসঙ্গিক ডোমেইন: ' + domains.length + ' (' + domains.join(', ') + ')') +
+      '. স্বাধীন সংবাদমাধ্যমের গণনায় অফিসিয়াল/প্রাথমিক উৎস, একই প্রকাশক, এবং প্রায়-অভিন্ন syndicated লেখা বাদ। এই পর্যালোচনা বিষয়-প্রাসঙ্গিকতা যাচাই করে; কোনো তথ্যদাবির সত্যতা আলাদাভাবে প্রমাণ করে না.',
     'সার্চ সমস্যা: ' + (searchErrors.join(' | ') || 'কোনোটি নেই'),
     'নিচের পাঠযোগ্য মূল পৃষ্ঠাগুলো কেবল প্রার্থী উৎস; সবগুলো যে প্রশ্নের সঙ্গে প্রাসঙ্গিক, তা ধরে নেবে না। প্রতিটি পৃষ্ঠার ভাষা ও বক্তব্য বুঝে প্রশ্নের সঙ্গে অর্থগত সম্পর্ক যাচাই করবে; অপ্রাসঙ্গিক পৃষ্ঠা বাদ দেবে। সার্চ স্নিপেট ও unreadable লিংক কোনো দাবির প্রমাণ নয়।',
     'একই প্রকাশকের একাধিক URL স্বাধীন উৎস নয়; একই প্রেস বিজ্ঞপ্তি কপি করা সংবাদমাধ্যমও স্বাধীন প্রমাণ নয়। প্রাথমিক নথি, প্রত্যক্ষ ডেটা ও স্বাধীন প্রতিবেদনকে দাবির ধরন অনুযায়ী বিচার করবে।',
