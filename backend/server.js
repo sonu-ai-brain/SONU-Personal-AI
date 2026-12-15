@@ -1869,9 +1869,12 @@ app.post('/api/chat', auth, async (req, res) => {
   });
   res.flushHeaders?.();
   const send = event => { if (!res.writableEnded) res.write('data: ' + JSON.stringify(event) + '\n\n'); };
+  const activity = (stage, progress, detail) => send({ type: 'activity', stage, progress, detail });
   let disconnected = false;
   res.on('close', () => { disconnected = true; });
   try {
+    activity('অনুরোধ গ্রহণ করা হয়েছে', 5, 'SONU আপনার বার্তা গ্রহণ করেছে।');
+    activity('প্রাসঙ্গিক তথ্য যাচাই হচ্ছে', 20, 'Knowledge Base ও অনুরোধের ধরন যাচাই করা হচ্ছে।');
     const system = await buildSystem(msgs.filter(m => m.role === 'user').at(-1)?.content || '');
     const contents = msgs.map(m => ({
       role: m.role === 'assistant' ? 'model' : 'user',
@@ -1971,6 +1974,7 @@ app.post('/api/chat', auth, async (req, res) => {
         try { studyQueries = await buildMultilingualStudyQueries(gemini, lastUserPrompt, requestId); }
         catch (_) { studyQueries = buildStudyQueries(lastUserPrompt); }
         console.log('[SONU-CHAT] study_search_preflight', JSON.stringify({ requestId, queryCount: studyQueries.length, multilingual: true }));
+        activity('ওয়েবে তথ্য অনুসন্ধান চলছে', 45, 'প্রাসঙ্গিক ওয়েব উৎস খোঁজা হচ্ছে।');
         send({ type: 'tool', name: 'search_web' });
         let studyEvidence;
         try { studyEvidence = await runTool('search_web', { queries: studyQueries }, lastUserPrompt); }
@@ -1985,6 +1989,7 @@ app.post('/api/chat', auth, async (req, res) => {
       description: t.description,
       parameters: t.input_schema
     }));
+    activity('AI বিশ্লেষণ ও উত্তর তৈরি করছে', 65, 'সংগৃহীত তথ্য বিশ্লেষণ করে উত্তর প্রস্তুত করা হচ্ছে।');
     let finished = false;
     for (let round = 0; round < MAX_TOOL_ROUNDS && !disconnected; round++) {
       const response = await generateContentWithRetry(gemini, {
@@ -2001,7 +2006,10 @@ app.post('/api/chat', auth, async (req, res) => {
       if (calls.length) console.log('[SONU-CHAT] function_calls', JSON.stringify({ requestId, round: round + 1, tools: calls.map(p => p.functionCall.name) }));
       if (!calls.length) {
         const answer = response.text || parts.filter(p => p.text).map(p => p.text).join('');
-        if (answer) send({ type: 'text', text: answer });
+        if (answer) {
+          activity('চূড়ান্ত উত্তর পাঠানো হচ্ছে', 92, 'SONU উত্তরটি চ্যাটে পাঠাচ্ছে।');
+          send({ type: 'text', text: answer });
+        }
         finished = true;
         break;
       }
@@ -2009,6 +2017,7 @@ app.post('/api/chat', auth, async (req, res) => {
       const resultParts = [];
       for (const part of calls) {
         const call = part.functionCall;
+        activity('প্রয়োজনীয় টুল চালানো হচ্ছে', 55, call.name + ' সম্পন্ন করার কাজ চলছে।');
         send({ type: 'tool', name: call.name });
         let output;
         try { output = await runTool(call.name, call.args || {}, msgs.filter(m => m.role === 'user').at(-1)?.content || ''); }
@@ -2024,7 +2033,10 @@ app.post('/api/chat', auth, async (req, res) => {
     }
     if (!disconnected) {
       if (!finished) send({ type: 'error', message: 'টুল ব্যবহারের সীমা শেষ হয়েছে। আবার চেষ্টা করুন।' });
-      else send({ type: 'done' });
+      else {
+        activity('কাজ সফলভাবে সম্পন্ন হয়েছে', 100, 'SONU উত্তর প্রস্তুত করেছে।');
+        send({ type: 'done' });
+      }
     }
   } catch (error) {
     const status = Number(error?.status || error?.statusCode || 0);
