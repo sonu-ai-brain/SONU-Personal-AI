@@ -14,9 +14,9 @@ const ALLOWED_EXTENSIONS = new Set(['.pdf', '.txt', '.md', '.html', '.htm', '.do
 // Keep this intent check independent from server.js's isStudyIntent() gate.
 export function isKnowledgeInventoryIntent(prompt) {
   const text = String(prompt || '').toLowerCase();
-  const asksKnowledge = /(knowledge\\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার)/i.test(text);
+  const asksKnowledge = /(knowledge\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার)/i.test(text);
   if (!asksKnowledge) return false;
-  return /(কোন\\s*কোন|কী\\s*কী|কি\\s*কি|কতগুলো|কতটি|সবগুলো|তালিকা|নামগুলো?|সংরক্ষিত|ফাইল|বই|pdf|documents?|files?|list|count|inventory)/i.test(text);
+  return /(কোন\s*কোন|কী\s*কী|কি\s*কি|কতগুলো|কতটি|সবগুলো|তালিকা|নামগুলো?|সংরক্ষিত|ফাইল|বই|pdf|documents?|files?|list|count|inventory)/i.test(text);
 }
 
 export function cleanKnowledgeHtml(value) {
@@ -87,11 +87,11 @@ export function expandKnowledgeQuery(query) {
 }
 
 export function isKnowledgeBaseIntent(prompt) {
-  return /(knowledge\\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার)/i.test(String(prompt || ''));
+  return /(knowledge\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার)/i.test(String(prompt || ''));
 }
 
 export function isKnowledgeInventoryIntent(prompt) {
-  return /কোন\\s*কোন|কি\\s*কি|কী\\s*কী|কতগুলো|সবগুলো|তালিকা|নাম|সংরক্ষিত|ফাইল|বই|pdf|ডকুমেন্ট|নথি|documents?/i.test(String(prompt || ''));
+  return /কোন\s*কোন|কি\s*কি|কী\s*কী|কতগুলো|সবগুলো|তালিকা|নাম|সংরক্ষিত|ফাইল|বই|pdf|ডকুমেন্ট|নথি|documents?/i.test(String(prompt || ''));
 }
 
 export function filterRelevantKnowledgeEvidence(query, rows) {
