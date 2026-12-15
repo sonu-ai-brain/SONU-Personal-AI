@@ -88,6 +88,17 @@ export function isKnowledgeInventoryIntent(prompt) {
   return /(কোন\s*কোন|কী\s*কী|কি\s*কি|কতগুলো|কতটি|সবগুলো|তালিকা|নামগুলো?|সংরক্ষিত|ফাইল|বই|pdf|documents?|files?|list|count|inventory|how\s+many)/i.test(text);
 }
 
+export function getKnowledgeFileNameFromPrompt(prompt) {
+  const match = String(prompt || '').match(/([.\p{L}\p{N}][\p{L}\p{N}._-]{0,179}\.(?:pdf|txt|md|html?|docx|jpe?g|png))(?![\p{L}\p{N}])/iu);
+  return match ? match[1] : '';
+}
+
+export function isKnowledgeFileReadIntent(prompt) {
+  const fileName = getKnowledgeFileNameFromPrompt(prompt);
+  if (!fileName) return false;
+  return /দেখাও|দেখান|পড়|পড়|পাঠ|লেখা|বিষয়বস্তু|বিষয়বস্তু|হুবহু|লাইন|content|read|show|inside|lines|extract/i.test(String(prompt || ''));
+}
+
 export function filterRelevantKnowledgeEvidence(query, rows) {
   if (!Array.isArray(rows) || !rows.length) return [];
   const terms = [...new Set((expandKnowledgeQuery(query).toLocaleLowerCase().match(/[a-z0-9_]{3,}|[\u0980-\u09ff]{2,}/g) || [])

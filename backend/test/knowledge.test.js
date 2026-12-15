@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanKnowledgeHtml, splitKnowledgeText, safeKnowledgeFileName, isKnowledgeInventoryIntent } from '../knowledge.js';
+import { cleanKnowledgeHtml, splitKnowledgeText, safeKnowledgeFileName, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt } from '../knowledge.js';
 
 test('HTML cleaner removes scripts and markup while retaining Bengali text', () => {
   const result = cleanKnowledgeHtml('<h1>বাংলা বই</h1><script>alert(1)</script><p>প্রথম অধ্যায়</p>');
@@ -48,4 +48,14 @@ test('Knowledge Base inventory intent is independent of study intent', () => {
   assert.equal(isKnowledgeInventoryIntent('আজকের আবহাওয়া কেমন?'), false);
   assert.equal(isKnowledgeInventoryIntent('পাইথন কীভাবে শিখব?'), false);
   assert.equal(isKnowledgeInventoryIntent('ফাইলের তালিকা দেখাও'), false);
+});
+
+test('named Knowledge Base file read intent works without saying Knowledge Base', () => {
+  const prompt = '00-READ-ME-FIRST.txt ফাইলের প্রথম ১০টি লাইন হুবহু দেখাও';
+  assert.equal(getKnowledgeFileNameFromPrompt(prompt), '00-READ-ME-FIRST.txt');
+  assert.equal(isKnowledgeFileReadIntent(prompt), true);
+  assert.equal(isKnowledgeFileReadIntent('00-READ-ME-FIRST.txt ফাইলটি তালিকায় আছে কি?'), false);
+  assert.equal(isKnowledgeFileReadIntent('Knowledge Base-এ কী কী ফাইল আছে?'), false);
+  assert.equal(getKnowledgeFileNameFromPrompt('Show contents of notes.docx'), 'notes.docx');
+  assert.equal(getKnowledgeFileNameFromPrompt('এই ফাইলটি পড়ো'), '');
 });
