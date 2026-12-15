@@ -38,7 +38,9 @@ jobs:
           node --check backend/news-verification.js
           node --check backend/http-body.js
           node --check backend/knowledge.js
+          node --check backend/search-verification.js
           node --check backend/test/knowledge.test.js
+          node --check backend/test/search-verification.test.js
           node --check backend/test/google-news.test.js
           node --check backend/test/news-page.test.js
           node --check backend/test/news-verification.test.js
@@ -54,6 +56,8 @@ jobs:
           node --test backend/test/http-body.test.js
       - name: Test Knowledge Base helpers
         run: node --test backend/test/knowledge.test.js
+      - name: Test general search routing and source privacy
+        run: node --test backend/test/search-verification.test.js
       - name: Verify search integration guardrails
         run: |
           node --input-type=module <<'NODE'
