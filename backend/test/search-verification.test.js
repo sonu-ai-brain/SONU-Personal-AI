@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import {isGeneralWebSearchIntent,shouldExposeSearchSources,selectIndependentSearchPages,buildGeneralSearchAudit} from '../search-verification.js';
+import {isGeneralWebSearchIntent,shouldExposeSearchSources,selectIndependentSearchPages,buildGeneralSearchAudit,suppressUnrequestedSourceDisclosure} from '../search-verification.js';
 const longText=s=>(s+' ').repeat(45);
 test('Bengali song singer question routes to general web search',()=>{assert.equal(isGeneralWebSearchIntent('এ দিল হিন্দুস্থান এই গানটিতে কে কণ্ঠ দিয়েছেন?'),true);});
 test('general factual questions route without requiring latest or search keywords',()=>{for(const q of ['ভারতের রাজধানী কী?','পৃথিবীর সবচেয়ে বড় মহাসাগর কোনটি?','এ দিল হিন্দুস্থান গানটির গায়ক কে?','Who sang this song?','Who directed this film?'])assert.equal(isGeneralWebSearchIntent(q),true,q);});
@@ -24,4 +24,10 @@ test('production news pipeline selects independently published articles and inst
  assert.match(server,/selectIndependentNewsPages\(relevantReadable\)/);
  assert.match(server,/independentNewsDomains\.length/);
  assert.match(server,/একই দাবিকে অন্তত দুইটি স্বাধীন প্রকাশক-ডোমেইন সমর্থন না করলে সেটিকে নিশ্চিত খবর বলবে না/);
+});
+
+test('source suppression strips citations and URLs only when not requested',()=>{
+ const raw='সঠিক উত্তর।\\n\\nSources:\\n- Publisher: https://example.com/story';
+ assert.equal(suppressUnrequestedSourceDisclosure(raw,'সাধারণ প্রশ্ন?'),'সঠিক উত্তর।');
+ assert.equal(suppressUnrequestedSourceDisclosure(raw,'উৎস ও লিংক দেখাও'),raw);
 });
