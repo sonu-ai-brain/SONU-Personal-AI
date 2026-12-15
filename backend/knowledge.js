@@ -82,7 +82,10 @@ export function isKnowledgeBaseIntent(prompt) {
 }
 
 export function isKnowledgeInventoryIntent(prompt) {
-  return /কোন\s*কোন|কি\s*কি|কী\s*কী|কতগুলো|সবগুলো|তালিকা|নাম|সংরক্ষিত|ফাইল|বই|pdf|ডকুমেন্ট|নথি|documents?/i.test(String(prompt || ''));
+  const text = String(prompt || '').toLowerCase();
+  const asksKnowledge = /(knowledge\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার)/i.test(text);
+  if (!asksKnowledge) return false;
+  return /(কোন\s*কোন|কী\s*কী|কি\s*কি|কতগুলো|কতটি|সবগুলো|তালিকা|নামগুলো?|সংরক্ষিত|ফাইল|বই|pdf|documents?|files?|list|count|inventory|how\s+many)/i.test(text);
 }
 
 export function filterRelevantKnowledgeEvidence(query, rows) {
