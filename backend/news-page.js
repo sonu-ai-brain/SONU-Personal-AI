@@ -1,6 +1,7 @@
 import dns from 'node:dns/promises';
 import https from 'node:https';
 import net from 'node:net';
+import { parseVerifiedPublicationDate } from './news-verification.js';
 
 function cleanSearchText(value) {
   return String(value || '').replace(/<!--[\s\S]*?-->/g, ' ')
@@ -115,8 +116,9 @@ export function extractPageEvidence(html) {
   const timeDate = html.match(/<time\b[^>]*datetime=["']([^"']+)["']/i)?.[1] || '';
   dateCandidates.push(timeDate);
   for (const candidate of dateCandidates) {
-    if (candidate && !Number.isNaN(Date.parse(candidate))) {
-      publishedAt = new Date(candidate).toISOString();
+    const verifiedDate = parseVerifiedPublicationDate(candidate);
+    if (verifiedDate !== null) {
+      publishedAt = new Date(verifiedDate).toISOString();
       break;
     }
   }
@@ -221,10 +223,11 @@ export function newsArticleEligibility(page, prompt = '', options = {}) {
     return { ok: false, reason: 'সরাসরি পৃষ্ঠা বা স্পষ্ট Reader metadata যাচাই হয়নি।' };
   }
   if (!page.isArticle) return { ok: false, reason: 'পৃষ্ঠা Article/NewsArticle হিসেবে শনাক্ত হয়নি।' };
-  if (!page.publishedAt || Number.isNaN(Date.parse(page.publishedAt))) {
+  const verifiedPublishedAt = parseVerifiedPublicationDate(page.publishedAt);
+  if (verifiedPublishedAt === null) {
     return { ok: false, reason: 'প্রকাশকের পৃষ্ঠায় যাচাইযোগ্য প্রকাশের তারিখ পাওয়া যায়নি।' };
   }
-  const published = Date.parse(page.publishedAt);
+  const published = verifiedPublishedAt;
   const age = now - published;
   const asksToday = /\btoday\b/i.test(String(prompt)) || /আজ(?:কে|কের)?/i.test(String(prompt));
   const maxAge = asksToday ? 36 * 60 * 60 * 1000 : 14 * 24 * 60 * 60 * 1000;
