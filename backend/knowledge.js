@@ -98,6 +98,9 @@ export function isExternalSearchIntent(prompt) {
   const freshness = /সাম্প্রতিক|সর্বশেষ|আজকের|আজকে|এখনকার|বর্তমান|বর্তমানে|এই মুহূর্তে|লাইভ|খবর|সংবাদ|নতুন আপডেট|latest|recent|current|today|tonight|breaking news|live update|right now|this week|this month/i.test(text);
   const explicitWeb = /ওয়েবে সার্চ|ওয়েবে সার্চ|ইন্টারনেটে খুঁজ|লাইভ সার্চ কর|search (?:the )?web|search online|look up online|on the internet/i.test(text);
   if (forbidsSearch) return false;
+  // A named-file content question is a Knowledge Base request, not a freshness query.
+  // Only an explicit request to search online may override that routing.
+  if (isKnowledgeFileReadIntent(text) && !explicitWeb) return false;
   return freshness || explicitWeb;
 }
 
