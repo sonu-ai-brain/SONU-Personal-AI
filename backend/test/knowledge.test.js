@@ -50,6 +50,15 @@ test('English and Bengali Knowledge Base prompts stay on the Knowledge Base rout
   assert.equal(isExplicitKnowledgeOnlyIntent('Only use my Knowledge Base; do not search online.'), true);
 });
 
+test('production chat uses centralized Knowledge Base-only routing', () => {
+  const server = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.match(server, /isKnowledgeContextIntent\\(lastUserPrompt\\)/);
+  assert.match(server, /isExplicitKnowledgeOnlyIntent\\(lastUserPrompt\\)/);
+  assert.match(server, /const shouldRunWebSearch = shouldSearchExternal;/);
+  assert.match(server, /const knowledgeOnly = explicitKnowledgeOnly \\|\\| \\(asksKnowledge && !mixedResearch && !shouldSearchExternal\\)/);
+});
+
+
 test('Knowledge Base inventory intent is independent of study intent', () => {
   assert.equal(isKnowledgeInventoryIntent('Knowledge Base-এ কী কী ফাইল আছে?'), true);
   assert.equal(isKnowledgeInventoryIntent('আমার Knowledge Base-এর ফাইলগুলো দেখাও'), true);
