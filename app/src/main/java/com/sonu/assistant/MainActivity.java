@@ -2715,7 +2715,8 @@ public class MainActivity extends Activity {
 
     private String askCloudOrLocal(JSONArray conversation) {
         String question = lastUserQuestion(conversation);
-        // Knowledge/own-knowledge requests must remain on-device even when Cloud is online.
+        // Only explicit Local/Offline requests are forced on-device; ordinary Knowledge Base
+        // questions go through the Cloud KB route first and never trigger web search implicitly.
         if (isLocalOnlyIntent(question)) {
             String local = askLocal(conversation);
             setAiStatus("● বর্তমানে ব্যবহৃত: Local AI • Offline Knowledge");
