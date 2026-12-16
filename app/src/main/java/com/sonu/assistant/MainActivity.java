@@ -2513,6 +2513,9 @@ public class MainActivity extends Activity {
                     }
                     return "Local Knowledge Base-এ সম্পর্কিত নথি পাওয়া গেছে, কিন্তু প্রশ্নটির নির্ভরযোগ্য উত্তর নথির লেখা থেকে নিশ্চিত করা যায়নি। অনুমান করে উত্তর দিচ্ছি না।";
                 }
+                String deterministicAnswer = LocalGeneralKnowledgeAnswer.answer(lastQuestion);
+                if (deterministicAnswer != null) return deterministicAnswer;
+
                 StringBuilder knowledge = new StringBuilder("\n\nSONU LOCAL KNOWLEDGE MEMORY:\n");
                 if (!knowledgeHits.isEmpty()) {
                     for (String hit : knowledgeHits) knowledge.append("\n---\n").append(hit);
