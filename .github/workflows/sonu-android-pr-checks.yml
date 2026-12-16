@@ -89,7 +89,7 @@ jobs:
           APK="app/build/outputs/apk/release/app-release.apk"
           test -s "$APK"
           BADGING="$( "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" )"
-          echo "$BADGING" | grep -F "package: name='com.sonu.assistant' versionCode='11' versionName='2.1'"
+          echo "$BADGING" | grep -F "package: name='com.sonu.assistant' versionCode='12' versionName='2.1'"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
 
       - name: Upload stable-signed SONU Release APK
