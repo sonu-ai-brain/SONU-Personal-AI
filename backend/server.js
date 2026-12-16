@@ -1893,7 +1893,7 @@ app.post('/api/chat', auth, async (req, res) => {
   // Comment frames are ignored by the Android event parser but prevent idle
   // intermediaries from silently aborting a long-running response.
   const heartbeat = setInterval(() => {
-    if (!res.writableEnded && !disconnected) res.write(': sonu-keep-alive\\n\\n');
+    if (!res.writableEnded && !disconnected) res.write(': sonu-keep-alive\n\n');
   }, 15000);
   heartbeat.unref?.();
   res.on('close', () => { disconnected = true; clearInterval(heartbeat); });
