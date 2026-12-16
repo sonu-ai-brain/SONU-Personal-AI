@@ -107,22 +107,23 @@ test('Knowledge Base is consulted before current web research', () => {
 });
 
 
-test('Cloud sync page normalizes completed knowledge chunks only', () => {
-  const rows = [
-    { id: 'chunk-1', source_id: 'source-1', chunk_index: 0, content: 'বাংলা জ্ঞান', page_number: 2, section_title: 'অধ্যায় ১',
-      sonu_knowledge_sources: { title: 'বাংলা বই', file_name: 'book.pdf', status: 'completed' } },
-    { id: 'chunk-2', source_id: 'source-2', chunk_index: 1, content: 'processing content',
-      sonu_knowledge_sources: { title: 'অসম্পূর্ণ বই', file_name: 'draft.pdf', status: 'processing' } },
-    { id: 'chunk-3', source_id: 'source-3', chunk_index: 2, content: 'missing relation' }
-  ];
-  const page = normalizeKnowledgeSyncPage(rows, 200, 250);
+test('Cloud sync page rejects incomplete knowledge chunks instead of silently dropping them', () => {
+  const valid = { id: 'chunk-1', source_id: 'source-1', chunk_index: 0, content: 'বাংলা জ্ঞান', page_number: 2, section_title: 'অধ্যায় ১',
+    sonu_knowledge_sources: { title: 'বাংলা বই', file_name: 'book.pdf', status: 'completed' } };
+  const page = normalizeKnowledgeSyncPage([valid], 200, 250);
   assert.equal(page.chunks.length, 1);
   assert.equal(page.chunks[0].id, 'chunk-1');
   assert.equal(page.chunks[0].source_title, 'বাংলা বই');
   assert.equal(page.chunks[0].file_name, 'book.pdf');
   assert.equal(page.chunks[0].page_number, 2);
-  assert.equal(page.nextOffset, 203);
+  assert.equal(page.nextOffset, 201);
   assert.equal(page.hasMore, false);
+  const processing = { id: 'chunk-2', source_id: 'source-2', chunk_index: 1, content: 'processing content',
+    sonu_knowledge_sources: { title: 'অসম্পূর্ণ বই', file_name: 'draft.pdf', status: 'processing' } };
+  const missingSource = { id: 'chunk-3', source_id: 'source-3', chunk_index: 2, content: 'missing relation' };
+  assert.throws(() => normalizeKnowledgeSyncPage([valid, processing], 0, 250), /incomplete chunk/);
+  assert.throws(() => normalizeKnowledgeSyncPage([valid, missingSource], 0, 250), /incomplete chunk/);
+  assert.throws(() => normalizeKnowledgeSyncPage([{ ...valid, content: '   ' }], 0, 250), /incomplete chunk/);
 });
 
 test('Cloud sync page reports pagination only when page is full', () => {
