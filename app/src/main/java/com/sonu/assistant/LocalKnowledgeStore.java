@@ -132,7 +132,7 @@ public final class LocalKnowledgeStore extends SQLiteOpenHelper {
         return result;
     }
 
-    public static void sync(Context context, String baseUrl, String accessKey, Progress progress) throws Exception {
+    public static synchronized void sync(Context context, String baseUrl, String accessKey, Progress progress) throws Exception {
         String base = String.valueOf(baseUrl == null ? "" : baseUrl).replaceAll("/+$", "");
         if (base.isEmpty()) throw new IllegalArgumentException("Cloud Backend URL সেট করা নেই।");
         try (LocalKnowledgeStore helper = new LocalKnowledgeStore(context)) {
@@ -227,6 +227,15 @@ public final class LocalKnowledgeStore extends SQLiteOpenHelper {
             try (Cursor staged = db.rawQuery("SELECT COUNT(*) FROM knowledge_chunks_stage", null)) {
                 if (!staged.moveToFirst() || staged.getInt(0) != total) {
                     throw new IllegalStateException("Cloud Sync অসম্পূর্ণ: প্রাপ্ত ও সংরক্ষিত জ্ঞান-খণ্ডের সংখ্যা মেলেনি।");
+                }
+            }
+            // An unexpectedly empty response must never silently erase a previously
+            // populated offline library. An intentional clear can be handled explicitly.
+            if (total == 0) {
+                try (Cursor existing = db.rawQuery("SELECT COUNT(*) FROM knowledge_chunks", null)) {
+                    if (existing.moveToFirst() && existing.getInt(0) > 0) {
+                        throw new IllegalStateException("Cloud Sync-এ কোনো জ্ঞান-খণ্ড পাওয়া যায়নি। আগের Local Knowledge মুছে ফেলা হয়নি।");
+                    }
                 }
             }
 
