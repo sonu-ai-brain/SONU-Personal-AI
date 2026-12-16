@@ -150,86 +150,104 @@ public class MainActivity extends Activity {
     }
 
     private void buildScreen() {
-        getWindow().setStatusBarColor(Color.rgb(7,10,20));
-        getWindow().setNavigationBarColor(Color.rgb(7,10,20));
+        getWindow().setStatusBarColor(Color.rgb(5, 12, 26));
+        getWindow().setNavigationBarColor(Color.rgb(5, 12, 26));
         getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Color.rgb(7,11,22),Color.rgb(15,23,38),Color.rgb(7,10,19)}));
+        // The visible experience is deliberately limited to the avatar, live status,
+        // and the two edge controls requested by the user.
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.rgb(5, 12, 26));
+        root.setClipChildren(false);
+        root.setClipToPadding(false);
 
-        // Premium SONU header
-        LinearLayout header = new LinearLayout(this);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(12),dp(5),dp(12),dp(8));
-        header.setBackground(panel(Color.rgb(17,25,40),Color.rgb(174,145,91),22));
-        TextView menu=text("☰",27,Color.WHITE,true); menu.setGravity(Gravity.CENTER);
-        header.addView(menu,new LinearLayout.LayoutParams(dp(48),dp(52)));
-        menu.setOnClickListener(v -> showFacebookMenu());
-        LinearLayout brand=new LinearLayout(this); brand.setOrientation(LinearLayout.VERTICAL); brand.setGravity(Gravity.CENTER);
-        TextView logo=text("SONU",29,Color.rgb(224,196,139),true); logo.setGravity(Gravity.CENTER);
-        TextView tagline=text("PERSONAL INTELLIGENCE  •  বাংলা",10,Color.rgb(190,199,211),true); tagline.setGravity(Gravity.CENTER);
-        status=text("মাইক্রোফোন প্রস্তুত",11,Color.rgb(178,196,211),false);
-        status.setGravity(Gravity.CENTER);
-        aiStatus=text("AI সংযোগ পরীক্ষা হচ্ছে...",11,Color.rgb(185,215,190),true);
-        aiStatus.setGravity(Gravity.CENTER);
-        brand.addView(logo); brand.addView(tagline); brand.addView(aiStatus); brand.addView(status);
-        header.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
-        TextView bell=text("🔔",20,Color.WHITE,true); bell.setGravity(Gravity.CENTER);
-        bell.setOnClickListener(v -> {
-            requestNotificationPermission();
-            ReminderScheduler.sync(this);
-            Toast.makeText(this, "কাজের রিমাইন্ডার সিঙ্ক করা হচ্ছে", Toast.LENGTH_SHORT).show();
-        });
-        header.addView(bell,new LinearLayout.LayoutParams(dp(42),dp(48)));
-        TextView gear=text("⚙",25,Color.WHITE,true); gear.setGravity(Gravity.CENTER);
-        header.addView(gear,new LinearLayout.LayoutParams(dp(42),dp(48)));
-        gear.setOnClickListener(v -> configureCloud());
-        root.addView(header,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout statusBar = new LinearLayout(this);
+        statusBar.setGravity(Gravity.CENTER_VERTICAL);
+        statusBar.setOrientation(LinearLayout.HORIZONTAL);
+        statusBar.setPadding(dp(12), dp(5), dp(12), dp(5));
+        statusBar.setBackgroundColor(Color.rgb(5, 12, 26));
+        aiStatus = text("Cloud/Local AI পরীক্ষা হচ্ছে...", 10, Color.rgb(112, 231, 211), true);
+        aiStatus.setSingleLine(true);
+        aiStatus.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        statusBar.addView(aiStatus, new LinearLayout.LayoutParams(0, dp(30), 1));
+        status = text("মাইক্রোফোন প্রস্তুত", 10, Color.rgb(205, 221, 235), false);
+        status.setSingleLine(true);
+        status.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        statusBar.addView(status, new LinearLayout.LayoutParams(-2, dp(30)));
+        FrameLayout.LayoutParams statusParams = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
+        root.addView(statusBar, statusParams);
 
-        ScrollView page=new ScrollView(this); page.setFillViewport(false);
-        page.setClipToPadding(false);
-        LinearLayout content=new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(12),dp(8),dp(12),dp(12));
-
-        // Full-width portrait hero with floating welcome bubble (reference layout)
-        FrameLayout hero = new FrameLayout(this);
-        hero.setBackground(panel(Color.rgb(17,27,43),Color.rgb(174,145,91),26));
-        hero.setClipToOutline(true);
+        FrameLayout stage = new FrameLayout(this);
         ImageView avatar = new ImageView(this);
         avatarView = avatar;
         avatar.setImageResource(R.drawable.sonu_avatar);
         avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        avatar.setAdjustViewBounds(false);
-        hero.addView(avatar,new FrameLayout.LayoutParams(-1,dp(248)));
-        avatarMotion = ObjectAnimator.ofFloat(avatar, View.TRANSLATION_Y, 0f, -dp(3), 0f);
-        avatarMotion.setDuration(2600);
+        stage.addView(avatar, new FrameLayout.LayoutParams(-1, -1));
+        avatarMotion = ObjectAnimator.ofPropertyValuesHolder(
+                avatar,
+                android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1.0f, 1.018f, 1.0f),
+                android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1.0f, 1.018f, 1.0f));
+        avatarMotion.setDuration(4200);
         avatarMotion.setRepeatCount(ObjectAnimator.INFINITE);
         avatarMotion.start();
-        LinearLayout.LayoutParams heroParams = new LinearLayout.LayoutParams(-1,dp(248));
-        content.addView(hero,heroParams);
 
-        // Voice area
-        LinearLayout voice=new LinearLayout(this); voice.setOrientation(LinearLayout.VERTICAL);
-        voice.setGravity(Gravity.CENTER); voice.setPadding(0,dp(10),0,dp(10));
-        TextView wave=text("〰  〰  〰  〰  〰",27,Color.rgb(196,174,130),true); wave.setGravity(Gravity.CENTER);
-        voice.addView(wave);
-        TextView mic=text("🎙",48,Color.WHITE,true); micButton=mic; mic.setGravity(Gravity.CENTER);
-        GradientDrawable micBg=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{Color.rgb(191,157,97),Color.rgb(47,104,105)});
-        micBg.setShape(GradientDrawable.OVAL); micBg.setStroke(dp(4),Color.rgb(224,196,139));
-        mic.setBackground(micBg); mic.setElevation(dp(8));
-        voice.addView(mic,new LinearLayout.LayoutParams(dp(108),dp(108)));
-        mic.setOnClickListener(v->listen());
+        // Left half-visible circular Menu tab.
+        TextView menuTab = text("☰", 25, Color.WHITE, true);
+        menuTab.setGravity(Gravity.CENTER);
+        menuTab.setBackground(panel(Color.rgb(25, 91, 137), Color.rgb(112, 231, 211), 40));
+        menuTab.setElevation(dp(12));
+        FrameLayout.LayoutParams menuParams = new FrameLayout.LayoutParams(dp(64), dp(64),
+                Gravity.CENTER_VERTICAL | Gravity.LEFT);
+        menuParams.leftMargin = -dp(32);
+        stage.addView(menuTab, menuParams);
+        menuTab.setOnClickListener(v -> {
+            menuTab.animate().translationX(dp(28)).setDuration(180).withEndAction(() -> {
+                showFeatureHub();
+                menuTab.animate().translationX(0).setDuration(180).start();
+            }).start();
+        });
+
+        // Right half-visible direct Ask tab.
+        TextView askTab = text("●", 24, Color.WHITE, true);
+        askTab.setGravity(Gravity.CENTER);
+        askTab.setBackground(panel(Color.rgb(0, 125, 139), Color.rgb(112, 231, 211), 40));
+        askTab.setElevation(dp(12));
+        FrameLayout.LayoutParams askParams = new FrameLayout.LayoutParams(dp(64), dp(64),
+                Gravity.CENTER_VERTICAL | Gravity.RIGHT);
+        askParams.rightMargin = -dp(32);
+        stage.addView(askTab, askParams);
+        askTab.setOnClickListener(v -> {
+            askTab.animate().translationX(-dp(28)).setDuration(180).withEndAction(() -> {
+                showDirectAskDialog();
+                askTab.animate().translationX(0).setDuration(180).start();
+            }).start();
+        });
+
+        FrameLayout.LayoutParams stageParams = new FrameLayout.LayoutParams(-1, -1);
+        stageParams.topMargin = dp(40);
+        root.addView(stage, stageParams);
+
+        // Retain the existing functional views and state used by chat, reminders,
+        // progress, speech and Knowledge Base code without cluttering the home screen.
+        LinearLayout support = new LinearLayout(this);
+        support.setOrientation(LinearLayout.VERTICAL);
+        support.setVisibility(View.GONE);
+        input = new EditText(this);
+        input.setSingleLine(false);
+        input.setMinLines(1);
+        input.setMaxLines(3);
+        input.setTextSize(16);
+        input.setHint("সোনুর সঙ্গে কথা বলুন…");
+        support.addView(input);
+        sendButton = new Button(this);
+        support.addView(sendButton);
+        micButton = text("🎙", 32, Color.WHITE, true);
+        support.addView(micButton);
+        micButton.setOnClickListener(v -> listen());
+
         englishSpeech = "en-IN".equals(prefs.getString("speech_language", "bn-IN"));
-        speechLanguageButton = text(englishSpeech ? "ভয়েস ভাষা: English" : "ভয়েস ভাষা: বাংলা",14,Color.WHITE,true);
-        speechLanguageButton.setGravity(Gravity.CENTER);
-        speechLanguageButton.setPadding(dp(18),dp(9),dp(18),dp(9));
-        speechLanguageButton.setBackground(panel(Color.rgb(27,39,54),Color.rgb(116,143,139),22));
-        LinearLayout.LayoutParams languageParams = new LinearLayout.LayoutParams(-2,-2);
-        languageParams.setMargins(0,dp(7),0,0);
-        voice.addView(speechLanguageButton,languageParams);
+        speechLanguageButton = text(englishSpeech ? "ভয়েস ভাষা: English" : "ভয়েস ভাষা: বাংলা", 14, Color.WHITE, true);
+        support.addView(speechLanguageButton);
         speechLanguageButton.setOnClickListener(v -> {
             englishSpeech = !englishSpeech;
             prefs.edit().putString("speech_language", englishSpeech ? "en-IN" : "bn-IN").apply();
@@ -239,160 +257,75 @@ public class MainActivity extends Activity {
                 resetSpeechRecognizer();
                 scheduleHandsFreeListening(500);
             }
-            Toast.makeText(this, englishSpeech ? "English voice recognition selected" : "বাংলা ভয়েস শনাক্তকরণ নির্বাচন করা হয়েছে", Toast.LENGTH_SHORT).show();
         });
-        handsFreeButton=text("♾  হ্যান্ডস-ফ্রি চালু করুন",15,Color.WHITE,true);
-        handsFreeButton.setGravity(Gravity.CENTER);
-        handsFreeButton.setPadding(dp(20),dp(10),dp(20),dp(10));
-        handsFreeButton.setBackground(panel(Color.rgb(33,66,66),Color.rgb(116,164,151),24));
-        LinearLayout.LayoutParams handsFreeParams=new LinearLayout.LayoutParams(-2,-2);
-        handsFreeParams.setMargins(0,dp(8),0,0);
-        voice.addView(handsFreeButton,handsFreeParams);
+        handsFreeButton = text("♾  হ্যান্ডস-ফ্রি চালু করুন", 14, Color.WHITE, true);
+        support.addView(handsFreeButton);
         handsFreeButton.setOnClickListener(v -> toggleHandsFree());
-        content.addView(voice);
 
-        // Message composer
-        LinearLayout composer=new LinearLayout(this); composer.setGravity(Gravity.CENTER_VERTICAL);
-        composer.setPadding(dp(7),dp(5),dp(7),dp(5));
-        composer.setBackground(panel(Color.rgb(22,32,47),Color.rgb(93,117,128),28));
-        TextView bubble=text("●",22,Color.rgb(0,75,210),true); bubble.setGravity(Gravity.CENTER);
-        composer.addView(bubble,new LinearLayout.LayoutParams(dp(42),dp(48)));
-        input=new EditText(this); input.setSingleLine(false); input.setMinLines(1); input.setMaxLines(2);
-        input.setTextSize(16); input.setTextColor(Color.rgb(242,238,228)); input.setHintTextColor(Color.rgb(164,176,187));
-        input.setHint("সোনুর সঙ্গে কথা বলুন…"); input.setPadding(dp(8),dp(8),dp(6),dp(8));
-        input.setBackgroundColor(Color.TRANSPARENT); input.setImeOptions(EditorInfo.IME_ACTION_SEND);
-        composer.addView(input,new LinearLayout.LayoutParams(0,-2,1));
-        sendButton=new Button(this); sendButton.setText("➤ পাঠান"); sendButton.setTextSize(15); sendButton.setTextColor(Color.WHITE); sendButton.setAllCaps(false);
-        sendButton.setBackground(panel(Color.rgb(173,139,82),Color.rgb(224,196,139),25));
-        composer.addView(sendButton,new LinearLayout.LayoutParams(dp(105),dp(48)));
-        content.addView(composer);
-
-        // Four colorful shortcut tiles
-        LinearLayout row1=new LinearLayout(this); row1.setPadding(0,dp(10),0,dp(3));
-        Button chatAction=new Button(this); chatAction.setText("💬  চ্যাট করুন\n(লিখে বা বলে)"); style(chatAction,Color.rgb(48,82,99));
-        chatAction.setText("💬  চ্যাট করুন\n(লিখে বা বলে)");
-        row1.addView(chatAction,new LinearLayout.LayoutParams(-1,dp(72)));
-        content.addView(row1);
-        LinearLayout row2=new LinearLayout(this); row2.setPadding(0,dp(3),0,dp(10));
-        Button today=new Button(this); today.setText("▦  আজকের তথ্য\n(তারিখ, দিন ইত্যাদি)"); style(today,Color.rgb(53,105,91));
-        Button learn=new Button(this); learn.setText("💡  জ্ঞান ভান্ডার\n(প্রশ্নের উত্তর)"); style(learn,Color.rgb(126,91,62));
-        row2.addView(today,new LinearLayout.LayoutParams(0,dp(72),1));
-        LinearLayout.LayoutParams q4=new LinearLayout.LayoutParams(0,dp(72),1); q4.setMargins(dp(7),0,0,0); row2.addView(learn,q4);
-        content.addView(row2);
-        Button toolsAction = new Button(this);
-        toolsAction.setText("✦  সব স্মার্ট ফিচার এক জায়গায়");
-        style(toolsAction, Color.rgb(39,65,72));
-        toolsAction.setBackground(panel(Color.rgb(24,39,50),Color.rgb(174,145,91),20));
-        LinearLayout.LayoutParams toolsParams = new LinearLayout.LayoutParams(-1,dp(54));
-        toolsParams.setMargins(0,dp(2),0,dp(8));
-        content.addView(toolsAction,toolsParams);
-        toolsAction.setOnClickListener(v -> showFeatureHub());
-
-        // Keep the chat views initialized: appendChat() and renderHistory() require both.
-        LinearLayout chatPanel = new LinearLayout(this);
-        chatPanel.setOrientation(LinearLayout.VERTICAL);
-        chatPanel.setPadding(dp(12),dp(8),dp(12),dp(8));
-        chatPanel.setBackground(panel(Color.rgb(17,27,42),Color.rgb(78,101,111),20));
-        LinearLayout chatTitleRow = new LinearLayout(this);
-        chatTitleRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView chatHeading = text("কথোপকথন",17,Color.WHITE,true);
-        chatTitleRow.addView(chatHeading,new LinearLayout.LayoutParams(0,-2,1));
-        Button newChatButton = new Button(this);
-        newChatButton.setText("＋ নতুন চ্যাট");
-        newChatButton.setTextSize(12);
-        newChatButton.setTextColor(Color.WHITE);
-        newChatButton.setAllCaps(false);
-        newChatButton.setBackground(panel(Color.rgb(37,55,67),Color.rgb(116,143,139),18));
-        chatTitleRow.addView(newChatButton,new LinearLayout.LayoutParams(-2,dp(40)));
-        newChatButton.setOnClickListener(v -> resetConversation());
-        chatPanel.addView(chatTitleRow);
+        chat = text("", 16, Color.rgb(236, 234, 226), false);
         scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        chat = text("",16,Color.rgb(236,234,226),false);
-        chat.setPadding(dp(3),dp(6),dp(3),dp(6));
         scroll.addView(chat);
-        chatPanel.addView(scroll,new LinearLayout.LayoutParams(-1,dp(112)));
-
+        support.addView(scroll);
         liveActivityCard = new LinearLayout(this);
         liveActivityCard.setOrientation(LinearLayout.VERTICAL);
-        liveActivityCard.setPadding(dp(12),dp(9),dp(12),dp(9));
-        liveActivityCard.setBackground(panel(Color.rgb(25,47,57),Color.rgb(111,153,139),18));
-        LinearLayout activityTop = new LinearLayout(this);
-        activityTop.setGravity(Gravity.CENTER_VERTICAL);
-        TextView activityName = text("✦ SONU Live Activity",14,Color.WHITE,true);
-        activityTop.addView(activityName,new LinearLayout.LayoutParams(0,-2,1));
-        liveActivityPercent = text("প্রস্তুত",12,Color.rgb(201,184,145),true);
-        activityTop.addView(liveActivityPercent);
-        liveActivityCard.addView(activityTop);
-        liveActivityStage = text(liveStage,12,Color.rgb(220,224,218),false);
-        liveActivityCard.addView(liveActivityStage);
-        liveActivityBar = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        liveActivityPercent = text("প্রস্তুত", 12, Color.WHITE, true);
+        liveActivityStage = text(liveStage, 12, Color.WHITE, false);
+        liveActivityBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         liveActivityBar.setMax(100);
-        LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(-1,dp(6));
-        barParams.topMargin = dp(7);
-        liveActivityCard.addView(liveActivityBar,barParams);
-        TextView hint = text("বিস্তারিত অগ্রগতি দেখতে চাপ দিন  ›",10,Color.rgb(174,191,185),false);
-        liveActivityCard.addView(hint);
-        liveActivityCard.setVisibility(View.GONE);
+        liveActivityCard.addView(liveActivityPercent);
+        liveActivityCard.addView(liveActivityStage);
+        liveActivityCard.addView(liveActivityBar);
         liveActivityCard.setOnClickListener(v -> showLiveActivityDetails());
-        LinearLayout.LayoutParams activityParams = new LinearLayout.LayoutParams(-1,-2);
-        activityParams.topMargin = dp(8);
-        chatPanel.addView(liveActivityCard,activityParams);
+        support.addView(liveActivityCard);
+        root.addView(support, new FrameLayout.LayoutParams(1, 1, Gravity.BOTTOM | Gravity.RIGHT));
 
-        Button copyAnswerButton = new Button(this);
-        copyAnswerButton.setText("📋  সোনুর শেষ উত্তর কপি করুন");
-        copyAnswerButton.setTextSize(14);
-        copyAnswerButton.setTextColor(Color.WHITE);
-        copyAnswerButton.setAllCaps(false);
-        copyAnswerButton.setBackground(panel(Color.rgb(37,55,67),Color.rgb(116,143,139),20));
-        LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(-1,dp(46));
-        copyParams.setMargins(0,dp(6),0,0);
-        chatPanel.addView(copyAnswerButton,copyParams);
-        copyAnswerButton.setOnClickListener(v -> copyLatestAnswer());
-        chat.setOnLongClickListener(v -> {
-            copyText(chat.getText().toString(), "সম্পূর্ণ কথোপকথন");
-            return true;
-        });
-
-        LinearLayout.LayoutParams chatPanelParams = new LinearLayout.LayoutParams(-1,-2);
-        chatPanelParams.setMargins(0,dp(8),0,dp(8));
-        content.addView(chatPanel,chatPanelParams);
-
-        chatAction.setOnClickListener(v->input.requestFocus());
-        today.setOnClickListener(v->{input.setText("আজকের তারিখ ও দিন কী?");send();});
-        learn.setOnClickListener(v->showKnowledgeMenu());
-
-        page.addView(content); root.addView(page,new LinearLayout.LayoutParams(-1,0,1));
-
-        // Fixed bottom navigation, separate from scrolling content
-        LinearLayout nav=new LinearLayout(this); nav.setGravity(Gravity.CENTER);
-        nav.setPadding(dp(4),dp(4),dp(4),dp(5));
-        nav.setBackground(panel(Color.rgb(12,19,31),Color.rgb(50,100,255),24));
-        String[][] tabs={{"⌂","হোম"},{"✦","কথা"},{"▦","ফিচার"},{"◉","ভয়েস"},{"⚙","সেটিংস"}};
-        for(String[] tab:tabs){
-            LinearLayout cell=new LinearLayout(this); cell.setOrientation(LinearLayout.VERTICAL); cell.setGravity(Gravity.CENTER);
-            TextView icon=text(tab[0],24,tab[0].equals("★")?Color.rgb(255,190,35):Color.WHITE,true); icon.setGravity(Gravity.CENTER);
-            TextView label=text(tab[1],12,Color.rgb(225,233,255),true); label.setGravity(Gravity.CENTER);
-            cell.addView(icon); cell.addView(label);
-            cell.setOnClickListener(v -> {
-                switch (tab[1]) {
-                    case "হোম": page.smoothScrollTo(0,0); break;
-                    case "কথা": page.smoothScrollTo(0,chatPanel.getTop()); input.requestFocus(); break;
-                    case "ফিচার": showFeatureHub(); break;
-                    case "ভয়েস": listen(); break;
-                    case "সেটিংস": configureCloud(); break;
-                }
-            });
-            nav.addView(cell,new LinearLayout.LayoutParams(0,dp(58),1));
-        }
-        LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(-1,-2); np.setMargins(dp(8),dp(3),dp(8),dp(5));
-        root.addView(nav,np);
-
-        sendButton.setOnClickListener(v->send());
-        input.setOnEditorActionListener((v,action,event)->{if(action==EditorInfo.IME_ACTION_SEND){send();return true;}return false;});
         setContentView(root);
-        if(history.length()==0) appendChat("সোনু","নমস্কার! আমি সোনু। বাংলায় লিখুন অথবা মাইক্রোফোনে কথা বলুন।\\nপ্রথমে Termux-এ Local AI সার্ভার চালু রাখুন।");
-        else renderHistory();
+        if (history.length() == 0) {
+            appendChat("সোনু", "নমস্কার! আমি সোনু। লিখে বা মাইক্রোফোনে আপনার প্রশ্ন করুন।");
+        } else {
+            renderHistory();
+        }
+    }
+
+    private void showDirectAskDialog() {
+        EditText question = new EditText(this);
+        question.setTextColor(Color.WHITE);
+        question.setHintTextColor(Color.LTGRAY);
+        question.setHint("আপনার প্রশ্ন লিখুন…");
+        question.setMinLines(1);
+        question.setMaxLines(4);
+        question.setPadding(dp(14), dp(12), dp(14), dp(12));
+        question.setBackground(panel(Color.rgb(22, 38, 57), Color.rgb(70, 135, 150), 18));
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(8), dp(16), dp(4));
+        box.addView(question, new LinearLayout.LayoutParams(-1, -2));
+        TextView voiceAction = text("🎙  মাইক্রোফোনে প্রশ্ন করুন", 14, Color.rgb(112, 231, 211), true);
+        voiceAction.setGravity(Gravity.CENTER);
+        voiceAction.setPadding(dp(8), dp(14), dp(8), dp(8));
+        box.addView(voiceAction);
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
+                .setTitle("সরাসরি SONU-কে জিজ্ঞাসা করুন")
+                .setView(box)
+                .setPositiveButton("পাঠান", null)
+                .setNegativeButton("বন্ধ", null)
+                .create();
+        voiceAction.setOnClickListener(v -> {
+            dialog.dismiss();
+            listen();
+        });
+        dialog.setOnShowListener(ignored -> dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    String value = question.getText().toString().trim();
+                    if (value.isEmpty()) {
+                        question.setError("প্রশ্ন লিখুন");
+                        return;
+                    }
+                    input.setText(value);
+                    dialog.dismiss();
+                    send();
+                }));
+        dialog.show();
     }
 
     private void loadHistory() {
