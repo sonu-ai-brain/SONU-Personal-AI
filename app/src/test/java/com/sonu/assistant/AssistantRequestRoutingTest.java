@@ -20,6 +20,8 @@ public class AssistantRequestRoutingTest {
     @Test public void localKnowledgeIntentRecognizesNamedFilesAndLocalSources() {
         assertTrue(AssistantRequestRouting.isLocalKnowledgeOnlyIntent("00-READ-ME-FIRST.txt ফাইলের উত্তর দাও"));
         assertTrue(AssistantRequestRouting.isLocalKnowledgeOnlyIntent("আমার সংরক্ষিত জ্ঞান থেকে বলো"));
+        assertTrue(AssistantRequestRouting.isLocalKnowledgeOnlyIntent("আমার সংরক্ষিত ফাইল থেকে উত্তর দাও"));
+        assertTrue(AssistantRequestRouting.isLocalKnowledgeOnlyIntent("আমার বই থেকে বলো"));
         assertFalse(AssistantRequestRouting.isLocalKnowledgeOnlyIntent("আজকের আবহাওয়া কেমন?"));
     }
 
