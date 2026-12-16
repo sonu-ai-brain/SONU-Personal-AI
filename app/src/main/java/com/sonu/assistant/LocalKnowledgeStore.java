@@ -67,7 +67,7 @@ public final class LocalKnowledgeStore extends SQLiteOpenHelper {
         // This prevents similarly worded chunks from unrelated books from contaminating
         // a multi-part answer about one specific file.
         Matcher fileMatcher = Pattern.compile(
-                "(?i)([\\p{L}\\p{N}_-]+\\.(?:pdf|docx?|txt|md|html?))"
+                "(?i)([\\p{L}\\p{N}_-]+\\.(?:pdf|docx?|txt|md|html?|jpe?g|png))"
         ).matcher(rawQuery);
         String requestedFile = fileMatcher.find()
                 ? fileMatcher.group(1).toLowerCase(Locale.ROOT) : null;
