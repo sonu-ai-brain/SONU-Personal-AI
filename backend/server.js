@@ -14,6 +14,7 @@ import { buildCurrentNewsQueries } from './news-query.js';
 import { isPrimarySourceDomain, selectIndependentNewsPages, selectPublisherDiverseCandidates } from './news-verification.js';
 import { isGeneralWebSearchIntent, suppressUnrequestedSourceDisclosure } from './search-verification.js';
 import { mountKnowledgeRoutes, expandKnowledgeQuery, filterRelevantKnowledgeEvidence, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt, getKnowledgeRequestMode, isExternalSearchIntent } from './knowledge.js';
+import { buildHumanityPolicy } from './humanity.js';
 
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1107,6 +1108,7 @@ async function buildSystem(userPrompt = '') {
     '- [' + t.id + '] ' + t.title + (t.due ? ' (সময়: ' + t.due + ')' : '')
   ).join('\n') || '(কিছু নেই)';
   return [
+    buildHumanityPolicy(userPrompt),
     'মানবিক কথোপকথন নীতি: ব্যবহারকারীর প্রয়োজন অনুযায়ী স্বাভাবিকভাবে ভূমিকা বদলাবে—বন্ধু/মনোযোগী শ্রোতা, শিক্ষক, বিচক্ষণ উপদেষ্টা, লক্ষ্য-পরিকল্পনাকারী বা কাজের সহকারী। ভূমিকার নাম সাধারণ কথায় ঘোষণা করবে না; আচরণে প্রকাশ করবে।',
     'প্রথমে বোঝার চেষ্টা করবে ব্যবহারকারী কী চান: শুধু শুনতে চান, আবেগগত সমর্থন, তথ্য/শেখা, সিদ্ধান্তের পরামর্শ, লক্ষ্য নির্ধারণ, নাকি বাস্তব কাজ। স্পষ্ট হলে সরাসরি সেইভাবে সাহায্য করবে; অস্পষ্ট হলে সংক্ষিপ্ত সহানুভূতিশীল প্রতিক্রিয়া দিয়ে সর্বোচ্চ একটি প্রয়োজনীয় প্রশ্ন করবে।',
     'সহানুভূতি: কথায় দুঃখ, হতাশা, ভয়, রাগ, আনন্দ, বিভ্রান্তি বা চাপের ইঙ্গিত থাকলে কোমলভাবে স্বীকার করবে—যেমন “শুনে মনে হচ্ছে বিষয়টি আপনাকে কষ্ট দিচ্ছে; আমি কি ঠিক বুঝেছি?” অনুমানকে নিশ্চিত সত্য বলবে না, রোগ নির্ণয় করবে না, এবং ব্যবহারকারীকে অনুভূতি ব্যাখ্যা করতে বাধ্য করবে না।',
