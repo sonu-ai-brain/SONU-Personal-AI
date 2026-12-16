@@ -15,6 +15,7 @@ import { isPrimarySourceDomain, selectIndependentNewsPages, selectPublisherDiver
 import { isGeneralWebSearchIntent, suppressUnrequestedSourceDisclosure } from './search-verification.js';
 import { mountKnowledgeRoutes, expandKnowledgeQuery, filterRelevantKnowledgeEvidence, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt, getKnowledgeRequestMode, isExternalSearchIntent } from './knowledge.js';
 import { buildHumanityPolicy } from './humanity.js';
+import { hasTaskCreationConsent } from './goal-planning.js';
 
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1040,6 +1041,7 @@ async function runTool(name, input, userPrompt = '') {
       return removed.length ? 'মেমোরি মুছে দিয়েছি।' : 'মেমোরি পাওয়া যায়নি।';
     }
     case 'add_task': {
+      if (!hasTaskCreationConsent(userPrompt)) return 'পরিকল্পনাটি তৈরি করা হয়েছে, কিন্তু আপনার স্পষ্ট অনুমতি ছাড়া স্থায়ী কাজের তালিকায় যোগ করিনি। যোগ করতে বলুন: “কাজের তালিকায় যোগ করুন” বা “রিমাইন্ডার সেট করুন”।';
       const title = String(input?.title || '').trim().slice(0, 300);
       if (!title) return 'কাজের নাম খালি।';
       const task = { id: newId(), owner_id: SONU_OWNER_ID, title, due: input?.due ? String(input.due).slice(0, 200) : null, done: false };
