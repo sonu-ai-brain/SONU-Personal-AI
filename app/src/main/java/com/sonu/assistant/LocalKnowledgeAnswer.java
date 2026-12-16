@@ -82,10 +82,15 @@ final class LocalKnowledgeAnswer {
                 }
             }
 
-            String[] sentences = SENTENCE_SPLIT.split(content);
+            // Remove complete Q/A rows before sentence extraction. Splitting first
+            // can leave the question side ("আমার নাম কী?") behind as a false answer.
+            String sentenceSource = content.replaceAll(
+                    "(?m)^.*(?:→|➜|->|=>|＝|=).*$", " ");
+            String[] sentences = SENTENCE_SPLIT.split(sentenceSource);
             for (String rawSentence : sentences) {
                 String sentence = rawSentence.trim();
-                if (sentence.isEmpty() || ARROW.matcher(sentence).find()) continue;
+                if (sentence.isEmpty() || ARROW.matcher(sentence).find()
+                        || sentence.endsWith("?") || sentence.endsWith("؟")) continue;
                 Set<String> sentenceTokens = tokens(sentence, false);
                 if (sentenceTokens.containsAll(queryTokens)) {
                     exactSentences.putIfAbsent(normalize(sentence), sentence);
