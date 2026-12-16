@@ -237,11 +237,13 @@ async function extractFile(buffer, fileName, suppliedMime, getClient, model) {
 }
 
 export function normalizeKnowledgeSyncPage(rows, offset = 0, limit = 200) {
-  const safeRows = Array.isArray(rows) ? rows : [];
-  const chunks = safeRows.map((row) => {
+  if (!Array.isArray(rows)) throw new TypeError('Knowledge Sync rows must be an array.');
+  const chunks = rows.map((row, index) => {
     const related = row?.sonu_knowledge_sources;
     const source = Array.isArray(related) ? related[0] : related;
-    if (!source || source.status !== 'completed' || !row?.id || !row?.content) return null;
+    if (!source || source.status !== 'completed' || !row?.id || !String(row.content || '').trim()) {
+      throw new Error('Knowledge Sync page contains an incomplete chunk at row ' + index + '.');
+    }
     return {
       id: String(row.id),
       source_id: String(row.source_id || ''),
@@ -252,11 +254,11 @@ export function normalizeKnowledgeSyncPage(rows, offset = 0, limit = 200) {
       page_number: row.page_number == null ? null : Number(row.page_number),
       section_title: row.section_title ? String(row.section_title).slice(0, 300) : ''
     };
-  }).filter(Boolean);
+  });
   return {
     chunks,
-    nextOffset: Number(offset) + safeRows.length,
-    hasMore: safeRows.length === Number(limit)
+    nextOffset: Number(offset) + rows.length,
+    hasMore: rows.length === Number(limit)
   };
 }
 
