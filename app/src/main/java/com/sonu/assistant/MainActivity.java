@@ -2686,17 +2686,11 @@ public class MainActivity extends Activity {
     }
 
     private boolean isLocalKnowledgeOnlyIntent(String question) {
-        if (question == null) return false;
-        String q = question.toLowerCase(Locale.ROOT);
-        return q.matches("(?s).*(লোকাল\\s*(বেস|নলেজ|জ্ঞান)|local\\s*(knowledge|database|db)|knowledge\\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার|আমার\\s*(শেখানো|পড়ানো|পড়ানো)|বই\\s*থেকে|ফাইল\\s*থেকে|সংরক্ষিত\\s*(জ্ঞান|তথ্য)|শেখানো\\s*তথ্য).*")
-                || q.matches("(?s).*[\\p{L}\\p{N}_-]+\\.(pdf|docx?|txt|md|html?|jpe?g|png).*");
+        return AssistantRequestRouting.isLocalKnowledgeOnlyIntent(question);
     }
 
     private boolean isLocalOnlyIntent(String question) {
-        if (question == null) return false;
-        String q = question.toLowerCase(Locale.ROOT);
-        return isLocalKnowledgeOnlyIntent(question)
-                || q.matches("(?s).*(তোমার\\s*(নিজের\\s*)?(নলেজ|জ্ঞান)|নিজের\\s*জ্ঞান|তোমার\\s*জানা\\s*থেকে|offline|অফলাইনে).*");
+        return AssistantRequestRouting.isLocalOnlyIntent(question);
     }
 
     private boolean hasValidatedInternet() {
