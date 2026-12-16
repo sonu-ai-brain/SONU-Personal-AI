@@ -167,36 +167,57 @@ public final class LocalKnowledgeStore extends SQLiteOpenHelper {
                     JSONArray chunks = payload.optJSONArray("chunks");
                     if (chunks == null) throw new IllegalStateException("Cloud Sync-এ জ্ঞানের তালিকা নেই।");
 
+                    if (chunks.length() > PAGE_SIZE) {
+                        throw new IllegalStateException("Cloud Sync অসম্পূর্ণ: সার্ভার নির্ধারিত সীমার চেয়ে বেশি রেকর্ড পাঠিয়েছে।");
+                    }
+                    boolean more = payload.optBoolean("hasMore", false);
+                    if (!payload.has("hasMore") || !payload.has("nextOffset")) {
+                        throw new IllegalStateException("Cloud Sync অসম্পূর্ণ: পৃষ্ঠার অগ্রগতির তথ্য নেই।");
+                    }
+                    int expectedNextOffset = offset + chunks.length();
+                    int nextOffset = payload.optInt("nextOffset", -1);
+                    if (nextOffset != expectedNextOffset) {
+                        throw new IllegalStateException("Cloud Sync অসম্পূর্ণ: পৃষ্ঠার রেকর্ড সংখ্যা ও পরবর্তী অবস্থান মিলছে না।");
+                    }
+                    if (more && chunks.length() == 0) {
+                        throw new IllegalStateException("Cloud Sync অসম্পূর্ণ: পরবর্তী পৃষ্ঠা আছে, কিন্তু কোনো জ্ঞান-খণ্ড ফেরত আসেনি।");
+                    }
+
                     db.beginTransaction();
                     try {
                         for (int i = 0; i < chunks.length(); i++) {
                             JSONObject row = chunks.getJSONObject(i);
-                            if (row.optString("id").isEmpty() || row.optString("content").trim().isEmpty()) continue;
+                            String id = row.optString("id", "").trim();
+                            String sourceId = row.optString("source_id", "").trim();
+                            String sourceTitle = row.optString("source_title", "").trim();
+                            String content = row.optString("content", "");
+                            if (id.isEmpty() || sourceId.isEmpty() || sourceTitle.isEmpty() || content.trim().isEmpty()) {
+                                throw new IllegalStateException("Cloud Sync অসম্পূর্ণ: " + (i + 1) + " নম্বর রেকর্ডে আবশ্যক তথ্য নেই।");
+                            }
+                            if (!row.has("chunk_index") || row.isNull("chunk_index") || row.optInt("chunk_index", -1) < 0) {
+                                throw new IllegalStateException("Cloud Sync অসম্পূর্ণ: রেকর্ডের ক্রম যাচাই করা যায়নি।");
+                            }
                             ContentValues values = new ContentValues();
-                            values.put("id", row.getString("id"));
-                            values.put("source_id", row.optString("source_id", ""));
-                            values.put("source_title", row.optString("source_title", "অজানা বই"));
+                            values.put("id", id);
+                            values.put("source_id", sourceId);
+                            values.put("source_title", sourceTitle);
                             values.put("file_name", row.optString("file_name", ""));
-                            values.put("chunk_index", row.optInt("chunk_index", 0));
-                            values.put("content", row.getString("content"));
+                            values.put("chunk_index", row.optInt("chunk_index"));
+                            values.put("content", content);
                             if (row.isNull("page_number")) values.putNull("page_number");
                             else values.put("page_number", row.optInt("page_number"));
                             values.put("section_title", row.optString("section_title", ""));
                             values.put("updated_at", System.currentTimeMillis());
-                            db.insertWithOnConflict("knowledge_chunks_stage", null, values, SQLiteDatabase.CONFLICT_REPLACE);
+                            long inserted = db.insertWithOnConflict("knowledge_chunks_stage", null, values, SQLiteDatabase.CONFLICT_REPLACE);
+                            if (inserted == -1) {
+                                throw new IllegalStateException("Cloud Sync অসম্পূর্ণ: একটি জ্ঞান-খণ্ড সংরক্ষণ করা যায়নি।");
+                            }
                         }
                         db.setTransactionSuccessful();
                     } finally { db.endTransaction(); }
 
                     total += chunks.length();
-                    offset = payload.optInt("nextOffset", offset + chunks.length());
-                    boolean more = payload.optBoolean("hasMore", false);
-                    if (more && chunks.length() == 0) {
-                        throw new IllegalStateException("Cloud Sync অসম্পূর্ণ: পরবর্তী পৃষ্ঠা আছে, কিন্তু কোনো জ্ঞান-খণ্ড ফেরত আসেনি।");
-                    }
-                    if (more && offset <= total - chunks.length()) {
-                        throw new IllegalStateException("Cloud Sync অসম্পূর্ণ: পরবর্তী পৃষ্ঠার অবস্থান এগোয়নি।");
-                    }
+                    offset = nextOffset;
                     if (progress != null) progress.onProgress(total, !more, more ? "জ্ঞান সিঙ্ক হচ্ছে..." : "জ্ঞান যাচাই সম্পন্ন; Local Database আপডেট হচ্ছে...");
                     if (!more) break;
                 } finally { connection.disconnect(); }
