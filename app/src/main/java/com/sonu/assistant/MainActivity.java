@@ -1954,6 +1954,182 @@ public class MainActivity extends Activity {
         showFeatureHub();
     }
 
+
+    private interface CloudJsonCallback {
+        void onResult(JSONArray rows);
+    }
+
+    private void requestCloudArray(String path, String method, CloudJsonCallback callback) {
+        String base = prefs.getString("cloud_url", "").trim();
+        String key = prefs.getString("cloud_access_key", "");
+        if (base.isEmpty() || key.isEmpty()) {
+            new android.app.AlertDialog.Builder(this).setTitle("Cloud সংযোগ নেই")
+                    .setMessage("Memory ও Tasks দেখতে Cloud Backend URL এবং Access Key প্রয়োজন।")
+                    .setPositiveButton("AI সেটিংস", (d, w) -> configureCloud())
+                    .setNegativeButton("বন্ধ", null).show();
+            return;
+        }
+        if (status != null) status.setText("Cloud থেকে তথ্য আনা হচ্ছে…");
+        new Thread(() -> {
+            HttpURLConnection connection = null;
+            try {
+                URL url = new URL(base.replaceAll("/+$", "") + path);
+                connection = (HttpURLConnection) url.openConnection();
+                connection.setRequestMethod(method);
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(25000);
+                connection.setRequestProperty("x-access-key", key);
+                int code = connection.getResponseCode();
+                InputStream stream = code >= 200 && code < 300
+                        ? connection.getInputStream() : connection.getErrorStream();
+                StringBuilder raw = new StringBuilder();
+                if (stream != null) try (BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) raw.append(line);
+                }
+                if (code < 200 || code >= 300) {
+                    String message = "Cloud API ত্রুটি (HTTP " + code + ")";
+                    try { message = new JSONObject(raw.toString()).optString("error", message); }
+                    catch (Exception ignored) { }
+                    throw new Exception(message);
+                }
+                JSONArray rows = new JSONArray(raw.toString());
+                runOnUiThread(() -> {
+                    if (status != null) status.setText("Cloud তথ্য পাওয়া গেছে");
+                    callback.onResult(rows);
+                });
+            } catch (Exception error) {
+                String message = error.getMessage() == null ? "Cloud থেকে তথ্য আনা যায়নি।" : error.getMessage();
+                runOnUiThread(() -> {
+                    if (status != null) status.setText("Cloud request ব্যর্থ");
+                    new android.app.AlertDialog.Builder(this).setTitle("তথ্য পাওয়া যায়নি")
+                            .setMessage(message).setPositiveButton("ঠিক আছে", null).show();
+                });
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        }).start();
+    }
+
+    private void showSavedMemories() {
+        requestCloudArray("/api/memories", "GET", rows -> {
+            if (rows.length() == 0) {
+                new android.app.AlertDialog.Builder(this).setTitle("সংরক্ষিত Memory")
+                        .setMessage("এখনও কোনো Memory সংরক্ষিত নেই।")
+                        .setPositiveButton("বন্ধ", null).show();
+                return;
+            }
+            StringBuilder body = new StringBuilder();
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject item = rows.optJSONObject(i);
+                if (item == null) continue;
+                body.append(i + 1).append(". ").append(item.optString("fact", "তথ্য অনুপস্থিত"))
+                        .append("\n\n");
+            }
+            ScrollView view = new ScrollView(this);
+            TextView content = text(body.toString().trim(), 15, Color.WHITE, false);
+            content.setPadding(dp(16), dp(12), dp(16), dp(12));
+            content.setTextIsSelectable(true);
+            view.addView(content);
+            new android.app.AlertDialog.Builder(this).setTitle("সংরক্ষিত Memory (" + rows.length() + ")")
+                    .setView(view).setPositiveButton("বন্ধ", null).show();
+        });
+    }
+
+    private void showCloudTasks() {
+        requestCloudArray("/api/tasks", "GET", this::displayCloudTasks);
+    }
+
+    private void displayCloudTasks(JSONArray rows) {
+        if (rows.length() == 0) {
+            new android.app.AlertDialog.Builder(this).setTitle("Task তালিকা")
+                    .setMessage("এখনও কোনো Task নেই।").setPositiveButton("বন্ধ", null).show();
+            return;
+        }
+        ArrayList<JSONObject> tasks = new ArrayList<>();
+        ArrayList<String> labels = new ArrayList<>();
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject item = rows.optJSONObject(i);
+            if (item == null) continue;
+            tasks.add(item);
+            String due = item.optString("due", "");
+            labels.add((item.optBoolean("done", false) ? "✓ " : "○ ")
+                    + item.optString("title", "নামহীন Task")
+                    + (due.isEmpty() || "null".equals(due) ? "" : "\n   সময়: " + due));
+        }
+        new android.app.AlertDialog.Builder(this).setTitle("Task তালিকা (" + tasks.size() + ")")
+                .setItems(labels.toArray(new String[0]), (dialog, which) -> showCloudTaskActions(tasks.get(which)))
+                .setNegativeButton("বন্ধ", null).show();
+    }
+
+    private void showCloudTaskActions(JSONObject task) {
+        String id = task.optString("id", "");
+        String title = task.optString("title", "Task");
+        boolean done = task.optBoolean("done", false);
+        String[] actions = done
+                ? new String[]{"অসম্পন্ন হিসেবে চিহ্নিত করুন", "তালিকায় ফিরে যান"}
+                : new String[]{"সম্পন্ন হিসেবে চিহ্নিত করুন", "Task মুছুন", "তালিকায় ফিরে যান"};
+        new android.app.AlertDialog.Builder(this).setTitle(title).setItems(actions, (dialog, which) -> {
+            if (which == actions.length - 1) { showCloudTasks(); return; }
+            if (!done && which == 1) {
+                new android.app.AlertDialog.Builder(this).setTitle("Task মুছবেন?")
+                        .setMessage("“" + title + "” স্থায়ীভাবে মুছে যাবে।")
+                        .setNegativeButton("বাতিল", null)
+                        .setPositiveButton("মুছুন", (d, w) -> mutateCloudTask("/api/tasks/" + Uri.encode(id), "DELETE", title))
+                        .show();
+            } else {
+                new android.app.AlertDialog.Builder(this).setTitle("Task আপডেট")
+                        .setMessage(done ? "এই Task আবার অসম্পন্ন হবে।" : "এই Task সম্পন্ন হয়েছে বলে চিহ্নিত হবে।")
+                        .setNegativeButton("বাতিল", null)
+                        .setPositiveButton("নিশ্চিত করুন", (d, w) -> mutateCloudTask(
+                                "/api/tasks/" + Uri.encode(id) + "/toggle", "POST", title))
+                        .show();
+            }
+        }).setNegativeButton("বন্ধ", null).show();
+    }
+
+    private void mutateCloudTask(String path, String method, String title) {
+        String base = prefs.getString("cloud_url", "").trim();
+        String key = prefs.getString("cloud_access_key", "");
+        if (base.isEmpty() || key.isEmpty()) return;
+        new Thread(() -> {
+            HttpURLConnection connection = null;
+            try {
+                connection = (HttpURLConnection) new URL(base.replaceAll("/+$", "") + path).openConnection();
+                connection.setRequestMethod(method);
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(25000);
+                connection.setRequestProperty("x-access-key", key);
+                if ("POST".equals(method)) {
+                    connection.setDoOutput(true);
+                    connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                    try (OutputStream output = connection.getOutputStream()) { output.write("{}".getBytes(StandardCharsets.UTF_8)); }
+                }
+                int code = connection.getResponseCode();
+                InputStream stream = code >= 200 && code < 300 ? connection.getInputStream() : connection.getErrorStream();
+                StringBuilder raw = new StringBuilder();
+                if (stream != null) try (BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                    String line; while ((line = reader.readLine()) != null) raw.append(line);
+                }
+                if (code < 200 || code >= 300) {
+                    String message = "HTTP " + code;
+                    try { message = new JSONObject(raw.toString()).optString("error", message); } catch (Exception ignored) { }
+                    throw new Exception(message);
+                }
+                runOnUiThread(() -> {
+                    Toast.makeText(this, "Task আপডেট হয়েছে: " + title, Toast.LENGTH_LONG).show();
+                    showCloudTasks();
+                });
+            } catch (Exception error) {
+                String message = error.getMessage() == null ? "Task আপডেট হয়নি।" : error.getMessage();
+                runOnUiThread(() -> new android.app.AlertDialog.Builder(this).setTitle("Task আপডেট ব্যর্থ")
+                        .setMessage(message).setPositiveButton("ঠিক আছে", null).show());
+            } finally { if (connection != null) connection.disconnect(); }
+        }).start();
+    }
+
     private void showFeatureHub() {
         final String[] sections = {
                 "📚  Knowledge Base",
@@ -1980,16 +2156,12 @@ public class MainActivity extends Activity {
             case 1:
                 new android.app.AlertDialog.Builder(this)
                         .setTitle("Memory ও Tasks")
-                        .setItems(new String[]{"SONU-র সংরক্ষিত Memory সম্পর্কে জিজ্ঞাসা",
-                                "নতুন Task যোগ করুন", "Task তালিকা দেখুন", "Task সম্পন্ন করুন"},
+                        .setItems(new String[]{"সংরক্ষিত Memory দেখুন",
+                                "নতুন Task যোগ করুন", "Task তালিকা দেখুন"},
                                 (d, which) -> {
-                                    String[] prompts = {
-                                            "আমার সম্পর্কে কী কী তথ্য মনে রেখেছ? সংরক্ষিত Memory দেখাও।",
-                                            "আমার জন্য একটি নতুন Task যোগ করতে চাই। আগে বিস্তারিত জিজ্ঞাসা করো।",
-                                            "আমার বর্তমান Task তালিকা দেখাও।",
-                                            "আমার Task সম্পন্ন করতে চাই। কোন Taskটি সম্পন্ন করব তা জিজ্ঞাসা করো।"
-                                    };
-                                    openAskWithPrompt(prompts[which]);
+                                    if (which == 0) showSavedMemories();
+                                    else if (which == 1) openAskWithPrompt("আমার জন্য একটি নতুন Task যোগ করতে চাই। আগে কাজের নাম ও সময় জিজ্ঞাসা করো; আমার স্পষ্ট সম্মতি ছাড়া সংরক্ষণ করবে না।");
+                                    else showCloudTasks();
                                 })
                         .setNegativeButton("পেছনে", (d, w) -> showFeatureHub())
                         .show();
