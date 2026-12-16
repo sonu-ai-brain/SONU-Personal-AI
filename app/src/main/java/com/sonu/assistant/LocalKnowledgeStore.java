@@ -85,10 +85,9 @@ public final class LocalKnowledgeStore extends SQLiteOpenHelper {
 
         if (requestedFile != null) {
             // Exact-file intent is strict: never silently substitute another document.
-            where.append("(lower(file_name) LIKE ? OR lower(source_title) LIKE ?)");
-            String pattern = "%" + requestedFile + "%";
-            args.add(pattern);
-            args.add(pattern);
+            where.append("(lower(file_name) = ? OR lower(source_title) = ?)");
+            args.add(requestedFile);
+            args.add(requestedFile);
         } else {
             for (String term : terms) {
                 String pattern = "%" + term + "%";
@@ -192,8 +191,14 @@ public final class LocalKnowledgeStore extends SQLiteOpenHelper {
                     total += chunks.length();
                     offset = payload.optInt("nextOffset", offset + chunks.length());
                     boolean more = payload.optBoolean("hasMore", false);
+                    if (more && chunks.length() == 0) {
+                        throw new IllegalStateException("Cloud Sync অসম্পূর্ণ: পরবর্তী পৃষ্ঠা আছে, কিন্তু কোনো জ্ঞান-খণ্ড ফেরত আসেনি।");
+                    }
+                    if (more && offset <= total - chunks.length()) {
+                        throw new IllegalStateException("Cloud Sync অসম্পূর্ণ: পরবর্তী পৃষ্ঠার অবস্থান এগোয়নি।");
+                    }
                     if (progress != null) progress.onProgress(total, !more, more ? "জ্ঞান সিঙ্ক হচ্ছে..." : "জ্ঞান যাচাই সম্পন্ন; Local Database আপডেট হচ্ছে...");
-                    if (!more || chunks.length() == 0) break;
+                    if (!more) break;
                 } finally { connection.disconnect(); }
             }
 
