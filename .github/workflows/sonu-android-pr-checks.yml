@@ -1,15 +1,20 @@
-name: SONU Android PR checks
+name: SONU Android PR and Release checks
 
 on:
   push:
-    branches: [ "fix/handsfree-recognizer-restart", "feature/sonu-knowledge-study-assistant", "feature/sonu-live-activity", "fix/stable-device-apk-signing-20261216" ]
+    branches:
+      - "feature/sonu-release-apk-20261216"
     paths:
       - "app/**"
       - "*.gradle"
       - "gradle.properties"
       - ".github/workflows/sonu-android-pr-checks.yml"
   pull_request:
-    branches: [ "main", "feature/sonu-knowledge-study-assistant", "fix/local-kb-retrieval-20261216", "fix/stable-device-apk-signing-20261216" ]
+    branches:
+      - "main"
+      - "feature/sonu-knowledge-study-assistant"
+      - "fix/local-kb-retrieval-20261216"
+      - "fix/stable-device-apk-signing-20261216"
     paths:
       - "app/**"
       - "*.gradle"
@@ -48,10 +53,10 @@ jobs:
       - name: Run Android lint
         run: gradle --no-daemon lintDebug
 
-      # A debug keystore is generated afresh on hosted runners. Never publish
-      # that APK as an installable update: require the user's stable key.
+      # Never use a runner-generated debug key for an update APK.
       - name: Restore stable SONU signing key
         id: signing
+        if: github.event_name != 'pull_request'
         shell: bash
         env:
           SONU_KEYSTORE_BASE64: ${{ secrets.SONU_KEYSTORE_BASE64 }}
@@ -59,33 +64,39 @@ jobs:
           SONU_KEY_ALIAS: ${{ secrets.SONU_KEY_ALIAS }}
           SONU_KEY_PASSWORD: ${{ secrets.SONU_KEY_PASSWORD }}
         run: |
-          if [[ -z "$SONU_KEYSTORE_BASE64" && -z "$SONU_KEYSTORE_PASSWORD" && -z "$SONU_KEY_ALIAS" && -z "$SONU_KEY_PASSWORD" ]]; then
-            echo "available=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Stable signing secrets are not configured; APK packaging is skipped."
-            exit 0
-          fi
           if [[ -z "$SONU_KEYSTORE_BASE64" || -z "$SONU_KEYSTORE_PASSWORD" || -z "$SONU_KEY_ALIAS" ]]; then
-            echo "::error::Configure SONU_KEYSTORE_BASE64, SONU_KEYSTORE_PASSWORD, and SONU_KEY_ALIAS together."
+            echo "::error::Stable SONU signing secrets are required. Configure SONU_KEYSTORE_BASE64, SONU_KEYSTORE_PASSWORD, and SONU_KEY_ALIAS."
             exit 1
           fi
           echo "$SONU_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/sonu-release-key.jks"
           test -s "$RUNNER_TEMP/sonu-release-key.jks"
+          keytool -list -keystore "$RUNNER_TEMP/sonu-release-key.jks" -storepass "$SONU_KEYSTORE_PASSWORD" -alias "$SONU_KEY_ALIAS" >/dev/null
           echo "available=true" >> "$GITHUB_OUTPUT"
 
-      - name: Build stable-signed device-test APK
+      - name: Build stable-signed SONU Release APK
         if: steps.signing.outputs.available == 'true'
         env:
           SONU_KEYSTORE_FILE: ${{ runner.temp }}/sonu-release-key.jks
           SONU_KEYSTORE_PASSWORD: ${{ secrets.SONU_KEYSTORE_PASSWORD }}
           SONU_KEY_ALIAS: ${{ secrets.SONU_KEY_ALIAS }}
           SONU_KEY_PASSWORD: ${{ secrets.SONU_KEY_PASSWORD }}
-        run: gradle --no-daemon assembleDebug
+        run: gradle --no-daemon assembleRelease
 
-      - name: Upload stable-signed device-test APK
+      - name: Verify package identity, version, and APK signature
+        if: steps.signing.outputs.available == 'true'
+        shell: bash
+        run: |
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          BADGING="$( "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" )"
+          echo "$BADGING" | grep -F "package: name='com.sonu.assistant' versionCode='11' versionName='2.1'"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
+
+      - name: Upload stable-signed SONU Release APK
         if: steps.signing.outputs.available == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: SONU-device-test-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: SONU-release-APK
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 14
