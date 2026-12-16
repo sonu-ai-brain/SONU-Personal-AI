@@ -11,7 +11,7 @@ export function isGeneralWebSearchIntent(prompt) {
  // Ordinary factual questions use SONU's configured AI. Search only when the
  // user explicitly asks for online research or the answer must be current.
  const explicitSearch = /ওয়েবে\s*(?:সার্চ|খুঁজে)|ওয়েবে\s*(?:সার্চ|খুঁজে)|ইন্টারনেটে\s*(?:সার্চ|খুঁজে)|লাইভ\s*সার্চ|সার্চ\s*করে\s*(?:দাও|দিন|দেখ)|অনলাইনে\s*(?:খুঁজে|সার্চ)|search\s+(?:the\s+)?web|search\s+online|look\s+up\s+online|on\s+the\s+internet/i.test(text);
- const freshness = /সাম্প্রতিক|সর্বশেষ|আজকের|আজকে|এখনকার|বর্তমান|বর্তমানে|এই মুহূর্তে|লাইভ|খবর|সংবাদ|নতুন আপডেট|latest|recent|current|today|tonight|breaking news|live update|right now|this week|this month/i.test(text);
+ const freshness = /সাম্প্রতিক|সর্বশেষ|আজকের|আজকে|এখনকার|বর্তমান|বর্তমানে|এই মুহূর্তে|লাইভ|খবর|সংবাদ|নতুন আপডেট|আবহাওয়া|আবহাওয়া|weather|forecast|latest|recent|current|today|tonight|breaking news|live update|right now|this week|this month/i.test(text);
  return explicitSearch || freshness;
 }
 export function shouldExposeSearchSources(prompt) {
