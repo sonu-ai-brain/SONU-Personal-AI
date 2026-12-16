@@ -71,13 +71,13 @@ final class LocalKnowledgeAnswer {
                 Set<String> leftTokens = tokens(left, false);
                 Set<String> matched = intersection(queryTokens, leftTokens);
                 if (!matched.isEmpty()) {
-                    String labelKey = joined(tokens(left, true));
-                    if (labelKey.isEmpty()) labelKey = normalize(left);
                     String label = left.replaceAll("^[\\s\\-•*০-৯0-9.)]+", "")
                             .replaceAll("[?؟:]+$", "").trim()
                             .replaceFirst("^আমার\\s+", "")
                             .replaceFirst("\\s+(কী|কি)$", "")
                             .trim();
+                    String labelKey = normalize(label);
+                    if (labelKey.isEmpty()) labelKey = normalize(left);
                     qaCandidates.add(new QaCandidate(labelKey, label, right, matched));
                 }
             }
