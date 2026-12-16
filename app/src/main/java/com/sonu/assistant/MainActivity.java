@@ -288,10 +288,18 @@ public class MainActivity extends Activity {
     }
 
     private void showDirectAskDialog() {
+        showDirectAskDialog("");
+    }
+
+    private void showDirectAskDialog(String initialText) {
         EditText question = new EditText(this);
         question.setTextColor(Color.WHITE);
         question.setHintTextColor(Color.LTGRAY);
         question.setHint("আপনার প্রশ্ন লিখুন…");
+        if (initialText != null && !initialText.trim().isEmpty()) {
+            question.setText(initialText);
+            question.setSelection(question.getText().length());
+        }
         question.setMinLines(1);
         question.setMaxLines(4);
         question.setPadding(dp(14), dp(12), dp(14), dp(12));
@@ -2048,8 +2056,7 @@ public class MainActivity extends Activity {
     }
 
     private void openAskWithPrompt(String prompt) {
-        if (input != null) input.setText(prompt);
-        showDirectAskDialog();
+        showDirectAskDialog(prompt);
     }
 
     private void showConversationHistory() {
