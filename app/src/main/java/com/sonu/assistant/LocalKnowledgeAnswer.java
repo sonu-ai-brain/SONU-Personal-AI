@@ -3,7 +3,6 @@ package com.sonu.assistant;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -122,10 +121,8 @@ final class LocalKnowledgeAnswer {
         if (!fullMatches.isEmpty()) {
             selected.addAll(fullMatches);
         } else {
-            List<QaCandidate> ordered = new ArrayList<>(candidates);
-            ordered.sort(Comparator.comparingInt((QaCandidate c) -> c.matched.size()).reversed());
             Set<String> covered = new LinkedHashSet<>();
-            for (QaCandidate candidate : ordered) {
+            for (QaCandidate candidate : candidates) {
                 Set<String> adds = new LinkedHashSet<>(candidate.matched);
                 adds.removeAll(covered);
                 if (!adds.isEmpty()) {
