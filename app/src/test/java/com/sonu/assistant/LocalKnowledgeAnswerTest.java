@@ -58,4 +58,12 @@ public class LocalKnowledgeAnswerTest {
                 "বই: 00-READ-ME-FIRST (00-READ-ME-FIRST.txt)\n- পানির রাসায়নিক সংকেত কী? → H2O");
         assertEquals("H2O", LocalKnowledgeAnswer.answer("পানির রাসায়নিক সংকেত কী?", hits));
     }
+
+    @Test public void extractsWaterFormulaAcrossBengaliSynonyms() {
+        List<String> hits = Arrays.asList(
+                "বই: 00-READ-ME-FIRST (00-READ-ME-FIRST.txt)\\n- পানির রাসায়নিক সংকেত কী? → H2O");
+        assertEquals("H2O", LocalKnowledgeAnswer.answer(
+                "00-READ-ME-FIRST.txt ফাইলে জলের রাসায়নিক সংকেত কী?", hits));
+    }
+
 }
