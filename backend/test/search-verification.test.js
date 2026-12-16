@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {isGeneralWebSearchIntent,shouldExposeSearchSources,selectIndependentSearchPages,buildGeneralSearchAudit,suppressUnrequestedSourceDisclosure} from '../search-verification.js';
 const longText=s=>(s+' ').repeat(45);
-test('Bengali song singer question routes to general web search',()=>{assert.equal(isGeneralWebSearchIntent('এ দিল হিন্দুস্থান এই গানটিতে কে কণ্ঠ দিয়েছেন?'),true);});
-test('general factual questions route without requiring latest or search keywords',()=>{for(const q of ['ভারতের রাজধানী কী?','পৃথিবীর সবচেয়ে বড় মহাসাগর কোনটি?','এ দিল হিন্দুস্থান গানটির গায়ক কে?','Who sang this song?','Who directed this film?'])assert.equal(isGeneralWebSearchIntent(q),true,q);});
+test('ordinary factual questions do not trigger an unrequested web search',()=>{for(const q of ['ভারতের রাজধানী কী?','পৃথিবীর সবচেয়ে বড় মহাসাগর কোনটি?','এ দিল হিন্দুস্থান গানটির গায়ক কে?','Who sang this song?','Who directed this film?'])assert.equal(isGeneralWebSearchIntent(q),false,q);});
+test('explicit online research and freshness requests route to web search',()=>{for(const q of ['এই গানটির গায়ক কে? ওয়েবে সার্চ করে দাও','ইন্টারনেটে খুঁজে দেখো','Search the web for the latest official update','আজ আবহাওয়া কেমন?','বর্তমান খবর কী?'])assert.equal(isGeneralWebSearchIntent(q),true,q);});
 test('Knowledge Base and explicit no-search prompts remain isolated',()=>{assert.equal(isGeneralWebSearchIntent('আমার Knowledge Base ফাইলে কে গান গেয়েছেন?'),false);assert.equal(isGeneralWebSearchIntent('এই গানটির গায়ক কে? কোনো সার্চ করবে না'),false);assert.equal(isGeneralWebSearchIntent('Who sang this song? Do not search'),false);});
 test('ordinary chat and creative requests are not routed to web search',()=>{for(const q of ['তুমি কি বাংলা বলতে পারো?','আমাকে একটি সুন্দর গান লিখে দাও','তুমি কে?'])assert.equal(isGeneralWebSearchIntent(q),false,q);});
 test('weather questions are routed for fresh factual lookup',()=>{assert.equal(isGeneralWebSearchIntent('আজ আবহাওয়া কেমন?'),true);});
@@ -15,6 +15,8 @@ test('audit keeps source evidence internally and respects disclosure intent',()=
 test('production chat wiring routes general factual prompts and keeps source metadata out of normal chat events',()=>{
  const server=readFileSync(new URL('../server.js',import.meta.url),'utf8');
  assert.match(server,/isGeneralWebSearchIntent\(lastUserPrompt\)/);
+ assert.match(server,/const shouldRunWebSearch = shouldSearchExternal;/);
+ assert.doesNotMatch(server,/isStudyIntent\(lastUserPrompt\)\s*&&/);
  assert.match(server,/উৎস চাইলে দাবির পাশে উৎসের নাম/);
  assert.match(server,/না চাইলে এসব দেখাবে না/);
  assert.match(server,/send\(\{\s*type:\s*'text',\s*text:\s*answer\s*\}\)/);

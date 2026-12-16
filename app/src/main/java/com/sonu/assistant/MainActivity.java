@@ -594,8 +594,8 @@ public class MainActivity extends Activity {
                     connection.setReadTimeout(3000);
                     int code = connection.getResponseCode();
                     if (code >= 200 && code < 300) {
-                        result = cloud.isEmpty() ? "Local AI প্রস্তুত" :
-                                result + " • Local AI-ও প্রস্তুত";
+                        result = cloud.isEmpty() ? "Local AI সার্ভার চালু" :
+                                result + " • Local AI সার্ভারও চালু";
                     } else if (result == null) {
                         result = "Local AI HTTP " + code;
                     }
@@ -2839,7 +2839,17 @@ public class MainActivity extends Activity {
 
                 StringBuilder knowledge = new StringBuilder("\n\nSONU LOCAL KNOWLEDGE MEMORY:\n");
                 if (!knowledgeHits.isEmpty()) {
-                    for (String hit : knowledgeHits) knowledge.append("\n---\n").append(hit);
+                    int knowledgeBudget = 2600;
+                    for (String hit : knowledgeHits) {
+                        if (knowledgeBudget <= 0) break;
+                        String excerpt = hit == null ? "" : hit.trim();
+                        if (excerpt.length() > 650) excerpt = excerpt.substring(0, 650);
+                        if (excerpt.length() > knowledgeBudget) excerpt = excerpt.substring(0, knowledgeBudget);
+                        if (!excerpt.isEmpty()) {
+                            knowledge.append("\n---\n").append(excerpt);
+                            knowledgeBudget -= excerpt.length();
+                        }
+                    }
                 } else {
                     knowledge.append("এই প্রশ্নের সঙ্গে মেলে এমন কোনো সংরক্ষিত অংশ পাওয়া যায়নি।");
                 }
@@ -2870,8 +2880,21 @@ public class MainActivity extends Activity {
             system.put("role", "system");
             system.put("content", systemPrompt);
             messages.put(system);
-            for (int i = 0; i < conversation.length(); i++) {
-                messages.put(conversation.getJSONObject(i));
+            // The phone's Local model runs with a small context window.
+            // Keep recent conversational continuity without sending the full
+            // saved chat history into every inference request.
+            int firstLocalMessage = Math.max(0, conversation.length() - 4);
+            for (int i = firstLocalMessage; i < conversation.length(); i++) {
+                JSONObject original = conversation.getJSONObject(i);
+                JSONObject compact = new JSONObject();
+                compact.put("role", original.optString("role", "user"));
+                String content = original.optString("content", "");
+                int contentLimit = (i == conversation.length() - 1) ? 1200 : 700;
+                if (content.length() > contentLimit) {
+                    content = content.substring(content.length() - contentLimit);
+                }
+                compact.put("content", content);
+                messages.put(compact);
             }
 
             JSONObject body = new JSONObject();

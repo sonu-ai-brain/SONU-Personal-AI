@@ -1136,7 +1136,7 @@ async function buildSystem(userPrompt = '') {
     'প্রশ্নের সরাসরি উত্তর আগে দেবে। অপ্রয়োজনীয় ভূমিকা, অসংলগ্ন বা অসম্পূর্ণ বাক্য এবং একই কথা বারবার বলবে না।',
     'ভয়েস ও লিখিত উত্তরে ব্যবহারকারীর ব্যবহৃত বা নির্বাচিত ভাষা অনুসরণ করবে; অপ্রয়োজনীয় বিরামচিহ্ন বা URL মুখে পড়ে শোনাবে না। ব্যবহারকারী স্পষ্টভাবে উৎস বা লিংক চাইলে তা লেখায় দেখাবে.',
     'ব্যবহারকারী পড়াশোনা, বাংলা সাহিত্য, কর্মশিক্ষা (Work Education), পাঠ্যবই, ব্যাকরণ, কবিতা, গল্প, উপন্যাস, লেখক বা কোনো শিক্ষাবিষয়ক প্রশ্ন করলে তাকে শিক্ষার্থী হিসেবে সাহায্য করবে। প্রশ্নের উত্তর, সহজ ব্যাখ্যা, উদাহরণ, সংক্ষিপ্ত নোট, গুরুত্বপূর্ণ প্রশ্নোত্তর এবং প্রয়োজনে ধাপে ধাপে শেখাবে।',
-    'পড়াশোনার প্রশ্নে search_web ব্যবহার করবে। প্রশ্নের নির্দিষ্ট বিষয়, উদ্ধৃত রচনার নাম ও লেখকের নাম ধরে লক্ষ্যভিত্তিক সার্চ করবে; Google News-কে পাঠ্যবই বা শিক্ষাসূত্র হিসেবে ব্যবহার করবে না। বাংলা সাহিত্যে মূল রচনা/প্রাথমিক পাঠ, Wikisource, বিশ্বভারতী, Sahitya Akademi ও Banglapedia; শিক্ষাবিষয়ে সরকারি শিক্ষাবোর্ড, শিক্ষা দপ্তর, NCERT ও বিশ্ববিদ্যালয়কে অগ্রাধিকার দেবে.',
+    'পড়াশোনা বা সাধারণ জ্ঞানের প্রশ্নে নিজে থেকে ওয়েব সার্চ শুরু করবে না। ব্যবহারকারী স্পষ্টভাবে ওয়েব/ইন্টারনেটে খুঁজতে বললে অথবা প্রশ্নে সাম্প্রতিক/বর্তমান তথ্য চাইলে search_web ব্যবহার করবে। Knowledge Base-only প্রশ্নে বাইরের সার্চ করবে না। সার্চ অনুমোদিত হলে বাংলা সাহিত্য ও শিক্ষাবিষয়ে প্রাথমিক/সরকারি উৎসকে অগ্রাধিকার দেবে.',
     'বাংলা সাহিত্য বিষয়ে লেখক, রচনার নাম, প্রকাশকাল, চরিত্র, কাহিনি, উদ্ধৃতি ও সাহিত্য-ইতিহাস যাচাই করবে। মূল রচনা বা নির্ভরযোগ্য গ্রন্থ/প্রাতিষ্ঠানিক উৎস না পেলে উদ্ধৃতি বা তথ্য বানাবে না; ব্যাখ্যা ও তথ্যকে আলাদা করবে।',
     'Study Mode-এ HTTP 200 বা সার্চ রেজাল্ট পাওয়া প্রাসঙ্গিকতার প্রমাণ নয়। মূল পৃষ্ঠার শিরোনাম ও লেখার সঙ্গে ব্যবহারকারীর নির্দিষ্ট বিষয় মিলিয়ে দেখবে; বিষয় না মিললে বাদ দেবে।',
     'ওয়েব অনুসন্ধান থেকে দেওয়া প্রতিটি পাঠযোগ্য পৃষ্ঠা প্রথমে কেবল প্রার্থী উৎস। সব পৃষ্ঠা প্রাসঙ্গিক ধরে নেবে না; মূল পৃষ্ঠার ভাষা শনাক্ত/বোঝার চেষ্টা করবে, প্রয়োজনে অর্থ অনুবাদ করে প্রশ্নের বিষয়, ব্যক্তি, রচনা, স্থান ও দাবির সঙ্গে তুলনা করবে। অর্থগতভাবে সম্পর্কহীন পৃষ্ঠা বাদ দেবে এবং কেবল যাচাইকৃত প্রাসঙ্গিক পৃষ্ঠা থেকেই তথ্য উদ্ধৃত করবে.',
@@ -1889,7 +1889,14 @@ app.post('/api/chat', auth, async (req, res) => {
   const send = event => { if (!res.writableEnded) res.write('data: ' + JSON.stringify(event) + '\n\n'); };
   const activity = (stage, progress, detail) => send({ type: 'activity', stage, progress, detail });
   let disconnected = false;
-  res.on('close', () => { disconnected = true; });
+  // Keep the SSE stream alive while Gemini or a search provider is working.
+  // Comment frames are ignored by the Android event parser but prevent idle
+  // intermediaries from silently aborting a long-running response.
+  const heartbeat = setInterval(() => {
+    if (!res.writableEnded && !disconnected) res.write(': sonu-keep-alive\\n\\n');
+  }, 15000);
+  heartbeat.unref?.();
+  res.on('close', () => { disconnected = true; clearInterval(heartbeat); });
   try {
     activity('অনুরোধ গ্রহণ করা হয়েছে', 5, 'SONU আপনার বার্তা গ্রহণ করেছে।');
     activity('প্রাসঙ্গিক তথ্য যাচাই হচ্ছে', 20, 'Knowledge Base ও অনুরোধের ধরন যাচাই করা হচ্ছে।');
@@ -2013,7 +2020,7 @@ app.post('/api/chat', auth, async (req, res) => {
           console.warn('[SONU-CHAT] knowledge_preflight_failed', JSON.stringify({ requestId, error: String(error?.message || error).slice(0, 180) }));
         }
       }
-      const shouldRunWebSearch = shouldSearchExternal || (isStudyIntent(lastUserPrompt) && !knowledgeOnly);
+      const shouldRunWebSearch = shouldSearchExternal;
       if (!inventoryIntent && shouldRunWebSearch && (!knowledgeEvidence.length || mixedResearch || shouldSearchExternal)) {
         let studyQueries;
         try { studyQueries = await buildMultilingualStudyQueries(gemini, lastUserPrompt, requestId); }
@@ -2095,6 +2102,7 @@ app.post('/api/chat', auth, async (req, res) => {
     else if ([408, 500, 502, 503, 504].includes(status)) message = 'Gemini সার্ভার সাময়িকভাবে ব্যস্ত বা অনুপলব্ধ। স্বয়ংক্রিয়ভাবে কয়েকবার চেষ্টা করার পরও উত্তর পাওয়া যায়নি। কিছুক্ষণ পরে আবার চেষ্টা করুন।';
     send({ type: 'error', message });
   }
+  clearInterval(heartbeat);
   if (!res.writableEnded) res.end();
   console.log('[SONU-CHAT] request_finished', JSON.stringify({ requestId, disconnected, ms: Date.now() - requestStartedAt }));
 });

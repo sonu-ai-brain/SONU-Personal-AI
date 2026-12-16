@@ -24,6 +24,16 @@ public class LocalGeneralKnowledgeAnswerTest {
                 LocalGeneralKnowledgeAnswer.answer("সূর্যাস্ত কোন দিকে হয়?"));
     }
 
+    @Test public void answersWestBengalCapitalInBengali() {
+        assertEquals("পশ্চিমবঙ্গের রাজধানী কলকাতা।",
+                LocalGeneralKnowledgeAnswer.answer("পশ্চিমবঙ্গের রাজধানীর নাম কী?"));
+    }
+
+    @Test public void answersKolkataStateQuestionInBengali() {
+        assertEquals("কলকাতা ভারতের পশ্চিমবঙ্গ রাজ্যের রাজধানী।",
+                LocalGeneralKnowledgeAnswer.answer("কলকাতা কোন রাজ্যের রাজধানী?"));
+    }
+
     @Test public void unknownQuestionFallsThroughToLocalModel() {
         assertNull(LocalGeneralKnowledgeAnswer.answer("বাংলাদেশের রাজধানী কী?"));
     }

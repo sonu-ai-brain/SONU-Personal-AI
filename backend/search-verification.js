@@ -8,7 +8,11 @@ export function isGeneralWebSearchIntent(prompt) {
  const text=String(prompt||'').trim();
  if(!text||KNOWLEDGE_CONTEXT.test(text)||NO_SEARCH.test(text)||ASSISTANT_CHAT.test(text)) return false;
  if(CREATIVE_REQUEST.test(text)) return false;
- return QUESTION.test(text);
+ // Ordinary factual questions use SONU's configured AI. Search only when the
+ // user explicitly asks for online research or the answer must be current.
+ const explicitSearch = /ওয়েবে\s*(?:সার্চ|খুঁজে)|ওয়েবে\s*(?:সার্চ|খুঁজে)|ইন্টারনেটে\s*(?:সার্চ|খুঁজে)|লাইভ\s*সার্চ|সার্চ\s*করে\s*(?:দাও|দিন|দেখ)|অনলাইনে\s*(?:খুঁজে|সার্চ)|search\s+(?:the\s+)?web|search\s+online|look\s+up\s+online|on\s+the\s+internet/i.test(text);
+ const freshness = /সাম্প্রতিক|সর্বশেষ|আজকের|আজকে|এখনকার|বর্তমান|বর্তমানে|এই মুহূর্তে|লাইভ|খবর|সংবাদ|নতুন আপডেট|latest|recent|current|today|tonight|breaking news|live update|right now|this week|this month/i.test(text);
+ return explicitSearch || freshness;
 }
 export function shouldExposeSearchSources(prompt) {
  return /উৎস|সূত্র|সোর্স|রেফারেন্স|তথ্যসূত্র|লিংক|লিঙ্ক|ওয়েবসাইট|ওয়েবসাইট|কোথা থেকে|সার্চের বিবরণ|কীভাবে সার্চ|source|citation|reference|\burls?\b|\blinks?\b|where did you find/i.test(String(prompt||''));

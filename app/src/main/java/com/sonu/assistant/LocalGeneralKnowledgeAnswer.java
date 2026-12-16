@@ -14,6 +14,14 @@ final class LocalGeneralKnowledgeAnswer {
         if (question == null) return null;
         String q = Normalizer.normalize(question, Normalizer.Form.NFC)
                 .toLowerCase(Locale.ROOT);
+        boolean asksCapital = q.contains("রাজধানী") || q.contains("capital");
+        if (asksCapital && (q.contains("পশ্চিমবঙ্গ") || q.contains("west bengal"))) {
+            return "পশ্চিমবঙ্গের রাজধানী কলকাতা।";
+        }
+        if (asksCapital && q.contains("কলকাতা")) {
+            return "কলকাতা ভারতের পশ্চিমবঙ্গ রাজ্যের রাজধানী।";
+        }
+
         boolean aboutSun = q.contains("সূর্য");
         if (!aboutSun) return null;
 
