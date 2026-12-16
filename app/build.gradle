@@ -19,8 +19,8 @@ android {
         versionName '2.1'
     }
 
-    // Use the repository's stable signing key when supplied by CI.
-    // If no separate key password secret is configured, reuse the keystore password.
+    // CI restores the same stable SONU keystore used for update-compatible builds.
+    // If no separate key password is configured, reuse the keystore password.
     signingConfigs {
         stable {
             if (System.getenv('SONU_KEYSTORE_FILE')) {
@@ -34,8 +34,15 @@ android {
 
     buildTypes {
         debug {
-            // Keep the YouTube PR test build side-by-side with the installed SONU app.
+            // Keep debug/YouTube PR test builds side-by-side with the installed SONU app.
             applicationIdSuffix '.youtube_test'
+            if (System.getenv('SONU_KEYSTORE_FILE')) {
+                signingConfig signingConfigs.stable
+            }
+        }
+        release {
+            // Production package remains exactly com.sonu.assistant (no suffix).
+            minifyEnabled false
             if (System.getenv('SONU_KEYSTORE_FILE')) {
                 signingConfig signingConfigs.stable
             }
