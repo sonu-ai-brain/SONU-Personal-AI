@@ -1004,7 +1004,10 @@ public class MainActivity extends Activity {
         else if (q.contains("ক্যামেরা") || q.contains("camera") || q.contains("ছবি তুল")) target = "camera";
         else if (q.contains("ক্যালকুলেটর") || q.contains("calculator")) target = "calculator";
         else if (q.contains("সেটিংস") || q.contains("settings")) target = "settings";
-        else if (q.contains("ব্রাউজার") || q.contains("browser") || q.contains("ক্রোম") || q.contains("chrome") || q.contains("গুগল") || q.contains("google")) target = "browser";
+        else if (q.contains("ব্রাউজার") || q.contains("browser") || q.contains("ক্রোম") || q.contains("chrome") ||
+                ((q.contains("গুগল") || q.contains("google")) && wantsOpen) ||
+                ((q.matches(".*(গুগলে\\s*সার্চ|গুগল\\s*সার্চ|google\\s+search|search\\s+on\\s+google).*")) &&
+                        !q.matches(".*(লাইভ|ওয়েব|ওয়েব|খবর|news|প্রকাশক|যাচাই|গবেষণা|research).*"))) target = "browser";
         if (target == null) {
             if (q.contains("টর্চ") || q.contains("ফ্ল্যাশলাইট") || q.contains("flashlight") || q.contains("torch")) {
                 boolean turnOn = q.matches(".*(জ্বালাও|চালু|অন|on|জ্বলে).*");
@@ -1137,15 +1140,17 @@ public class MainActivity extends Activity {
 
     private void openWebUrl(String url, String label) {
         try {
+            // Android 11+ package visibility can make resolveActivity() return null
+            // unless a matching VIEW intent is declared in <queries>. Launch the
+            // HTTPS URL directly and let Android resolve the user's chosen browser.
             Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-            if (intent.resolveActivity(getPackageManager()) == null) {
-                appendChat("সোনু", "কোনো উপযুক্ত ব্রাউজার পাওয়া যায়নি।");
-                return;
-            }
+            intent.addCategory(Intent.CATEGORY_BROWSABLE);
             startActivity(intent);
             String answer = label + "-এর সার্চ ফলাফল খোলা হচ্ছে।";
             appendChat("সোনু", answer);
             addMessage("assistant", answer);
+        } catch (android.content.ActivityNotFoundException e) {
+            appendChat("সোনু", "কোনো ব্রাউজার দিয়ে লিংকটি খোলা যাচ্ছে না। Chrome বা অন্য ব্রাউজার ইনস্টল/সক্রিয় করুন।");
         } catch (Exception e) {
             appendChat("সোনু", "দুঃখিত, সার্চ ফলাফল খোলা যায়নি।");
         }
