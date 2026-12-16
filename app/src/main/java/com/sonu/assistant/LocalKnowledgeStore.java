@@ -223,6 +223,13 @@ public final class LocalKnowledgeStore extends SQLiteOpenHelper {
                 } finally { connection.disconnect(); }
             }
 
+            // Detect duplicate IDs or any staged-row loss before publishing the snapshot.
+            try (Cursor staged = db.rawQuery("SELECT COUNT(*) FROM knowledge_chunks_stage", null)) {
+                if (!staged.moveToFirst() || staged.getInt(0) != total) {
+                    throw new IllegalStateException("Cloud Sync অসম্পূর্ণ: প্রাপ্ত ও সংরক্ষিত জ্ঞান-খণ্ডের সংখ্যা মেলেনি।");
+                }
+            }
+
             // Publish the complete snapshot atomically. If any network/page request failed above,
             // the previous Local Knowledge remains untouched. Deleted Cloud chunks disappear here.
             db.beginTransaction();
