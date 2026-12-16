@@ -22,6 +22,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Stores only extracted knowledge chunks and source labels; never downloads original documents. */
 public final class LocalKnowledgeStore extends SQLiteOpenHelper {
@@ -59,24 +61,63 @@ public final class LocalKnowledgeStore extends SQLiteOpenHelper {
 
     public static List<String> search(Context context, String query, int maxResults) {
         List<String> result = new ArrayList<>();
+        String rawQuery = String.valueOf(query == null ? "" : query).trim();
+
+        // If the user names a document, constrain retrieval to that document first.
+        // This prevents similarly worded chunks from unrelated books from contaminating
+        // a multi-part answer about one specific file.
+        Matcher fileMatcher = Pattern.compile(
+                "(?i)([\\p{L}\\p{N}_-]+\\.(?:pdf|docx?|txt|md|html?))"
+        ).matcher(rawQuery);
+        String requestedFile = fileMatcher.find()
+                ? fileMatcher.group(1).toLowerCase(Locale.ROOT) : null;
+
         Set<String> terms = new LinkedHashSet<>();
-        for (String token : String.valueOf(query == null ? "" : query)
-                .toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}_]+")) {
+        for (String token : rawQuery.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}_]+")) {
             if (token.length() >= 2) terms.add(token);
         }
-        if (terms.isEmpty()) return result;
+        if (requestedFile == null && terms.isEmpty()) return result;
+
         StringBuilder where = new StringBuilder();
+        StringBuilder score = new StringBuilder();
         List<String> args = new ArrayList<>();
-        for (String term : terms) {
-            if (where.length() > 0) where.append(" OR ");
-            where.append("content LIKE ?");
-            args.add("%" + term.replace("%", "\\%").replace("_", "\\_") + "%");
+        List<String> scoreArgs = new ArrayList<>();
+
+        if (requestedFile != null) {
+            // Exact-file intent is strict: never silently substitute another document.
+            where.append("(lower(file_name) LIKE ? OR lower(source_title) LIKE ?)");
+            String pattern = "%" + requestedFile + "%";
+            args.add(pattern);
+            args.add(pattern);
+        } else {
+            for (String term : terms) {
+                String pattern = "%" + term + "%";
+                if (where.length() > 0) where.append(" OR ");
+                where.append("(lower(content) LIKE ? OR lower(file_name) LIKE ? OR lower(source_title) LIKE ?)");
+                args.add(pattern);
+                args.add(pattern);
+                args.add(pattern);
+
+                if (score.length() > 0) score.append(" + ");
+                score.append("(CASE WHEN lower(file_name) LIKE ? THEN 12 ELSE 0 END)")
+                        .append(" + (CASE WHEN lower(source_title) LIKE ? THEN 8 ELSE 0 END)")
+                        .append(" + (CASE WHEN lower(content) LIKE ? THEN 1 ELSE 0 END)");
+                scoreArgs.add(pattern);
+                scoreArgs.add(pattern);
+                scoreArgs.add(pattern);
+            }
+            args.addAll(scoreArgs);
         }
-        args.add(String.valueOf(Math.max(1, Math.min(8, maxResults))));
+        args.add(String.valueOf(Math.max(1, Math.min(12, maxResults))));
+
+        String ordering = requestedFile != null
+                ? "chunk_index ASC"
+                : "(" + score + ") DESC, updated_at DESC, chunk_index ASC";
         try (LocalKnowledgeStore helper = new LocalKnowledgeStore(context);
              Cursor c = helper.getReadableDatabase().rawQuery(
-                     "SELECT source_title, file_name, page_number, section_title, content FROM knowledge_chunks WHERE " +
-                             where + " ORDER BY updated_at DESC, chunk_index ASC LIMIT ?", args.toArray(new String[0]))) {
+                     "SELECT source_title, file_name, page_number, section_title, content FROM knowledge_chunks WHERE (" +
+                             where + ") ORDER BY " + ordering + " LIMIT ?",
+                     args.toArray(new String[0]))) {
             while (c.moveToNext()) {
                 StringBuilder item = new StringBuilder();
                 item.append("বই: ").append(c.getString(0));
@@ -86,7 +127,9 @@ public final class LocalKnowledgeStore extends SQLiteOpenHelper {
                 item.append("\n").append(c.getString(4));
                 result.add(item.toString());
             }
-        } catch (Exception ignored) { }
+        } catch (Exception error) {
+            android.util.Log.w("LocalKnowledgeStore", "Local knowledge search failed", error);
+        }
         return result;
     }
 

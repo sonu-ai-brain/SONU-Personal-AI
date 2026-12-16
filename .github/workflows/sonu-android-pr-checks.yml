@@ -2,14 +2,14 @@ name: SONU Android PR checks
 
 on:
   push:
-    branches: [ "fix/handsfree-recognizer-restart", "feature/sonu-knowledge-study-assistant", "feature/sonu-live-activity" ]
+    branches: [ "fix/handsfree-recognizer-restart", "feature/sonu-knowledge-study-assistant", "feature/sonu-live-activity", "fix/stable-device-apk-signing-20261216" ]
     paths:
       - "app/**"
       - "*.gradle"
       - "gradle.properties"
       - ".github/workflows/sonu-android-pr-checks.yml"
   pull_request:
-    branches: [ "main", "feature/sonu-knowledge-study-assistant" ]
+    branches: [ "main", "feature/sonu-knowledge-study-assistant", "fix/local-kb-retrieval-20261216", "fix/stable-device-apk-signing-20261216" ]
     paths:
       - "app/**"
       - "*.gradle"
@@ -47,9 +47,42 @@ jobs:
         run: gradle --no-daemon testDebugUnitTest
       - name: Run Android lint
         run: gradle --no-daemon lintDebug
-      - name: Build unsigned device-test APK
+
+      # A debug keystore is generated afresh on hosted runners. Never publish
+      # that APK as an installable update: require the user's stable key.
+      - name: Restore stable SONU signing key
+        id: signing
+        shell: bash
+        env:
+          SONU_KEYSTORE_BASE64: ${{ secrets.SONU_KEYSTORE_BASE64 }}
+          SONU_KEYSTORE_PASSWORD: ${{ secrets.SONU_KEYSTORE_PASSWORD }}
+          SONU_KEY_ALIAS: ${{ secrets.SONU_KEY_ALIAS }}
+          SONU_KEY_PASSWORD: ${{ secrets.SONU_KEY_PASSWORD }}
+        run: |
+          if [[ -z "$SONU_KEYSTORE_BASE64" && -z "$SONU_KEYSTORE_PASSWORD" && -z "$SONU_KEY_ALIAS" && -z "$SONU_KEY_PASSWORD" ]]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Stable signing secrets are not configured; APK packaging is skipped."
+            exit 0
+          fi
+          if [[ -z "$SONU_KEYSTORE_BASE64" || -z "$SONU_KEYSTORE_PASSWORD" || -z "$SONU_KEY_ALIAS" ]]; then
+            echo "::error::Configure SONU_KEYSTORE_BASE64, SONU_KEYSTORE_PASSWORD, and SONU_KEY_ALIAS together."
+            exit 1
+          fi
+          echo "$SONU_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/sonu-release-key.jks"
+          test -s "$RUNNER_TEMP/sonu-release-key.jks"
+          echo "available=true" >> "$GITHUB_OUTPUT"
+
+      - name: Build stable-signed device-test APK
+        if: steps.signing.outputs.available == 'true'
+        env:
+          SONU_KEYSTORE_FILE: ${{ runner.temp }}/sonu-release-key.jks
+          SONU_KEYSTORE_PASSWORD: ${{ secrets.SONU_KEYSTORE_PASSWORD }}
+          SONU_KEY_ALIAS: ${{ secrets.SONU_KEY_ALIAS }}
+          SONU_KEY_PASSWORD: ${{ secrets.SONU_KEY_PASSWORD }}
         run: gradle --no-daemon assembleDebug
-      - name: Upload device-test APK
+
+      - name: Upload stable-signed device-test APK
+        if: steps.signing.outputs.available == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: SONU-device-test-APK
