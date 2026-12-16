@@ -277,9 +277,18 @@ public class MainActivity extends Activity {
         liveActivityCard.addView(liveActivityPercent);
         liveActivityCard.addView(liveActivityStage);
         liveActivityCard.addView(liveActivityBar);
+        liveActivityCard.setPadding(dp(12), dp(7), dp(12), dp(7));
+        liveActivityCard.setBackground(panel(Color.rgb(8, 25, 48), Color.rgb(55, 145, 255), 14));
         liveActivityCard.setOnClickListener(v -> showLiveActivityDetails());
-        support.addView(liveActivityCard);
         root.addView(support, new FrameLayout.LayoutParams(1, 1, Gravity.BOTTOM | Gravity.RIGHT));
+        // Keep a compact, visible Live Activity card on the avatar home screen.
+        // The functional chat controls remain retained in the hidden support view.
+        FrameLayout.LayoutParams liveCardParams = new FrameLayout.LayoutParams(
+                -1, dp(66), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        liveCardParams.leftMargin = dp(18);
+        liveCardParams.rightMargin = dp(18);
+        liveCardParams.bottomMargin = dp(14);
+        root.addView(liveActivityCard, liveCardParams);
 
         setContentView(root);
         if (history.length() == 0) {
