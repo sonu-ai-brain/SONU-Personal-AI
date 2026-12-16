@@ -175,7 +175,7 @@ final class LocalKnowledgeAnswer {
                 .toLowerCase(Locale.ROOT);
         value = FILE_NAME.matcher(value).replaceAll(" ");
         Set<String> result = new LinkedHashSet<>();
-        for (String raw : value.split("[^\\p{L}\\p{N}]+")) {
+        for (String raw : value.split("[^\\p{L}\\p{M}\\p{N}]+")) {
             String token = canonicalToken(raw.trim());
             if (token.isEmpty()) continue;
             if (token.endsWith("টা") && token.length() > 3) token = token.substring(0, token.length() - 2);
