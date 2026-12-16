@@ -1355,17 +1355,60 @@ public class MainActivity extends Activity {
     }
 
     private void showFacebookMenu() {
-        String[] choices = {"YouTube Channel যুক্ত করুন", "YouTube Analytics দেখুন", "Facebook Page যুক্ত করুন", "Facebook সংযোগের অবস্থা"};
+        String[] choices = {"YouTube Channel যুক্ত করুন", "YouTube Analytics দেখুন", "Facebook Page যুক্ত করুন", "Facebook সংযোগের অবস্থা", "পুরনো Facebook সংযোগ মুছুন"};
         new android.app.AlertDialog.Builder(this)
                 .setTitle("SONU • YouTube ও Facebook")
                 .setItems(choices, (dialog, which) -> {
                     if (which == 0) openYouTubeConnect();
                     else if (which == 1) checkYouTubeAnalytics();
                     else if (which == 2) openFacebookConnect("page");
-                    else checkFacebookStatus();
+                    else if (which == 3) checkFacebookStatus();
+                    else confirmFacebookDisconnect();
                 })
                 .setNegativeButton("বন্ধ", null)
                 .show();
+    }
+
+    private void confirmFacebookDisconnect() {
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("পুরনো Facebook সংযোগ মুছবেন?")
+                .setMessage("সোনুর সংরক্ষিত Facebook সংযোগ (ব্যক্তিগত Profile ও Page) মুছে যাবে। আপনার Facebook অ্যাকাউন্ট বা Page-এর কিছুই মুছবে না। এরপর “Facebook Page যুক্ত করুন” দিয়ে নতুন করে যুক্ত করুন।")
+                .setPositiveButton("মুছুন", (d, w) -> disconnectFacebook())
+                .setNegativeButton("বাতিল", null)
+                .show();
+    }
+
+    private void disconnectFacebook() {
+        final String base = prefs.getString("cloud_url", "").trim();
+        final String key = prefs.getString("cloud_access_key", "");
+        if (base.isEmpty() || key.isEmpty()) {
+            Toast.makeText(this, "Cloud Backend URL ও ACCESS_KEY সেট করুন।", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Toast.makeText(this, "Facebook সংযোগ মুছছি...", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            boolean ok = true;
+            for (String type : new String[] {"profile", "page"}) {
+                HttpURLConnection connection = null;
+                try {
+                    connection = (HttpURLConnection) new URL(base + "/api/facebook/connections/" + type).openConnection();
+                    connection.setRequestMethod("DELETE");
+                    connection.setConnectTimeout(45000);
+                    connection.setReadTimeout(20000);
+                    connection.setRequestProperty("x-access-key", key);
+                    int code = connection.getResponseCode();
+                    if (code < 200 || code >= 300) ok = false;
+                } catch (Exception e) {
+                    ok = false;
+                } finally {
+                    if (connection != null) connection.disconnect();
+                }
+            }
+            final boolean success = ok;
+            runOnUiThread(() -> Toast.makeText(this, success
+                    ? "পুরনো Facebook সংযোগ মুছে ফেলা হয়েছে। এবার ‘Facebook Page যুক্ত করুন’ চাপুন।"
+                    : "সংযোগ মুছতে সমস্যা হয়েছে। ইন্টারনেট ও Access Key যাচাই করুন।", Toast.LENGTH_LONG).show());
+        }).start();
     }
 
     private void openYouTubeConnect() {
