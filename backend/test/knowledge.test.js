@@ -52,10 +52,10 @@ test('English and Bengali Knowledge Base prompts stay on the Knowledge Base rout
 
 test('production chat uses centralized Knowledge Base-only routing', () => {
   const server = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
-  assert.match(server, /isKnowledgeContextIntent\\(lastUserPrompt\\)/);
-  assert.match(server, /isExplicitKnowledgeOnlyIntent\\(lastUserPrompt\\)/);
+  assert.match(server, /isKnowledgeContextIntent\(lastUserPrompt\)/);
+  assert.match(server, /isExplicitKnowledgeOnlyIntent\(lastUserPrompt\)/);
   assert.match(server, /const shouldRunWebSearch = shouldSearchExternal;/);
-  assert.match(server, /const knowledgeOnly = explicitKnowledgeOnly \\|\\| \\(asksKnowledge && !mixedResearch && !shouldSearchExternal\\)/);
+  assert.match(server, /const knowledgeOnly = explicitKnowledgeOnly \|\| \(asksKnowledge && !mixedResearch && !shouldSearchExternal\)/);
 });
 
 
