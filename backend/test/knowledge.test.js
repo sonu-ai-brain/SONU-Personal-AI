@@ -2,7 +2,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { cleanKnowledgeHtml, splitKnowledgeText, safeKnowledgeFileName, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt, getKnowledgeRequestMode, isExternalSearchIntent, normalizeKnowledgeSyncPage } from '../knowledge.js';
+import { cleanKnowledgeHtml, splitKnowledgeText, safeKnowledgeFileName, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt, getKnowledgeRequestMode, isExternalSearchIntent, isKnowledgeContextIntent, isExplicitKnowledgeOnlyIntent, normalizeKnowledgeSyncPage } from '../knowledge.js';
 
 test('HTML cleaner removes scripts and markup while retaining Bengali text', () => {
   const result = cleanKnowledgeHtml('<h1>বাংলা বই</h1><script>alert(1)</script><p>প্রথম অধ্যায়</p>');
@@ -41,6 +41,14 @@ test('knowledge evidence filter rejects generic false positives and keeps topic 
   assert.equal(filterRelevantKnowledgeEvidence('Python rfind method', rows).length, 1);
 });
 
+
+test('English and Bengali Knowledge Base prompts stay on the Knowledge Base route', () => {
+  assert.equal(isKnowledgeContextIntent('Read my Knowledge Base and answer from it.'), true);
+  assert.equal(isKnowledgeContextIntent('আমার সংরক্ষিত ফাইল থেকে উত্তর দাও'), true);
+  assert.equal(isKnowledgeContextIntent('What is a knowledge graph?'), false);
+  assert.equal(isExplicitKnowledgeOnlyIntent('শুধু Knowledge Base থেকে উত্তর দাও'), true);
+  assert.equal(isExplicitKnowledgeOnlyIntent('Only use my Knowledge Base; do not search online.'), true);
+});
 
 test('Knowledge Base inventory intent is independent of study intent', () => {
   assert.equal(isKnowledgeInventoryIntent('Knowledge Base-এ কী কী ফাইল আছে?'), true);
