@@ -209,6 +209,12 @@ final class LocalKnowledgeAnswer {
         if ("প্রিয়".equals(token)) return "প্রিয়";
         if ("বিষয়".equals(token)) return "বিষয়";
         if ("রাসায়নিক".equals(token)) return "রাসায়নিক";
+        // Bengali commonly uses both "জল" and "পানি" for water.
+        // Normalize inflected forms so a question phrased with "জলের"
+        // can match a stored row phrased with "পানির" (and vice versa).
+        if ("জল".equals(token) || "জলের".equals(token) || "জলে".equals(token)
+                || "পানি".equals(token) || "পানির".equals(token) || "পানিতে".equals(token)
+                || "পানী".equals(token) || "পানীর".equals(token)) return "জল";
         return token;
     }
 
