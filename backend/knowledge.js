@@ -123,7 +123,7 @@ export function isKnowledgeFileReadIntent(prompt) {
   // Ignore the filename itself: names such as READ-ME.txt must not
   // accidentally turn an inventory question into a file-content request.
   const requestText = text.replace(fileName, ' ');
-  return /দেখাও|দেখান|পড়|পড়|পাঠ|লেখা|বিষয়বস্তু|বিষয়বস্তু|ভেতরে|মধ্যে|তথ্য|হুবহু|লাইন|প্রশ্ন|উত্তর|পরীক্ষা|থেকে\s*উত্তর|ব্যবহার|তুলনা|মিলিয়ে|মিলিয়ে|কী\s*কী|কি\s*কি|সারাংশ|ব্যাখ্যা|content|read|show|inside|lines|extract|questions?|answers?|exam|summary|summari[sz]e|explain|compare|versus/i.test(requestText);
+  return /দেখাও|দেখান|পড়|পড়|পাঠ|লেখা|বিষয়বস্তু|বিষয়বস্তু|ভেতরে|মধ্যে|তথ্য|হুবহু|লাইন|অংশ|প্রশ্ন|উত্তর|পরীক্ষা|থেকে\s*উত্তর|ব্যবহার|তুলনা|মিলিয়ে|মিলিয়ে|কী\s*কী|কি\s*কি|সারাংশ|ব্যাখ্যা|content|read|show|inside|lines|extract|questions?|answers?|exam|summary|summari[sz]e|explain|compare|versus/i.test(requestText);
 }
 
 // A request that names a file and asks about its contents must take
