@@ -1367,7 +1367,16 @@ app.get('/api/facebook/connect', auth, async (req, res) => {
     url.searchParams.set('redirect_uri', cfg.redirectUri);
     url.searchParams.set('response_type', 'code');
     url.searchParams.set('state', state);
-    url.searchParams.set('scope', scope);
+    // Apps created with the "Manage everything on your Page" use case may use Facebook Login for
+    // Business, which takes a Configuration ID instead of scopes. Set META_LOGIN_CONFIG_ID on Render
+    // to use it; leave it unset to keep the classic scope-based login.
+    const loginConfigId = (process.env.META_LOGIN_CONFIG_ID || '').trim();
+    if (/^\d{5,30}$/.test(loginConfigId)) {
+      url.searchParams.set('config_id', loginConfigId);
+      url.searchParams.set('override_default_response_type', 'true');
+    } else {
+      url.searchParams.set('scope', scope);
+    }
     res.json({ ok: true, authorizationUrl: url.toString(), accountType: type });
   } catch (error) {
     console.error('[SONU-FACEBOOK] connect_start_failed', facebookSafeError(error));
