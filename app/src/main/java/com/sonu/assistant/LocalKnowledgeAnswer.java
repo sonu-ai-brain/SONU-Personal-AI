@@ -33,7 +33,7 @@ final class LocalKnowledgeAnswer {
                 "বল", "বলো", "বলুন", "জানাও", "জানান", "দাও", "দিন", "উত্তর",
                 "প্রশ্ন", "করো", "করুন", "করে", "দিতে", "পারবে", "পারে", "এবং", "আর", "ও", "সাথে", "এর",
                 "এই", "ওই", "সেই", "একটি", "একটা", "আমার", "থেকে", "মধ্যে",
-                "ফাইল", "ফাইলে", "নথি", "নথিতে", "বই", "বইতে", "লোকাল",
+                "ফাইল", "ফাইলে", "ফাইলের", "ফাইলটি", "নথি", "নথিতে", "নথির", "বই", "বইতে", "বইয়ের", "লোকাল",
                 "বেস", "নলেজ", "জ্ঞান", "জ্ঞানভান্ডার", "জ্ঞানভাণ্ডার",
                 "please", "what", "is", "are", "was", "were", "my", "your",
                 "the", "a", "an", "from", "file", "document", "book", "tell",
@@ -119,6 +119,9 @@ final class LocalKnowledgeAnswer {
 
         List<QaCandidate> selected = new ArrayList<>();
         if (!fullMatches.isEmpty()) {
+            Set<String> matchedLabels = new LinkedHashSet<>();
+            for (QaCandidate candidate : fullMatches) matchedLabels.add(candidate.labelKey);
+            if (matchedLabels.size() > 1) return null;
             selected.addAll(fullMatches);
         } else {
             Set<String> covered = new LinkedHashSet<>();
