@@ -4,6 +4,9 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.content.ClipboardManager;
 import android.content.ClipData;
 import android.content.SharedPreferences;
@@ -2366,6 +2369,22 @@ public class MainActivity extends Activity {
                 || q.matches("(?s).*(তোমার\\s*(নিজের\\s*)?(নলেজ|জ্ঞান)|নিজের\\s*জ্ঞান|তোমার\\s*জানা\\s*থেকে|offline|অফলাইনে).*");
     }
 
+    private boolean hasValidatedInternet() {
+        try {
+            ConnectivityManager manager = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            if (manager == null) return false;
+            Network active = manager.getActiveNetwork();
+            if (active == null) return false;
+            NetworkCapabilities capabilities = manager.getNetworkCapabilities(active);
+            return capabilities != null
+                    && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        } catch (Exception error) {
+            android.util.Log.w("SONU-Network", "Could not verify internet; using Local AI safely", error);
+            return false;
+        }
+    }
+
     private String askCloudOrLocal(JSONArray conversation) {
         String question = lastUserQuestion(conversation);
         // Knowledge/own-knowledge requests must remain on-device even when Cloud is online.
@@ -2373,6 +2392,12 @@ public class MainActivity extends Activity {
             String local = askLocal(conversation);
             setAiStatus("● বর্তমানে ব্যবহৃত: Local AI • Offline Knowledge");
             return local;
+        }
+        // Check Android's validated network state before attempting Cloud.
+        // This avoids the long Cloud connect timeout when mobile data/Wi-Fi is offline.
+        if (!hasValidatedInternet()) {
+            setAiStatus("● ইন্টারনেট নেই • Local AI স্বয়ংক্রিয়ভাবে চালু");
+            return askLocal(conversation);
         }
         String base = prefs.getString("cloud_url", "").trim();
         if (!base.isEmpty()) {
@@ -2410,7 +2435,7 @@ public class MainActivity extends Activity {
             connection = (HttpURLConnection)
                     new URL(base + "/api/chat").openConnection();
             connection.setRequestMethod("POST");
-            connection.setConnectTimeout(45000);
+            connection.setConnectTimeout(10000);
             connection.setReadTimeout(180000);
             connection.setDoOutput(true);
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
