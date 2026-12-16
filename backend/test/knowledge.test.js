@@ -94,6 +94,7 @@ test('named file content request takes precedence over Knowledge Base inventory 
 
 
 test('named Knowledge Base file reads do not trigger implicit freshness search', () => {
+  assert.equal(isKnowledgeFileReadIntent('00-READ-ME-FIRST.txt ফাইলের সর্বশেষ অংশ কী?'), true);
   assert.equal(isExternalSearchIntent('00-READ-ME-FIRST.txt ফাইলের সর্বশেষ অংশ কী?'), false);
   assert.equal(isExternalSearchIntent('notes.pdf-এর বর্তমান তথ্যগুলো বুঝিয়ে বলো'), false);
   assert.equal(isExternalSearchIntent('00-READ-ME-FIRST.txt ফাইলের তথ্য ওয়েবে সার্চ করে যাচাই করো'), true);
