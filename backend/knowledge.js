@@ -248,9 +248,11 @@ export function normalizeKnowledgeSyncPage(rows, offset = 0, limit = 200) {
     const content = String(row?.content || '');
     const chunkIndex = Number(row?.chunk_index);
     if (!source || source.status !== 'completed' || !id || !sourceId ||
-        !sourceTitle || !content.trim() || !Number.isSafeInteger(chunkIndex) || chunkIndex < 0 ||
-        seenIds.has(id)) {
-      throw new Error('Knowledge Sync page contains an incomplete or duplicate chunk at row ' + index + '.');
+        !sourceTitle || !content.trim() || !Number.isSafeInteger(chunkIndex) || chunkIndex < 0) {
+      throw new Error('Knowledge Sync page contains an incomplete chunk at row ' + index + '.');
+    }
+    if (seenIds.has(id)) {
+      throw new Error('Knowledge Sync page contains a duplicate chunk ID at row ' + index + '.');
     }
     seenIds.add(id);
     return {
