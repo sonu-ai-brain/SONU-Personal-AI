@@ -106,9 +106,15 @@ final class LocalKnowledgeAnswer {
         // Prefer rows that independently match the complete question. This avoids
         // confusing, for example, India's capital with West Bengal's capital.
         List<QaCandidate> fullMatches = new ArrayList<>();
+        Set<String> fullMatchAnswers = new LinkedHashSet<>();
         for (QaCandidate candidate : candidates) {
-            if (candidate.matched.containsAll(queryTokens)) fullMatches.add(candidate);
+            if (candidate.matched.containsAll(queryTokens)) {
+                fullMatches.add(candidate);
+                fullMatchAnswers.add(normalize(candidate.answer));
+            }
         }
+        // If independently matching rows disagree, never choose one arbitrarily.
+        if (fullMatchAnswers.size() > 1) return null;
 
         // A single field label must never resolve to two different values,
         // even when retrieval returns chunks from multiple documents.
