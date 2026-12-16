@@ -15,12 +15,20 @@ final class LocalGeneralKnowledgeAnswer {
         String q = Normalizer.normalize(question, Normalizer.Form.NFC)
                 .toLowerCase(Locale.ROOT);
         boolean aboutSun = q.contains("সূর্য");
+        if (!aboutSun) return null;
+
+        // Check sunset explicitly before sunrise so the two intents cannot collide.
+        boolean aboutSetting = q.contains("অস্ত") || q.contains("সূর্যাস্ত")
+                || q.contains("ডোবে") || q.contains("ডুবে");
+        if (aboutSetting) {
+            return "সূর্য সাধারণত পশ্চিম দিকে অস্ত যায়।";
+        }
+
         boolean aboutRising = q.contains("ওঠে") || q.contains("উঠে")
-                || q.contains("ওঠে") || q.contains("উঠছে")
-                || q.contains("উঠবে") || q.contains("সূর্যোদয়")
-                || q.contains("সূর্যোদয়") || q.contains("উদয়")
-                || q.contains("উদয়");
-        if (aboutSun && aboutRising) {
+                || q.contains("উঠছে") || q.contains("উঠবে")
+                || q.contains("সূর্যোদয়") || q.contains("সূর্যোদয়")
+                || q.contains("উদয়") || q.contains("উদয়");
+        if (aboutRising) {
             return "সূর্য সাধারণত পূর্ব দিক থেকে ওঠে।";
         }
         return null;
