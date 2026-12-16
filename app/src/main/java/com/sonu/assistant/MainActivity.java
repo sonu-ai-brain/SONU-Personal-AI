@@ -46,6 +46,8 @@ public class MainActivity extends Activity {
     private TextView chat, status, aiStatus;
     private Button sendButton;
     private TextView micButton;
+    private TextView activeAskTranscript;
+    private ScrollView activeAskScroll;
     private ImageView avatarView;
     private ObjectAnimator avatarMotion;
     private ScrollView scroll;
@@ -208,7 +210,7 @@ public class MainActivity extends Activity {
         });
 
         // Right half-visible direct Ask tab.
-        TextView askTab = text("●", 24, Color.WHITE, true);
+        TextView askTab = text("?", 24, Color.WHITE, true);
         askTab.setGravity(Gravity.CENTER);
         askTab.setBackground(panel(Color.rgb(0, 125, 139), Color.rgb(112, 231, 211), 40));
         askTab.setElevation(dp(12));
@@ -292,48 +294,108 @@ public class MainActivity extends Activity {
     }
 
     private void showDirectAskDialog(String initialText) {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(14), dp(10), dp(14), dp(8));
+
+        TextView helper = text("এখানেই SONU-র সঙ্গে কথা বলুন। উত্তর এই উইন্ডোতেই দেখা যাবে।",
+                12, Color.rgb(190, 210, 225), false);
+        helper.setPadding(dp(2), dp(2), dp(2), dp(10));
+        panel.addView(helper);
+
+        activeAskTranscript = text(chat == null ? "" : chat.getText().toString(),
+                14, Color.rgb(236, 242, 248), false);
+        activeAskTranscript.setPadding(dp(12), dp(10), dp(12), dp(10));
+        activeAskTranscript.setTextIsSelectable(true);
+        activeAskScroll = new ScrollView(this);
+        activeAskScroll.setFillViewport(true);
+        activeAskScroll.setBackground(panel(Color.rgb(10, 23, 39), Color.rgb(55, 91, 116), 14));
+        activeAskScroll.addView(activeAskTranscript, new ScrollView.LayoutParams(-1, -2));
+        panel.addView(activeAskScroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
         EditText question = new EditText(this);
         question.setTextColor(Color.WHITE);
         question.setHintTextColor(Color.LTGRAY);
         question.setHint("আপনার প্রশ্ন লিখুন…");
-        if (initialText != null && !initialText.trim().isEmpty()) {
-            question.setText(initialText);
-            question.setSelection(question.getText().length());
-        }
+        question.setSingleLine(false);
         question.setMinLines(1);
-        question.setMaxLines(4);
-        question.setPadding(dp(14), dp(12), dp(14), dp(12));
-        question.setBackground(panel(Color.rgb(22, 38, 57), Color.rgb(70, 135, 150), 18));
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(16), dp(8), dp(16), dp(4));
-        box.addView(question, new LinearLayout.LayoutParams(-1, -2));
-        TextView voiceAction = text("🎙  মাইক্রোফোনে প্রশ্ন করুন", 14, Color.rgb(112, 231, 211), true);
-        voiceAction.setGravity(Gravity.CENTER);
-        voiceAction.setPadding(dp(8), dp(14), dp(8), dp(8));
-        box.addView(voiceAction);
+        question.setMaxLines(3);
+        question.setInputType(android.text.InputType.TYPE_CLASS_TEXT |
+                android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES |
+                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        question.setImeOptions(EditorInfo.IME_ACTION_SEND);
+        question.setPadding(dp(12), dp(10), dp(12), dp(10));
+        question.setBackground(panel(Color.rgb(22, 38, 57), Color.rgb(70, 135, 150), 14));
+        if (initialText != null && !initialText.trim().isEmpty()) question.setText(initialText);
+        LinearLayout.LayoutParams questionParams = new LinearLayout.LayoutParams(-1, -2);
+        questionParams.topMargin = dp(10);
+        panel.addView(question, questionParams);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        TextView voice = text("🎙 কথা বলুন", 13, Color.rgb(112, 231, 211), true);
+        voice.setGravity(Gravity.CENTER);
+        voice.setPadding(dp(12), dp(12), dp(12), dp(12));
+        actions.addView(voice, new LinearLayout.LayoutParams(0, dp(48), 1));
+        Button sendNow = new Button(this);
+        sendNow.setText("পাঠান");
+        style(sendNow, Color.rgb(0, 112, 126));
+        actions.addView(sendNow, new LinearLayout.LayoutParams(0, dp(48), 1));
+        panel.addView(actions);
+
         android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
-                .setTitle("সরাসরি SONU-কে জিজ্ঞাসা করুন")
-                .setView(box)
-                .setPositiveButton("পাঠান", null)
+                .setTitle("SONU-কে জিজ্ঞাসা করুন")
+                .setView(panel)
                 .setNegativeButton("বন্ধ", null)
                 .create();
-        voiceAction.setOnClickListener(v -> {
+        voice.setOnClickListener(v -> {
             dialog.dismiss();
             listen();
         });
-        dialog.setOnShowListener(ignored -> dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
-                .setOnClickListener(v -> {
-                    String value = question.getText().toString().trim();
-                    if (value.isEmpty()) {
-                        question.setError("প্রশ্ন লিখুন");
-                        return;
-                    }
-                    input.setText(value);
-                    dialog.dismiss();
-                    send();
-                }));
+        Runnable submit = () -> {
+            if (busy) {
+                Toast.makeText(this, "SONU আগের প্রশ্নের উত্তর তৈরি করছে। একটু অপেক্ষা করুন।",
+                        Toast.LENGTH_SHORT).show();
+                return;
+            }
+            String value = question.getText().toString().trim();
+            if (value.isEmpty()) {
+                question.setError("প্রশ্ন লিখুন");
+                return;
+            }
+            input.setText(value);
+            question.setText("");
+            send();
+            refreshAskTranscript();
+        };
+        sendNow.setOnClickListener(v -> submit.run());
+        question.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_SEND) {
+                submit.run();
+                return true;
+            }
+            return false;
+        });
+        dialog.setOnDismissListener(ignored -> {
+            activeAskTranscript = null;
+            activeAskScroll = null;
+        });
+        dialog.setOnShowListener(ignored -> {
+            android.view.Window window = dialog.getWindow();
+            if (window != null) window.setLayout(-1, Math.min(getResources().getDisplayMetrics().heightPixels * 3 / 4, dp(620)));
+            question.requestFocus();
+            refreshAskTranscript();
+        });
         dialog.show();
+        dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+    }
+
+    private void refreshAskTranscript() {
+        if (activeAskTranscript == null || chat == null) return;
+        activeAskTranscript.setText(chat.getText().toString());
+        if (activeAskScroll != null) activeAskScroll.post(() ->
+                activeAskScroll.fullScroll(ScrollView.FOCUS_DOWN));
     }
 
     private void loadHistory() {
@@ -1498,6 +1560,7 @@ public class MainActivity extends Activity {
             appendChat("সোনু", cleanAssistantText(answer));
         }
         scroll.post(() -> scroll.fullScroll(ScrollView.FOCUS_DOWN));
+        refreshAskTranscript();
         busy = false;
         ReminderScheduler.sync(this);
         sendButton.setEnabled(true);
@@ -2014,26 +2077,54 @@ public class MainActivity extends Activity {
 
     private void showSavedMemories() {
         requestCloudArray("/api/memories", "GET", rows -> {
+            LinearLayout content = new LinearLayout(this);
+            content.setOrientation(LinearLayout.VERTICAL);
+            content.setPadding(dp(12), dp(8), dp(12), dp(8));
+            TextView intro = text("SONU যে তথ্য আপনার অনুমতিতে মনে রেখেছে",
+                    12, Color.rgb(190, 210, 225), false);
+            intro.setPadding(dp(4), dp(4), dp(4), dp(12));
+            content.addView(intro);
             if (rows.length() == 0) {
-                new android.app.AlertDialog.Builder(this).setTitle("সংরক্ষিত Memory")
-                        .setMessage("এখনও কোনো Memory সংরক্ষিত নেই।")
-                        .setPositiveButton("বন্ধ", null).show();
-                return;
-            }
-            StringBuilder body = new StringBuilder();
-            for (int i = 0; i < rows.length(); i++) {
-                JSONObject item = rows.optJSONObject(i);
-                if (item == null) continue;
-                body.append(i + 1).append(". ").append(item.optString("fact", "তথ্য অনুপস্থিত"))
-                        .append("\n\n");
+                TextView empty = text("এখনও কোনো Memory সংরক্ষিত নেই। কথোপকথনে SONU-কে কোনো তথ্য মনে রাখতে বলতে পারেন।",
+                        14, Color.WHITE, false);
+                empty.setPadding(dp(14), dp(18), dp(14), dp(18));
+                empty.setBackground(panel(Color.rgb(20, 38, 58), Color.rgb(55, 91, 116), 14));
+                content.addView(empty);
+            } else {
+                for (int i = 0; i < rows.length(); i++) {
+                    JSONObject item = rows.optJSONObject(i);
+                    if (item == null) continue;
+                    LinearLayout card = new LinearLayout(this);
+                    card.setOrientation(LinearLayout.VERTICAL);
+                    card.setPadding(dp(14), dp(12), dp(14), dp(12));
+                    card.setBackground(panel(Color.rgb(20, 38, 58), Color.rgb(55, 91, 116), 14));
+                    TextView number = text("MEMORY  " + (i + 1), 10,
+                            Color.rgb(112, 231, 211), true);
+                    TextView fact = text(item.optString("fact", "তথ্য অনুপস্থিত"),
+                            15, Color.WHITE, true);
+                    fact.setPadding(0, dp(5), 0, dp(2));
+                    fact.setTextIsSelectable(true);
+                    card.addView(number);
+                    card.addView(fact);
+                    String at = item.optString("at", "");
+                    if (!at.isEmpty() && !"null".equals(at)) {
+                        TextView date = text(at, 10, Color.rgb(165, 185, 205), false);
+                        date.setPadding(0, dp(5), 0, 0);
+                        card.addView(date);
+                    }
+                    LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(-1, -2);
+                    cardParams.bottomMargin = dp(9);
+                    content.addView(card, cardParams);
+                }
             }
             ScrollView view = new ScrollView(this);
-            TextView content = text(body.toString().trim(), 15, Color.WHITE, false);
-            content.setPadding(dp(16), dp(12), dp(16), dp(12));
-            content.setTextIsSelectable(true);
+            view.setFillViewport(true);
             view.addView(content);
-            new android.app.AlertDialog.Builder(this).setTitle("সংরক্ষিত Memory (" + rows.length() + ")")
-                    .setView(view).setPositiveButton("বন্ধ", null).show();
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("সংরক্ষিত Memory  •  " + rows.length())
+                    .setView(view)
+                    .setPositiveButton("বন্ধ", null)
+                    .show();
         });
     }
 
@@ -2139,7 +2230,8 @@ public class MainActivity extends Activity {
     private void showFeatureHub() {
         final String[] sections = {
                 "📚  Knowledge Base",
-                "🧠  Memory ও Tasks",
+                "🧠  সংরক্ষিত Memory",
+                "✓  Tasks",
                 "💬  কথোপকথন",
                 "🎙️  Voice ও Hands-free",
                 "☁️  Cloud / Local AI",
@@ -2160,19 +2252,20 @@ public class MainActivity extends Activity {
                 showKnowledgeMenu();
                 return;
             case 1:
+                showSavedMemories();
+                return;
+            case 2:
                 new android.app.AlertDialog.Builder(this)
-                        .setTitle("Memory ও Tasks")
-                        .setItems(new String[]{"সংরক্ষিত Memory দেখুন",
-                                "নতুন Task যোগ করুন", "Task তালিকা দেখুন"},
+                        .setTitle("Tasks")
+                        .setItems(new String[]{"Task তালিকা দেখুন", "নতুন Task যোগ করুন"},
                                 (d, which) -> {
-                                    if (which == 0) showSavedMemories();
-                                    else if (which == 1) openAskWithPrompt("আমার জন্য একটি নতুন Task যোগ করতে চাই। আগে কাজের নাম ও সময় জিজ্ঞাসা করো; আমার স্পষ্ট সম্মতি ছাড়া সংরক্ষণ করবে না।");
-                                    else showCloudTasks();
+                                    if (which == 0) showCloudTasks();
+                                    else openAskWithPrompt("আমার জন্য একটি নতুন Task যোগ করতে চাই। আগে কাজের নাম ও সময় জিজ্ঞাসা করো; আমার স্পষ্ট সম্মতি ছাড়া সংরক্ষণ করবে না।");
                                 })
                         .setNegativeButton("পেছনে", (d, w) -> showFeatureHub())
                         .show();
                 return;
-            case 2:
+            case 3:
                 new android.app.AlertDialog.Builder(this)
                         .setTitle("কথোপকথন")
                         .setItems(new String[]{"আগের কথোপকথন দেখুন", "সর্বশেষ উত্তর কপি করুন",
@@ -2185,7 +2278,7 @@ public class MainActivity extends Activity {
                         .setNegativeButton("পেছনে", (d, w) -> showFeatureHub())
                         .show();
                 return;
-            case 3:
+            case 4:
                 new android.app.AlertDialog.Builder(this)
                         .setTitle("Voice ও Hands-free")
                         .setItems(new String[]{
@@ -2200,7 +2293,7 @@ public class MainActivity extends Activity {
                         .setNegativeButton("পেছনে", (d, w) -> showFeatureHub())
                         .show();
                 return;
-            case 4:
+            case 5:
                 new android.app.AlertDialog.Builder(this)
                         .setTitle("Cloud / Local AI")
                         .setMessage("Cloud AI-এর URL ও Access Key সেটিংস পরিবর্তন করুন। Cloud না থাকলে Local AI ব্যবহারের ব্যবস্থা অপরিবর্তিত থাকবে।")
@@ -2208,7 +2301,7 @@ public class MainActivity extends Activity {
                         .setNegativeButton("পেছনে", (d, w) -> showFeatureHub())
                         .show();
                 return;
-            case 5:
+            case 6:
                 new android.app.AlertDialog.Builder(this)
                         .setTitle("Reminder")
                         .setMessage("SONU-কে কথায় নতুন Reminder তৈরি করতে, পরিবর্তন করতে বা তালিকা দেখতে বলুন। Android নোটিফিকেশন সিঙ্কও এখানে করা যাবে।")
@@ -2222,10 +2315,10 @@ public class MainActivity extends Activity {
                         .setNegativeButton("পেছনে", (d, w) -> showFeatureHub())
                         .show();
                 return;
-            case 6:
+            case 7:
                 showLiveActivityDetails();
                 return;
-            case 7:
+            case 8:
                 showSocialTools();
                 return;
             default:
