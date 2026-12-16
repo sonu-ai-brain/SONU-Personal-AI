@@ -2503,8 +2503,15 @@ public class MainActivity extends Activity {
                 String lastQuestion = lastUserQuestion(conversation);
                 boolean strictKnowledge = isLocalKnowledgeOnlyIntent(lastQuestion);
                 List<String> knowledgeHits = LocalKnowledgeStore.search(this, lastQuestion, 12);
-                if (strictKnowledge && knowledgeHits.isEmpty()) {
-                    return "আপনার প্রশ্নের জন্য Local Knowledge Base-এ মিল থাকা তথ্য পাওয়া যায়নি। তাই অনুমান করে উত্তর দিচ্ছি না।";
+                if (strictKnowledge) {
+                    if (knowledgeHits.isEmpty()) {
+                        return "আপনার প্রশ্নের জন্য Local Knowledge Base-এ মিল থাকা তথ্য পাওয়া যায়নি। তাই অনুমান করে উত্তর দিচ্ছি না।";
+                    }
+                    String groundedAnswer = LocalKnowledgeAnswer.answer(lastQuestion, knowledgeHits);
+                    if (groundedAnswer != null && !groundedAnswer.trim().isEmpty()) {
+                        return groundedAnswer;
+                    }
+                    return "Local Knowledge Base-এ সম্পর্কিত নথি পাওয়া গেছে, কিন্তু প্রশ্নটির নির্ভরযোগ্য উত্তর নথির লেখা থেকে নিশ্চিত করা যায়নি। অনুমান করে উত্তর দিচ্ছি না।";
                 }
                 StringBuilder knowledge = new StringBuilder("\n\nSONU LOCAL KNOWLEDGE MEMORY:\n");
                 if (!knowledgeHits.isEmpty()) {
