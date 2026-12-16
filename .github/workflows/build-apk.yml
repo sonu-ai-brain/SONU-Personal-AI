@@ -1,55 +1,20 @@
-name: Build SONU APK
+name: Legacy SONU APK workflow (disabled)
 on:
-  push:
-    branches: [ "main" ]
   workflow_dispatch:
+    inputs:
+      confirm:
+        description: "This legacy workflow is disabled. Use SONU Android PR and Release checks for the verified release."
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
 jobs:
-  build:
+  disabled:
+    if: ${{ false }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-      - name: Install Android SDK platform and build tools
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
-      - name: Prepare and validate stable signing key
-        env:
-          SONU_KEYSTORE_BASE64: ${{ secrets.SONU_KEYSTORE_BASE64 }}
-          SONU_KEYSTORE_PASSWORD: ${{ secrets.SONU_KEYSTORE_PASSWORD }}
-          SONU_KEY_ALIAS: ${{ secrets.SONU_KEY_ALIAS }}
-        run: |
-          test -n "$SONU_KEYSTORE_BASE64"
-          CLEAN_KEY="$(printf '%s' "$SONU_KEYSTORE_BASE64" | tr -cd 'A-Za-z0-9+/')"
-          test -n "$CLEAN_KEY"
-          REMAINDER=$((${#CLEAN_KEY} % 4))
-          echo "Signing key data length remainder: $REMAINDER (secret value hidden)."
-          if [ "$REMAINDER" -eq 1 ]; then
-            echo "Signing key data is truncated or corrupted; cannot decode."
-            exit 1
-          elif [ "$REMAINDER" -eq 2 ]; then
-            CLEAN_KEY="${CLEAN_KEY}=="
-          elif [ "$REMAINDER" -eq 3 ]; then
-            CLEAN_KEY="${CLEAN_KEY}="
-          fi
-          printf '%s' "$CLEAN_KEY" | base64 --decode > "$RUNNER_TEMP/sonu-release-key.jks"
-          test -s "$RUNNER_TEMP/sonu-release-key.jks"
-          keytool -list -keystore "$RUNNER_TEMP/sonu-release-key.jks" -storepass "$SONU_KEYSTORE_PASSWORD" -alias "$SONU_KEY_ALIAS" >/dev/null
-          echo "SONU_KEYSTORE_FILE=$RUNNER_TEMP/sonu-release-key.jks" >> "$GITHUB_ENV"
-      - name: Build signed debug APK
-        env:
-          SONU_KEYSTORE_PASSWORD: ${{ secrets.SONU_KEYSTORE_PASSWORD }}
-          SONU_KEY_ALIAS: ${{ secrets.SONU_KEY_ALIAS }}
-        run: gradle --no-daemon assembleDebug
-      - uses: actions/upload-artifact@v4
-        with:
-          name: SONU-debug-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+      - name: Explain replacement workflow
+        run: echo "This legacy workflow is disabled to prevent duplicate or debug builds signed with the production key. Use SONU Android PR and Release checks instead."
