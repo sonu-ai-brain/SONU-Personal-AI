@@ -14,8 +14,14 @@ public class LocalGeneralKnowledgeAnswerTest {
                 LocalGeneralKnowledgeAnswer.answer("সূর্যোদয় কোন দিকে হয়?"));
     }
 
-    @Test public void doesNotConfuseSunsetWithSunrise() {
-        assertNull(LocalGeneralKnowledgeAnswer.answer("সূর্য কোন দিকে অস্ত যায়?"));
+    @Test public void answersSunsetDirectionInBengali() {
+        assertEquals("সূর্য সাধারণত পশ্চিম দিকে অস্ত যায়।",
+                LocalGeneralKnowledgeAnswer.answer("সূর্য কোন দিকে অস্ত যায়?"));
+    }
+
+    @Test public void answersAlternateSunsetWording() {
+        assertEquals("সূর্য সাধারণত পশ্চিম দিকে অস্ত যায়।",
+                LocalGeneralKnowledgeAnswer.answer("সূর্যাস্ত কোন দিকে হয়?"));
     }
 
     @Test public void unknownQuestionFallsThroughToLocalModel() {
