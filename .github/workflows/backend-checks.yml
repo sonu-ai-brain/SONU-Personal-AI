@@ -2,13 +2,13 @@ name: SONU Backend checks
 
 on:
   push:
-    branches: ["fix/google-news-serpapi", "feature/sonu-knowledge-study-assistant", "feature/sonu-live-activity"]
+    branches: ["fix/google-news-serpapi", "feature/sonu-knowledge-study-assistant", "feature/sonu-live-activity", "feature/sonu-human-intelligence-20261216"]
     paths:
       - "backend/**"
       - "render.yaml"
       - ".github/workflows/backend-checks.yml"
   pull_request:
-    branches: ["main", "feature/sonu-knowledge-study-assistant"]
+    branches: ["main", "feature/sonu-knowledge-study-assistant", "feature/sonu-human-intelligence-20261216"]
     paths:
       - "backend/**"
       - ".github/workflows/backend-checks.yml"
@@ -32,6 +32,8 @@ jobs:
       - name: Check backend JavaScript syntax
         run: |
           node --check backend/server.js
+          node --check backend/humanity.js
+          node --check backend/test/humanity.test.js
           node --check backend/google-news.js
           node --check backend/news-page.js
           node --check backend/news-query.js
@@ -46,6 +48,8 @@ jobs:
           node --check backend/test/news-verification.test.js
           node --check backend/test/http-body.test.js
           node --check backend/test/google-news-live.integration.js
+      - name: Test SONU human intelligence policy
+        run: node --test backend/test/humanity.test.js
       - name: Test Google News parser behavior
         run: node --test backend/test/google-news.test.js
       - name: Test news query and independent publisher verification
