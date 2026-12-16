@@ -2861,7 +2861,14 @@ public class MainActivity extends Activity {
                 }
                 knowledge.append("একই ফাইলের একাধিক অংশ থাকলে সব অংশ মিলিয়ে উত্তর দেবে। H2O-র মতো রাসায়নিক সূত্রের সাবস্ক্রিপ্টসহ তথ্য সতর্কভাবে পড়বে।\n");
                 localKnowledgeContext = knowledge.toString();
-            } catch (Exception ignored) { }
+            } catch (Exception knowledgeError) {
+                android.util.Log.e("SONU-Knowledge", "Local knowledge retrieval failed", knowledgeError);
+                // Strict file/Knowledge Base questions must never fall through to the
+                // small generative model when retrieval itself failed.
+                if (isLocalKnowledgeOnlyIntent(lastUserQuestion(conversation))) {
+                    return "Local Knowledge Base পড়তে সমস্যা হয়েছে। সংরক্ষিত নথি যাচাই করা যায়নি, তাই অনুমান করে উত্তর দিচ্ছি না।";
+                }
+            }
 
             String systemPrompt =
                     "তোমার নাম সোনু। তুমি সংক্ষিপ্ত, নির্ভুল ও বন্ধুসুলভ বাংলা ব্যক্তিগত সহকারী।\n" +
