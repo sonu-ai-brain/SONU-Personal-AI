@@ -56,6 +56,7 @@ test('named Knowledge Base file read intent works without saying Knowledge Base'
   assert.equal(isKnowledgeFileReadIntent(prompt), true);
   assert.equal(isKnowledgeFileReadIntent('00-READ-ME-FIRST.txt ফাইলের পরীক্ষার প্রশ্নগুলো কী কী? প্রতিটি প্রশ্নের সঠিক উত্তরসহ বলো।'), true);
   assert.equal(isKnowledgeFileReadIntent('notes.pdf ফাইল থেকে প্রশ্নগুলোর উত্তর দাও'), true);
+  assert.equal(isKnowledgeFileReadIntent('notes.pdf-এ কী কী আছে?'), true);
   assert.equal(isKnowledgeFileReadIntent('00-READ-ME-FIRST.txt ফাইলটি তালিকায় আছে কি?'), false);
   assert.equal(isKnowledgeFileReadIntent('Knowledge Base-এ কী কী ফাইল আছে?'), false);
   assert.equal(getKnowledgeFileNameFromPrompt('Show contents of notes.docx'), 'notes.docx');
