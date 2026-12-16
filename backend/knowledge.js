@@ -238,19 +238,28 @@ async function extractFile(buffer, fileName, suppliedMime, getClient, model) {
 
 export function normalizeKnowledgeSyncPage(rows, offset = 0, limit = 200) {
   if (!Array.isArray(rows)) throw new TypeError('Knowledge Sync rows must be an array.');
+  const seenIds = new Set();
   const chunks = rows.map((row, index) => {
     const related = row?.sonu_knowledge_sources;
     const source = Array.isArray(related) ? related[0] : related;
-    if (!source || source.status !== 'completed' || !row?.id || !String(row.content || '').trim()) {
-      throw new Error('Knowledge Sync page contains an incomplete chunk at row ' + index + '.');
+    const id = String(row?.id || '').trim();
+    const sourceId = String(row?.source_id || '').trim();
+    const sourceTitle = String(source?.title || '').trim();
+    const content = String(row?.content || '');
+    const chunkIndex = Number(row?.chunk_index);
+    if (!source || source.status !== 'completed' || !id || !sourceId ||
+        !sourceTitle || !content.trim() || !Number.isSafeInteger(chunkIndex) || chunkIndex < 0 ||
+        seenIds.has(id)) {
+      throw new Error('Knowledge Sync page contains an incomplete or duplicate chunk at row ' + index + '.');
     }
+    seenIds.add(id);
     return {
-      id: String(row.id),
-      source_id: String(row.source_id || ''),
-      source_title: String(source.title || 'অজানা বই').slice(0, 300),
+      id,
+      source_id: sourceId,
+      source_title: sourceTitle.slice(0, 300),
       file_name: source.file_name ? String(source.file_name).slice(0, 180) : '',
-      chunk_index: Number(row.chunk_index) || 0,
-      content: String(row.content),
+      chunk_index: chunkIndex,
+      content,
       page_number: row.page_number == null ? null : Number(row.page_number),
       section_title: row.section_title ? String(row.section_title).slice(0, 300) : ''
     };
