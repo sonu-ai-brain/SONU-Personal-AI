@@ -2067,12 +2067,18 @@ public class MainActivity extends Activity {
         String id = task.optString("id", "");
         String title = task.optString("title", "Task");
         boolean done = task.optBoolean("done", false);
+        if (id.isEmpty()) {
+            new android.app.AlertDialog.Builder(this).setTitle("Task শনাক্ত করা যায়নি")
+                    .setMessage("এই Task-এর ID পাওয়া যায়নি, তাই পরিবর্তন করা হবে না।")
+                    .setPositiveButton("ঠিক আছে", null).show();
+            return;
+        }
         String[] actions = done
-                ? new String[]{"অসম্পন্ন হিসেবে চিহ্নিত করুন", "তালিকায় ফিরে যান"}
+                ? new String[]{"আবার অসম্পন্ন করুন", "Task মুছুন", "তালিকায় ফিরে যান"}
                 : new String[]{"সম্পন্ন হিসেবে চিহ্নিত করুন", "Task মুছুন", "তালিকায় ফিরে যান"};
         new android.app.AlertDialog.Builder(this).setTitle(title).setItems(actions, (dialog, which) -> {
-            if (which == actions.length - 1) { showCloudTasks(); return; }
-            if (!done && which == 1) {
+            if (which == 2) { showCloudTasks(); return; }
+            if (which == 1) {
                 new android.app.AlertDialog.Builder(this).setTitle("Task মুছবেন?")
                         .setMessage("“" + title + "” স্থায়ীভাবে মুছে যাবে।")
                         .setNegativeButton("বাতিল", null)
@@ -2119,7 +2125,7 @@ public class MainActivity extends Activity {
                     throw new Exception(message);
                 }
                 runOnUiThread(() -> {
-                    Toast.makeText(this, "Task আপডেট হয়েছে: " + title, Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, ("DELETE".equals(method) ? "Task মুছে ফেলা হয়েছে: " : "Task আপডেট হয়েছে: ") + title, Toast.LENGTH_LONG).show();
                     showCloudTasks();
                 });
             } catch (Exception error) {
