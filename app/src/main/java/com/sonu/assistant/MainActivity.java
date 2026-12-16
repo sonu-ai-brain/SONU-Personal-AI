@@ -1947,41 +1947,134 @@ public class MainActivity extends Activity {
     }
 
     private void showFeatureHub() {
-        LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(16), dp(12), dp(16), dp(8));
-        panel.setBackgroundColor(Color.rgb(5, 12, 43));
-        panel.addView(text("SONU-এর টুল ও স্মার্ট সুবিধাগুলো এক জায়গা থেকে ব্যবহার করুন। কার্ড সোয়াইপ করে ফিচার বেছে নিন।",
-                13, Color.rgb(220, 232, 255), false));
-        HorizontalScrollView slider = new HorizontalScrollView(this);
-        slider.setHorizontalScrollBarEnabled(false);
-        LinearLayout cards = new LinearLayout(this);
-        cards.setOrientation(LinearLayout.HORIZONTAL);
-        cards.addView(featureCard("📚", "Knowledge Base", "বই ও ফাইল সংযুক্ত করুন, বই থেকে প্রশ্ন করুন এবং নোট/MCQ তৈরি করুন।",
-                "খুলুন", Color.rgb(0, 115, 190), this::showKnowledgeMenu));
-        cards.addView(featureCard("🌐", "YouTube ও Facebook", "চ্যানেল/পেজ সংযোগ, YouTube Analytics এবং Facebook সংযোগের অবস্থা দেখুন।",
-                "সোশ্যাল টুলস", Color.rgb(155, 70, 165), this::showSocialTools));
-        cards.addView(featureCard("🧠", "AI সংযোগ", "Cloud Backend URL ও Access Key সেট করুন। Local AI-ও SONU-এর বিদ্যমান ব্যবস্থায় ব্যবহার করুন।",
-                "AI সেটিংস", Color.rgb(30, 105, 185), this::configureCloud));
-        cards.addView(featureCard("🎙️", "হ্যান্ডস-ফ্রি", "মাইক্রোফোনে SONU-র সঙ্গে কথা বলুন। চালু/বন্ধ করার নিয়ন্ত্রণ এখানে।",
-                handsFree ? "বন্ধ করুন" : "চালু করুন", Color.rgb(0, 140, 125), this::toggleHandsFree));
-        cards.addView(featureCard("🗣️", "ভয়েস ভাষা", "বাংলা ও English ভয়েস রিকগনিশনের মধ্যে পরিবর্তন করুন।",
-                "ভাষা বদলান", Color.rgb(185, 110, 25), () -> {
-                    if (speechLanguageButton != null) speechLanguageButton.performClick();
-                }));
-        cards.addView(featureCard("⏰", "রিমাইন্ডার", "SONU-র কাজের রিমাইন্ডার নোটিফিকেশন সিঙ্ক করুন।",
-                "সিঙ্ক করুন", Color.rgb(40, 105, 170), () -> {
-                    requestNotificationPermission();
-                    ReminderScheduler.sync(this);
-                    Toast.makeText(this, "রিমাইন্ডার সিঙ্ক করা হচ্ছে", Toast.LENGTH_SHORT).show();
-                }));
-        slider.addView(cards);
-        panel.addView(slider, new LinearLayout.LayoutParams(-1, dp(300)));
-        TextView footer = text("নতুন ফিচার যুক্ত হলে এই প্যানেল থেকেই সহজে পাওয়া যাবে।", 11, Color.rgb(160, 190, 230), false);
-        footer.setPadding(0, dp(8), 0, 0);
-        panel.addView(footer);
-        new android.app.AlertDialog.Builder(this).setTitle("👑  SONU Feature Studio")
-                .setView(panel).setNegativeButton("বন্ধ", null).show();
+        final String[] sections = {
+                "📚  Knowledge Base",
+                "🧠  Memory ও Tasks",
+                "💬  কথোপকথন",
+                "🎙️  Voice ও Hands-free",
+                "☁️  Cloud / Local AI",
+                "⏰  Reminder",
+                "📊  Live Activity",
+                "▶️  YouTube ও Facebook"
+        };
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("SONU Menu")
+                .setItems(sections, (dialog, which) -> showFeatureSubmenu(which))
+                .setNegativeButton("বন্ধ", null)
+                .show();
+    }
+
+    private void showFeatureSubmenu(int section) {
+        switch (section) {
+            case 0:
+                showKnowledgeMenu();
+                return;
+            case 1:
+                new android.app.AlertDialog.Builder(this)
+                        .setTitle("Memory ও Tasks")
+                        .setItems(new String[]{"SONU-র সংরক্ষিত Memory সম্পর্কে জিজ্ঞাসা",
+                                "নতুন Task যোগ করুন", "Task তালিকা দেখুন", "Task সম্পন্ন করুন"},
+                                (d, which) -> {
+                                    String[] prompts = {
+                                            "আমার সম্পর্কে কী কী তথ্য মনে রেখেছ? সংরক্ষিত Memory দেখাও।",
+                                            "আমার জন্য একটি নতুন Task যোগ করতে চাই। আগে বিস্তারিত জিজ্ঞাসা করো।",
+                                            "আমার বর্তমান Task তালিকা দেখাও।",
+                                            "আমার Task সম্পন্ন করতে চাই। কোন Taskটি সম্পন্ন করব তা জিজ্ঞাসা করো।"
+                                    };
+                                    openAskWithPrompt(prompts[which]);
+                                })
+                        .setNegativeButton("পেছনে", (d, w) -> showFeatureHub())
+                        .show();
+                return;
+            case 2:
+                new android.app.AlertDialog.Builder(this)
+                        .setTitle("কথোপকথন")
+                        .setItems(new String[]{"আগের কথোপকথন দেখুন", "সর্বশেষ উত্তর কপি করুন",
+                                "নতুন কথোপকথন শুরু করুন"},
+                                (d, which) -> {
+                                    if (which == 0) showConversationHistory();
+                                    else if (which == 1) copyLatestAnswer();
+                                    else resetConversation();
+                                })
+                        .setNegativeButton("পেছনে", (d, w) -> showFeatureHub())
+                        .show();
+                return;
+            case 3:
+                new android.app.AlertDialog.Builder(this)
+                        .setTitle("Voice ও Hands-free")
+                        .setItems(new String[]{
+                                handsFree ? "Hands-free বন্ধ করুন" : "Hands-free চালু করুন",
+                                englishSpeech ? "ভয়েস ভাষা বাংলা করুন" : "ভয়েস ভাষা English করুন",
+                                "এখনই মাইক্রোফোনে কথা বলুন"
+                        }, (d, which) -> {
+                            if (which == 0) toggleHandsFree();
+                            else if (which == 1 && speechLanguageButton != null) speechLanguageButton.performClick();
+                            else listen();
+                        })
+                        .setNegativeButton("পেছনে", (d, w) -> showFeatureHub())
+                        .show();
+                return;
+            case 4:
+                new android.app.AlertDialog.Builder(this)
+                        .setTitle("Cloud / Local AI")
+                        .setMessage("Cloud AI-এর URL ও Access Key সেটিংস পরিবর্তন করুন। Cloud না থাকলে Local AI ব্যবহারের ব্যবস্থা অপরিবর্তিত থাকবে।")
+                        .setPositiveButton("AI সেটিংস খুলুন", (d, w) -> configureCloud())
+                        .setNegativeButton("পেছনে", (d, w) -> showFeatureHub())
+                        .show();
+                return;
+            case 5:
+                new android.app.AlertDialog.Builder(this)
+                        .setTitle("Reminder")
+                        .setMessage("SONU-কে কথায় নতুন Reminder তৈরি করতে, পরিবর্তন করতে বা তালিকা দেখতে বলুন। Android নোটিফিকেশন সিঙ্কও এখানে করা যাবে।")
+                        .setPositiveButton("Reminder সিঙ্ক", (d, w) -> {
+                            requestNotificationPermission();
+                            ReminderScheduler.sync(this);
+                            Toast.makeText(this, "রিমাইন্ডার সিঙ্ক করা হচ্ছে", Toast.LENGTH_SHORT).show();
+                        })
+                        .setNeutralButton("SONU-কে বলুন", (d, w) ->
+                                openAskWithPrompt("আমার Reminder তৈরি বা পরিচালনা করতে সাহায্য করো। আগে কী মনে করিয়ে দিতে হবে এবং কখন, তা জিজ্ঞাসা করো।"))
+                        .setNegativeButton("পেছনে", (d, w) -> showFeatureHub())
+                        .show();
+                return;
+            case 6:
+                showLiveActivityDetails();
+                return;
+            case 7:
+                showSocialTools();
+                return;
+            default:
+                return;
+        }
+    }
+
+    private void openAskWithPrompt(String prompt) {
+        if (input != null) input.setText(prompt);
+        showDirectAskDialog();
+    }
+
+    private void showConversationHistory() {
+        StringBuilder content = new StringBuilder();
+        for (int i = 0; i < history.length(); i++) {
+            JSONObject item = history.optJSONObject(i);
+            if (item == null) continue;
+            String role = item.optString("role", "");
+            String message = item.optString("content", "").trim();
+            if (message.isEmpty()) continue;
+            content.append("assistant".equals(role) ? "SONU: " : "আপনি: ")
+                    .append("assistant".equals(role) ? cleanAssistantText(message) : message)
+                    .append("\n\n");
+        }
+        if (content.length() == 0) content.append("এখনও কোনো কথোপকথন নেই।");
+        ScrollView view = new ScrollView(this);
+        TextView historyText = text(content.toString(), 14, Color.WHITE, false);
+        historyText.setPadding(dp(16), dp(12), dp(16), dp(12));
+        view.addView(historyText);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("সাম্প্রতিক কথোপকথন")
+                .setView(view)
+                .setPositiveButton("বন্ধ", null)
+                .setNeutralButton("সর্বশেষ উত্তর কপি", (d, w) -> copyLatestAnswer())
+                .show();
     }
 
     private void showSocialTools() {
