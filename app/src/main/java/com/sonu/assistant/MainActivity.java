@@ -2689,7 +2689,7 @@ public class MainActivity extends Activity {
         if (question == null) return false;
         String q = question.toLowerCase(Locale.ROOT);
         return q.matches("(?s).*(লোকাল\\s*(বেস|নলেজ|জ্ঞান)|local\\s*(knowledge|database|db)|knowledge\\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার|আমার\\s*(শেখানো|পড়ানো|পড়ানো)|বই\\s*থেকে|ফাইল\\s*থেকে|সংরক্ষিত\\s*(জ্ঞান|তথ্য)|শেখানো\\s*তথ্য).*")
-                || q.matches("(?s).*[\\p{L}\\p{N}_-]+\\.(pdf|docx?|txt|md|html?).*");
+                || q.matches("(?s).*[\\p{L}\\p{N}_-]+\\.(pdf|docx?|txt|md|html?|jpe?g|png).*");
     }
 
     private boolean isLocalOnlyIntent(String question) {
