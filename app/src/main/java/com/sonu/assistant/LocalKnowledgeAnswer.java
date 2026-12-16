@@ -110,6 +110,14 @@ final class LocalKnowledgeAnswer {
             if (candidate.matched.containsAll(queryTokens)) fullMatches.add(candidate);
         }
 
+        // A single field label must never resolve to two different values,
+        // even when retrieval returns chunks from multiple documents.
+        Map<String, String> answersForEveryLabel = new LinkedHashMap<>();
+        for (QaCandidate candidate : candidates) {
+            String previous = answersForEveryLabel.putIfAbsent(candidate.labelKey, candidate.answer);
+            if (previous != null && !normalize(previous).equals(normalize(candidate.answer))) return null;
+        }
+
         Map<String, String> answersForEveryMatch = new LinkedHashMap<>();
         for (QaCandidate candidate : candidates) {
             String matchKey = joined(candidate.matched);
