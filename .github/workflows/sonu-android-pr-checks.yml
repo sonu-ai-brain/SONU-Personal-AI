@@ -9,7 +9,7 @@ on:
       - "gradle.properties"
       - ".github/workflows/sonu-android-pr-checks.yml"
   pull_request:
-    branches: [ "main", "feature/sonu-knowledge-study-assistant", "fix/local-kb-retrieval-20261216" ]
+    branches: [ "main", "feature/sonu-knowledge-study-assistant", "fix/local-kb-retrieval-20261216", "fix/stable-device-apk-signing-20261216" ]
     paths:
       - "app/**"
       - "*.gradle"
