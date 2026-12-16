@@ -65,25 +65,44 @@ public final class LocalKnowledgeStore extends SQLiteOpenHelper {
             if (token.length() >= 2) terms.add(token);
         }
         if (terms.isEmpty()) return result;
+
+        // Search the document labels as well as the chunk text. This is important when
+        // a user names a particular file but the filename is not repeated in its content.
         StringBuilder where = new StringBuilder();
+        StringBuilder score = new StringBuilder();
         List<String> args = new ArrayList<>();
+        List<String> scoreArgs = new ArrayList<>();
         for (String term : terms) {
+            String pattern = "%" + term + "%";
             if (where.length() > 0) where.append(" OR ");
-            where.append("content LIKE ?");
-            args.add("%" + term.replace("%", "\\%").replace("_", "\\_") + "%");
+            where.append("(lower(content) LIKE ? OR lower(file_name) LIKE ? OR lower(source_title) LIKE ?)");
+            args.add(pattern);
+            args.add(pattern);
+            args.add(pattern);
+
+            if (score.length() > 0) score.append(" + ");
+            score.append("(CASE WHEN lower(file_name) LIKE ? THEN 12 ELSE 0 END)")
+                    .append(" + (CASE WHEN lower(source_title) LIKE ? THEN 8 ELSE 0 END)")
+                    .append(" + (CASE WHEN lower(content) LIKE ? THEN 1 ELSE 0 END)");
+            scoreArgs.add(pattern);
+            scoreArgs.add(pattern);
+            scoreArgs.add(pattern);
         }
+        args.addAll(scoreArgs);
         args.add(String.valueOf(Math.max(1, Math.min(8, maxResults))));
+
         try (LocalKnowledgeStore helper = new LocalKnowledgeStore(context);
              Cursor c = helper.getReadableDatabase().rawQuery(
-                     "SELECT source_title, file_name, page_number, section_title, content FROM knowledge_chunks WHERE " +
-                             where + " ORDER BY updated_at DESC, chunk_index ASC LIMIT ?", args.toArray(new String[0]))) {
+                     "SELECT source_title, file_name, page_number, section_title, content FROM knowledge_chunks WHERE (" +
+                             where + ") ORDER BY (" + score + ") DESC, updated_at DESC, chunk_index ASC LIMIT ?",
+                     args.toArray(new String[0]))) {
             while (c.moveToNext()) {
                 StringBuilder item = new StringBuilder();
                 item.append("বই: ").append(c.getString(0));
                 if (c.getString(1) != null && !c.getString(1).isEmpty()) item.append(" (").append(c.getString(1)).append(")");
                 if (!c.isNull(2)) item.append(", পৃষ্ঠা: ").append(c.getInt(2));
                 if (c.getString(3) != null && !c.getString(3).isEmpty()) item.append(", অধ্যায়: ").append(c.getString(3));
-                item.append("\n").append(c.getString(4));
+                item.append("\\n").append(c.getString(4));
                 result.add(item.toString());
             }
         } catch (Exception ignored) { }
