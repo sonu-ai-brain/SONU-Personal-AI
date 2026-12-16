@@ -2342,7 +2342,38 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    private String lastUserQuestion(JSONArray conversation) {
+        for (int i = conversation.length() - 1; i >= 0; i--) {
+            JSONObject item = conversation.optJSONObject(i);
+            if (item != null && "user".equals(item.optString("role"))) {
+                return item.optString("content", "");
+            }
+        }
+        return "";
+    }
+
+    private boolean isLocalKnowledgeOnlyIntent(String question) {
+        if (question == null) return false;
+        String q = question.toLowerCase(Locale.ROOT);
+        return q.matches("(?s).*(লোকাল\\s*(বেস|নলেজ|জ্ঞান)|local\\s*(knowledge|database|db)|knowledge\\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার|আমার\\s*(শেখানো|পড়ানো|পড়ানো)|বই\\s*থেকে|ফাইল\\s*থেকে|সংরক্ষিত\\s*(জ্ঞান|তথ্য)|শেখানো\\s*তথ্য).*")
+                || q.matches("(?s).*\\b[a-z0-9_-]+\\.(pdf|docx?|txt|md|html?)\\b.*");
+    }
+
+    private boolean isLocalOnlyIntent(String question) {
+        if (question == null) return false;
+        String q = question.toLowerCase(Locale.ROOT);
+        return isLocalKnowledgeOnlyIntent(question)
+                || q.matches("(?s).*(তোমার\\s*(নিজের\\s*)?(নলেজ|জ্ঞান)|নিজের\\s*জ্ঞান|তোমার\\s*জানা\\s*থেকে|offline|অফলাইনে).*");
+    }
+
     private String askCloudOrLocal(JSONArray conversation) {
+        String question = lastUserQuestion(conversation);
+        // Knowledge/own-knowledge requests must remain on-device even when Cloud is online.
+        if (isLocalOnlyIntent(question)) {
+            String local = askLocal(conversation);
+            setAiStatus("● বর্তমানে ব্যবহৃত: Local AI • Offline Knowledge");
+            return local;
+        }
         String base = prefs.getString("cloud_url", "").trim();
         if (!base.isEmpty()) {
             String cloud = askCloud(conversation);
@@ -2444,21 +2475,26 @@ public class MainActivity extends Activity {
                     new Locale("bn", "IN")).format(new Date());
             String localKnowledgeContext = "";
             try {
-                String lastQuestion = "";
-                for (int i = conversation.length() - 1; i >= 0; i--) {
-                    JSONObject item = conversation.optJSONObject(i);
-                    if (item != null && "user".equals(item.optString("role"))) {
-                        lastQuestion = item.optString("content", "");
-                        break;
-                    }
+                String lastQuestion = lastUserQuestion(conversation);
+                boolean strictKnowledge = isLocalKnowledgeOnlyIntent(lastQuestion);
+                List<String> knowledgeHits = LocalKnowledgeStore.search(this, lastQuestion, 12);
+                if (strictKnowledge && knowledgeHits.isEmpty()) {
+                    return "আপনার প্রশ্নের জন্য Local Knowledge Base-এ মিল থাকা তথ্য পাওয়া যায়নি। তাই অনুমান করে উত্তর দিচ্ছি না।";
                 }
-                List<String> knowledgeHits = LocalKnowledgeStore.search(this, lastQuestion, 5);
+                StringBuilder knowledge = new StringBuilder("\n\nSONU LOCAL KNOWLEDGE MEMORY:\n");
                 if (!knowledgeHits.isEmpty()) {
-                    StringBuilder knowledge = new StringBuilder("\n\nSONU LOCAL KNOWLEDGE MEMORY থেকে পাওয়া প্রাসঙ্গিক তথ্য:\n");
                     for (String hit : knowledgeHits) knowledge.append("\n---\n").append(hit);
-                    knowledge.append("\n\nনির্দেশ: উপরের Local Knowledge-কে বইভিত্তিক তথ্যের প্রাথমিক উৎস হিসেবে ব্যবহার করবে। তথ্যের বাইরে অনুমান করবে না। তথ্য না থাকলে বলবে Local Knowledge-এ উত্তরটি পাওয়া যায়নি। বইয়ের নাম/পৃষ্ঠা জানা থাকলে উল্লেখ করবে।\n");
-                    localKnowledgeContext = knowledge.toString();
+                } else {
+                    knowledge.append("এই প্রশ্নের সঙ্গে মেলে এমন কোনো সংরক্ষিত অংশ পাওয়া যায়নি।");
                 }
+                knowledge.append("\n\nউত্তর দেওয়ার নিয়ম:\n");
+                if (strictKnowledge) {
+                    knowledge.append("ব্যবহারকারী Local Knowledge/বই/ফাইল থেকে উত্তর চেয়েছেন। কেবল উপরের নথির তথ্য ব্যবহার করবে। প্রতিটি উপ-প্রশ্নের উত্তর আলাদাভাবে মিলিয়ে দেবে। নথিতে না থাকলে স্পষ্টভাবে বলবে পাওয়া যায়নি; নিজের সাধারণ জ্ঞান দিয়ে ঘাটতি পূরণ করবে না।\n");
+                } else {
+                    knowledge.append("প্রাসঙ্গিক সংরক্ষিত তথ্য থাকলে তা কাজে লাগাবে। সাধারণ জ্ঞানের প্রশ্ন হলে Local AI-র নিজস্ব জ্ঞান ব্যবহার করতে পারো; তবে নথির তথ্যকে বিকৃত করবে না এবং না জানা তথ্য বানাবে না।\n");
+                }
+                knowledge.append("একই ফাইলের একাধিক অংশ থাকলে সব অংশ মিলিয়ে উত্তর দেবে। H2O-র মতো রাসায়নিক সূত্রের সাবস্ক্রিপ্টসহ তথ্য সতর্কভাবে পড়বে।\n");
+                localKnowledgeContext = knowledge.toString();
             } catch (Exception ignored) { }
 
             String systemPrompt =
