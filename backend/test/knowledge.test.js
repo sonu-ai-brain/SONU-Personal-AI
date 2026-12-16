@@ -1,4 +1,6 @@
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { cleanKnowledgeHtml, splitKnowledgeText, safeKnowledgeFileName, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt, getKnowledgeRequestMode, isExternalSearchIntent, normalizeKnowledgeSyncPage } from '../knowledge.js';
 
@@ -115,4 +117,12 @@ test('Cloud sync page reports pagination only when page is full', () => {
   assert.equal(page.chunks.length, 250);
   assert.equal(page.nextOffset, 250);
   assert.equal(page.hasMore, true);
+});
+
+
+test('SQL whitespace tokenization migration uses a single regex escape', () => {
+  const migrationPath = new URL('../migrations/20261216_fix_knowledge_search_whitespace_tokenization.sql', import.meta.url);
+  const migration = readFileSync(fileURLToPath(migrationPath), 'utf8');
+  assert.ok(migration.includes(String.raw`regexp_split_to_table(coalesce(query_text, ''), '\s+') as token`));
+  assert.ok(!migration.includes(String.raw`regexp_split_to_table(coalesce(query_text, ''), '\\\\s+') as token`));
 });
