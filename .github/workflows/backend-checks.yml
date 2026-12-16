@@ -33,6 +33,8 @@ jobs:
         run: |
           node --check backend/server.js
           node --check backend/humanity.js
+          node --check backend/goal-planning.js
+          node --check backend/test/goal-planning.test.js
           node --check backend/test/humanity.test.js
           node --check backend/google-news.js
           node --check backend/news-page.js
@@ -50,6 +52,8 @@ jobs:
           node --check backend/test/google-news-live.integration.js
       - name: Test SONU human intelligence policy
         run: node --test backend/test/humanity.test.js
+      - name: Test goal planning consent boundaries
+        run: node --test backend/test/goal-planning.test.js
       - name: Test Google News parser behavior
         run: node --test backend/test/google-news.test.js
       - name: Test news query and independent publisher verification
