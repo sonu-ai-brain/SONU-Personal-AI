@@ -32,7 +32,7 @@ final class LocalKnowledgeAnswer {
                 "আমার", "আমাকে", "আমরা", "তোমার", "তুমি", "আপনার", "আপনি",
                 "কী", "কি", "কেন", "কিভাবে", "কীভাবে", "হল", "হলো", "হয়", "হয়",
                 "বল", "বলো", "বলুন", "জানাও", "জানান", "দাও", "দিন", "উত্তর",
-                "প্রশ্ন", "করো", "করুন", "করে", "দিতে", "পারবে", "পারে",
+                "প্রশ্ন", "করো", "করুন", "করে", "দিতে", "পারবে", "পারে", "এবং", "আর", "ও", "সাথে", "এর",
                 "এই", "ওই", "সেই", "একটি", "একটা", "আমার", "থেকে", "মধ্যে",
                 "ফাইল", "ফাইলে", "নথি", "নথিতে", "বই", "বইতে", "লোকাল",
                 "বেস", "নলেজ", "জ্ঞান", "জ্ঞানভান্ডার", "জ্ঞানভাণ্ডার",
@@ -111,6 +111,13 @@ final class LocalKnowledgeAnswer {
             if (candidate.matched.containsAll(queryTokens)) fullMatches.add(candidate);
         }
 
+        Map<String, String> answersForEveryMatch = new LinkedHashMap<>();
+        for (QaCandidate candidate : candidates) {
+            String matchKey = joined(candidate.matched);
+            String previous = answersForEveryMatch.putIfAbsent(matchKey, candidate.answer);
+            if (previous != null && !normalize(previous).equals(normalize(candidate.answer))) return null;
+        }
+
         List<QaCandidate> selected = new ArrayList<>();
         if (!fullMatches.isEmpty()) {
             selected.addAll(fullMatches);
@@ -119,11 +126,12 @@ final class LocalKnowledgeAnswer {
             ordered.sort(Comparator.comparingInt((QaCandidate c) -> c.matched.size()).reversed());
             Set<String> covered = new LinkedHashSet<>();
             for (QaCandidate candidate : ordered) {
-                if (!intersection(candidate.matched, covered).isEmpty()) {
-                    // Same question fragment with a different answer is ambiguous.
-                    continue;
+                Set<String> adds = new LinkedHashSet<>(candidate.matched);
+                adds.removeAll(covered);
+                if (!adds.isEmpty()) {
+                    selected.add(candidate);
+                    covered.addAll(candidate.matched);
                 }
-                if (covered.addAll(candidate.matched)) selected.add(candidate);
             }
             if (!covered.containsAll(queryTokens)) return null;
         }
@@ -168,7 +176,7 @@ final class LocalKnowledgeAnswer {
         value = FILE_NAME.matcher(value).replaceAll(" ");
         Set<String> result = new LinkedHashSet<>();
         for (String raw : value.split("[^\\p{L}\\p{N}]+")) {
-            String token = raw.trim();
+            String token = canonicalToken(raw.trim());
             if (token.isEmpty()) continue;
             if (token.endsWith("টা") && token.length() > 3) token = token.substring(0, token.length() - 2);
             if (token.endsWith("টি") && token.length() > 3) token = token.substring(0, token.length() - 2);
@@ -176,6 +184,13 @@ final class LocalKnowledgeAnswer {
             result.add(token);
         }
         return result;
+    }
+
+    private static String canonicalToken(String token) {
+        if ("প্রিয়".equals(token)) return "প্রিয়";
+        if ("বিষয়".equals(token)) return "বিষয়";
+        if ("রাসায়নিক".equals(token)) return "রাসায়নিক";
+        return token;
     }
 
     private static Set<String> intersection(Set<String> left, Set<String> right) {
