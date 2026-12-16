@@ -16,7 +16,7 @@ export function detectEmotionCue(prompt) {
 export function detectConversationRole(prompt) {
   const text = normalize(prompt);
   // Explicit instructions override keyword-based role guesses.
-  if (/শুধু শুনুন|শুধু শুনবে|এখন উপদেশ নয়|এখন উপদেশ নয়|just listen|listen only/.test(text)) return 'companion';
+  if (/শুধু শুনুন|শুধু আমার কথা শুনুন|শুধু শুনবে|শুধু.*শুনুন|এখন উপদেশ নয়|এখন উপদেশ নয়|উপদেশ চাই না|উপদেশ দেবেন না|পরামর্শ চাই না|পরামর্শ দেবেন না|just listen|listen only|don't give advice|no advice/.test(text)) return 'companion';
   if (/শিক্ষকের মতো|পড়িয়ে দাও|পড়িয়ে দাও|শেখাও|বুঝিয়ে বল|বুঝিয়ে বল|ধাপে ধাপে বোঝাও|teach me|explain/.test(text)) return 'teacher';
   if (/পরামর্শ|কী করা উচিত|কি করা উচিত|কী করব|কি করব|সিদ্ধান্ত নিতে|তুলনা করে বল|advice|should i|help me decide/.test(text)) return 'adviser';
   if (/লক্ষ্য|পরিকল্পনা|পরিকল্পনা করে|রুটিন|অগ্রগতি|কীভাবে শুরু|কিভাবে শুরু|goal|roadmap|plan my|schedule/.test(text)) return 'execution_coach';
