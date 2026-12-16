@@ -81,6 +81,17 @@ export function isKnowledgeBaseIntent(prompt) {
   return /(knowledge\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার)/i.test(String(prompt || ''));
 }
 
+export function isKnowledgeContextIntent(prompt) {
+  const text = String(prompt || '');
+  return isKnowledgeFileReadIntent(text) ||
+    /(knowledge\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার|আমার\s+(?:সংরক্ষিত\s+)?(?:নথি|ফাইল|বই)|নিজস্ব\s+(?:নথি|ফাইল|বই)|আমার\s+(?:ফাইল|বই))/i.test(text);
+}
+
+export function isExplicitKnowledgeOnlyIntent(prompt) {
+  const text = String(prompt || '');
+  return /শুধু.{0,35}(?:knowledge\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার|ফাইল|নথি|বই)|(?:knowledge\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার|নিজস্ব ফাইল|সংরক্ষিত তথ্য).{0,45}(?:থেকেই|থেকে উত্তর|এর বাইরে নয়|এর বাইরে নয়|কেবল)|\bonly\b.{0,45}(?:knowledge\s*base|my\s+(?:files|documents|books))|(?:knowledge\s*base|my\s+(?:files|documents|books)).{0,45}\b(?:only|exclusively)\b/i.test(text);
+}
+
 export function isExternalSearchIntent(prompt) {
   const text = String(prompt || '').toLocaleLowerCase();
   const forbidsSearch = /(?:সার্চ|search).{0,35}(?:করবে না|করো না|করবেন না|করতে হবে না|কোরো না|নয়|নয়)|(?:don't|do not|no)\s+(?:live\s+|web\s+|online\s+)?search/i.test(text);
