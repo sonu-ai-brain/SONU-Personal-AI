@@ -2,13 +2,13 @@ name: SONU Backend checks
 
 on:
   push:
-    branches: ["fix/google-news-serpapi"]
+    branches: ["fix/google-news-serpapi", "feature/sonu-knowledge-study-assistant", "feature/sonu-live-activity", "feature/sonu-human-intelligence-20261216", "feature/sonu-premium-personal-ai-20261216"]
     paths:
       - "backend/**"
       - "render.yaml"
       - ".github/workflows/backend-checks.yml"
   pull_request:
-    branches: ["main"]
+    branches: ["main", "feature/sonu-knowledge-study-assistant", "feature/sonu-human-intelligence-20261216"]
     paths:
       - "backend/**"
       - ".github/workflows/backend-checks.yml"
@@ -27,22 +27,45 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "20"
+      - name: Install pinned backend dependencies
+        run: npm install --prefix backend --ignore-scripts --no-audit --no-fund
       - name: Check backend JavaScript syntax
         run: |
           node --check backend/server.js
+          node --check backend/humanity.js
+          node --check backend/goal-planning.js
+          node --check backend/test/goal-planning.test.js
+          node --check backend/test/humanity.test.js
           node --check backend/google-news.js
           node --check backend/news-page.js
+          node --check backend/news-query.js
+          node --check backend/news-verification.js
           node --check backend/http-body.js
+          node --check backend/knowledge.js
+          node --check backend/search-verification.js
+          node --check backend/test/knowledge.test.js
+          node --check backend/test/search-verification.test.js
           node --check backend/test/google-news.test.js
           node --check backend/test/news-page.test.js
+          node --check backend/test/news-verification.test.js
           node --check backend/test/http-body.test.js
           node --check backend/test/google-news-live.integration.js
+      - name: Test SONU human intelligence policy
+        run: node --test backend/test/humanity.test.js
+      - name: Test goal planning consent boundaries
+        run: node --test backend/test/goal-planning.test.js
       - name: Test Google News parser behavior
         run: node --test backend/test/google-news.test.js
+      - name: Test news query and independent publisher verification
+        run: node --test backend/test/news-verification.test.js
       - name: Test production publisher page logic
         run: |
           node --test backend/test/news-page.test.js
           node --test backend/test/http-body.test.js
+      - name: Test Knowledge Base helpers
+        run: node --test backend/test/knowledge.test.js
+      - name: Test general search routing and source privacy
+        run: node --test backend/test/search-verification.test.js
       - name: Verify search integration guardrails
         run: |
           node --input-type=module <<'NODE'
