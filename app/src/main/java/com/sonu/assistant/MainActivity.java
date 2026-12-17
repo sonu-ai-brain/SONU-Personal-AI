@@ -281,14 +281,18 @@ public class MainActivity extends Activity {
         liveActivityCard.setBackground(panel(Color.rgb(8, 25, 48), Color.rgb(55, 145, 255), 14));
         liveActivityCard.setOnClickListener(v -> showLiveActivityDetails());
         root.addView(support, new FrameLayout.LayoutParams(1, 1, Gravity.BOTTOM | Gravity.RIGHT));
-        // Keep a compact, visible Live Activity card on the avatar home screen.
-        // The functional chat controls remain retained in the hidden support view.
+        // Keep Live Activity visible above the new persistent quick-navigation bar.
         FrameLayout.LayoutParams liveCardParams = new FrameLayout.LayoutParams(
-                -1, dp(66), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+                -1, dp(58), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         liveCardParams.leftMargin = dp(18);
         liveCardParams.rightMargin = dp(18);
-        liveCardParams.bottomMargin = dp(14);
+        liveCardParams.bottomMargin = dp(82);
         root.addView(liveActivityCard, liveCardParams);
+
+        // UI-only refresh: reuse existing feature and Ask flows without changing
+        // their underlying behaviour or assistant/backend integrations.
+        SonuHomeUi.attach(this, root, stage, menuTab, askTab,
+                () -> showFeatureHub(), () -> showDirectAskDialog());
 
         setContentView(root);
         if (history.length() == 0) {
