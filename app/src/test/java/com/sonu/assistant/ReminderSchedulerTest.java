@@ -20,8 +20,8 @@ public class ReminderSchedulerTest {
     }
 
     @Test public void versionedAlarmKeyChangesWhenDueTimeChanges() {
-        String first = "task-1|1797553200000";
-        String second = "task-1|1797556800000";
+        String first = ReminderScheduler.alarmKeyFor("task-1", 1797553200000L);
+        String second = ReminderScheduler.alarmKeyFor("task-1", 1797556800000L);
         assertNotEquals(first, second);
         assertEquals("task-1", second.substring(0, second.indexOf('|')));
     }
