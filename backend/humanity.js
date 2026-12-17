@@ -9,7 +9,19 @@ export function detectEmotionCue(prompt) {
     ['excitement', /খুব খুশি|দারুণ লাগছে|উত্তেজিত|আনন্দিত|সফল হয়েছি|সফল হয়েছি|excited|thrilled|happy|celebrat/],
     ['confusion', /বুঝতে পারছি না|দ্বিধায়|দ্বিধায়|কনফিউজড|confused|not sure|uncertain/]
   ];
-  for (const [emotion, pattern] of cues) if (pattern.test(text)) return emotion;
+  for (const [emotion, pattern] of cues) {
+    const match = pattern.exec(text);
+    if (!match) continue;
+    const start = match.index;
+    const end = start + match[0].length;
+    const before = text.slice(Math.max(0, start - 48), start);
+    const after = text.slice(end, Math.min(text.length, end + 32));
+    // Avoid treating explicitly denied or resolved feelings as current distress.
+    const negatedBefore = /(?:\\bnot|\\bnever|\\bno longer|না|নয়|নয়|নেই|নই|আর নেই|আর না)(?:\\s+[\\p{L}\\p{N}_]+){0,3}\\s*$/u.test(before);
+    const negatedAfter = /^\\s*(?:(?:আর\\s*)?(?:না|নয়|নয়|নেই|নই|হয়নি|হয়নি)|(?:anymore|now|at all)\\b)/u.test(after);
+    if (negatedBefore || negatedAfter) continue;
+    return emotion;
+  }
   return 'uncertain';
 }
 
