@@ -17,6 +17,8 @@ public class ReminderSchedulerTest {
         assertEquals(utc, iso);
         assertEquals(-1L, (long) parse.invoke(null, ""));
         assertEquals(-1L, (long) parse.invoke(null, "not-a-date"));
+        assertEquals(-1L, (long) parse.invoke(null, "2026-12-18T08:30:00Zgarbage"));
+        assertEquals(-1L, (long) parse.invoke(null, "2026-12-18 08:30:00 extra"));
     }
 
     @Test public void versionedAlarmKeyChangesWhenDueTimeChanges() {
