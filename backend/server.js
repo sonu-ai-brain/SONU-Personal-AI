@@ -993,6 +993,10 @@ async function runTool(name, input, userPrompt = '') {
       }
     }
     case 'search_web': {
+      if (shouldBlockExternalSearchForKnowledge(userPrompt)) {
+        console.warn('[SONU-SEARCH] suppressed_knowledge_only', JSON.stringify({ requestId }));
+        return 'এই প্রশ্নটি Knowledge Base-সংক্রান্ত। তাই আপনার সংরক্ষিত নথির বাইরে Browser/Google/Bing সার্চ করা হচ্ছে না।';
+      }
       const count = Array.isArray(input?.queries) ? input.queries.length : 0;
       console.log('[SONU-SEARCH] tool_called', JSON.stringify({ queryCount: count }));
       try {
