@@ -41,7 +41,7 @@ public class MainActivity extends Activity {
     private static final int CAMERA_PERMISSION = 14;
     private static final int KNOWLEDGE_INPUT_FOLDER_PICKER = 21;
     private static final int KNOWLEDGE_OUTPUT_FOLDER_PICKER = 22;
-    private static final int MAX_HISTORY = 8;
+    private static final int MAX_HISTORY = 30;
     private EditText input;
     private TextView chat, status, aiStatus;
     private Button sendButton;
