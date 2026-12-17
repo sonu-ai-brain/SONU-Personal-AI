@@ -19,10 +19,16 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 public final class ReminderScheduler {
+    private static final java.util.concurrent.atomic.AtomicBoolean SYNC_RUNNING =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+
     private ReminderScheduler() {}
 
     public static void sync(Context context) {
         Context app = context.getApplicationContext();
+        // Startup, permission callbacks and manual sync can overlap. Serialize them
+        // so one sync cannot cancel alarms installed by another sync.
+        if (!SYNC_RUNNING.compareAndSet(false, true)) return;
         new Thread(() -> {
             HttpURLConnection connection = null;
             try {
@@ -61,7 +67,7 @@ public final class ReminderScheduler {
                         String title = task.optString("title", "আপনার একটি কাজ");
                         long when = parseDue(task.optString("due", ""));
                         if (id.isEmpty() || when <= now) continue;
-                        String alarmKey = id + "|" + when;
+                        String alarmKey = alarmKeyFor(id, when);
                         schedule(app, alarms, id, alarmKey, title, when);
                         newIds.add(alarmKey);
 
@@ -86,8 +92,13 @@ public final class ReminderScheduler {
             } catch (Exception ignored) {
             } finally {
                 if (connection != null) connection.disconnect();
+                SYNC_RUNNING.set(false);
             }
-        }).start();
+        }, "SONU-Reminder-Sync").start();
+    }
+
+    static String alarmKeyFor(String taskId, long dueMillis) {
+        return taskId + "|" + dueMillis;
     }
 
     private static long parseDue(String value) {
