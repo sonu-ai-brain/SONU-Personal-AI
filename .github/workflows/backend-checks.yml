@@ -2,7 +2,7 @@ name: SONU Backend checks
 
 on:
   push:
-    branches: ["fix/google-news-serpapi", "feature/sonu-knowledge-study-assistant", "feature/sonu-live-activity", "feature/sonu-human-intelligence-20261216", "feature/sonu-premium-personal-ai-20261216"]
+    branches: ["fix/google-news-serpapi", "feature/sonu-knowledge-study-assistant", "feature/sonu-live-activity", "feature/sonu-human-intelligence-20261216", "feature/sonu-premium-personal-ai-20261216", "release/sonu-master-upgrade-render-20261217"]
     paths:
       - "backend/**"
       - "render.yaml"
