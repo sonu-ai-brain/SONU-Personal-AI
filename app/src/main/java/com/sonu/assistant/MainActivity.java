@@ -48,8 +48,6 @@ public class MainActivity extends Activity {
     private TextView micButton;
     private TextView activeAskTranscript;
     private ScrollView activeAskScroll;
-    private ImageView avatarView;
-    private ObjectAnimator avatarMotion;
     private ScrollView scroll;
     private TextToSpeech tts;
     private boolean ttsReady = false;
@@ -179,19 +177,8 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams statusParams = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
         root.addView(statusBar, statusParams);
 
+        // Avatar-free SONU Neon Dark dashboard.
         FrameLayout stage = new FrameLayout(this);
-        ImageView avatar = new ImageView(this);
-        avatarView = avatar;
-        avatar.setImageResource(R.drawable.sonu_avatar);
-        avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        stage.addView(avatar, new FrameLayout.LayoutParams(-1, -1));
-        avatarMotion = ObjectAnimator.ofPropertyValuesHolder(
-                avatar,
-                android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1.0f, 1.018f, 1.0f),
-                android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1.0f, 1.018f, 1.0f));
-        avatarMotion.setDuration(4200);
-        avatarMotion.setRepeatCount(ObjectAnimator.INFINITE);
-        avatarMotion.start();
 
         // Left half-visible circular Menu tab.
         TextView menuTab = text("☰", 25, Color.WHITE, true);
@@ -292,7 +279,14 @@ public class MainActivity extends Activity {
         // UI-only refresh: reuse existing feature and Ask flows without changing
         // their underlying behaviour or assistant/backend integrations.
         SonuHomeUi.attach(this, root, stage, menuTab, askTab,
-                () -> showFeatureHub(), () -> showDirectAskDialog());
+                this::showFeatureHub,
+                this::showDirectAskDialog,
+                this::showCloudTasks,
+                this::showSavedMemories,
+                () -> openAskWithPrompt("ইন্টারনেটে সাম্প্রতিক ও বাহ্যিক তথ্য খুঁজে নির্ভরযোগ্য সূত্রসহ উত্তর দাও।"),
+                this::showKnowledgeMenu,
+                this::showLiveActivityDetails,
+                this::configureCloud);
 
         setContentView(root);
         if (history.length() == 0) {
@@ -1583,11 +1577,6 @@ public class MainActivity extends Activity {
                 !answer.startsWith("AI সার্ভার ত্রুটি")) {
             addMessage("assistant", answer);
             if (ttsReady) {
-                if (avatarView != null) {
-                    avatarView.animate().rotation(1.2f).setDuration(220).withEndAction(() ->
-                            avatarView.animate().rotation(-1.2f).setDuration(440).withEndAction(() ->
-                                    avatarView.animate().rotation(0f).setDuration(220).start()).start()).start();
-                }
                 lastSpokenText = limitForSpeech(cleanSpeechText(answer));
                 lastSpokenAt = System.currentTimeMillis();
                 int spoken = tts.speak(lastSpokenText, TextToSpeech.QUEUE_ADD, null, "sonu");
