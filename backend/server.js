@@ -1983,7 +1983,7 @@ app.post('/api/chat', auth, async (req, res) => {
                 .map(row => ({ ...row, file_name: source.file_name, source_title: source.title }));
               const matchedChunks = filterRelevantKnowledgeEvidence(lastUserPrompt, allFileChunks);
               const asksForWholeFile = /সব তথ্য|সমস্ত তথ্য|পুরো ফাইল|সম্পূর্ণ ফাইল|পুরো লেখ|সম্পূর্ণ লেখ|সবগুলো অংশ|all (?:the )?contents|entire file|full text/i.test(lastUserPrompt);
-              const chunkSelection = selectKnowledgeFileChunks(allFileChunks, matchedChunks, asksForWholeFile, 80);
+              const chunkSelection = selectKnowledgeFileChunks(allFileChunks, matchedChunks, asksForWholeFile, 500);
               knowledgeEvidence = chunkSelection.chunks;
               console.info('[SONU-CHAT] knowledge_named_file_chunks', JSON.stringify({
                 requestId, fileName: requestedFileName, storedChunks: chunkSelection.totalChunks,
