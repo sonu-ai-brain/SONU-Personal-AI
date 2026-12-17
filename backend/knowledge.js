@@ -92,6 +92,12 @@ export function isExplicitKnowledgeOnlyIntent(prompt) {
   return /শুধু.{0,35}(?:knowledge\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার|ফাইল|নথি|বই)|(?:knowledge\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার|নিজস্ব ফাইল|সংরক্ষিত তথ্য).{0,45}(?:থেকেই|থেকে উত্তর|এর বাইরে নয়|এর বাইরে নয়|কেবল)|\bonly\b.{0,45}(?:knowledge\s*base|my\s+(?:files|documents|books))|(?:knowledge\s*base|my\s+(?:files|documents|books)).{0,45}\b(?:only|exclusively)\b/i.test(text);
 }
 
+export function shouldBlockExternalSearchForKnowledge(prompt) {
+  // The model may request search_web even after receiving KB evidence.
+  // Enforce the user's KB-only intent at tool-dispatch time as a hard guard.
+  return isKnowledgeContextIntent(prompt) && !isExternalSearchIntent(prompt);
+}
+
 export function isExternalSearchIntent(prompt) {
   const text = String(prompt || '').toLocaleLowerCase();
   const forbidsSearch = /(?:সার্চ|search).{0,35}(?:করবে না|করো না|করবেন না|করতে হবে না|কোরো না|নয়|নয়)|(?:don't|do not|no)\s+(?:live\s+|web\s+|online\s+)?search/i.test(text);
