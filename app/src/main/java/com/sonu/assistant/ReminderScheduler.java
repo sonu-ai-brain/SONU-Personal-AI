@@ -11,11 +11,14 @@ import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.text.SimpleDateFormat;
-import java.text.ParsePosition;
-import java.util.Date;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.util.Locale;
-import java.util.TimeZone;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -104,29 +107,29 @@ public final class ReminderScheduler {
 
     private static long parseDue(String value) {
         if (value == null || value.trim().isEmpty()) return -1;
-        String[] patterns = {
-                "yyyy-MM-dd HH:mm:ss",
-                "yyyy-MM-dd'T'HH:mm:ss",
-                "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
-                "yyyy-MM-dd'T'HH:mm:ssXXX",
-                "yyyy-MM-dd'T'HH:mm:ss.SSSX",
-                "yyyy-MM-dd'T'HH:mm:ssX"
-        };
-        for (String pattern : patterns) {
-            try {
-                SimpleDateFormat format = new SimpleDateFormat(pattern, Locale.US);
-                format.setLenient(false);
-                if (pattern.endsWith("X")) format.setTimeZone(TimeZone.getTimeZone("UTC"));
-                String input = value.trim();
-                ParsePosition position = new ParsePosition(0);
-                Date date = format.parse(input, position);
-                // SimpleDateFormat.parse(String) accepts valid prefixes such as
-                // "2026-12-18T08:30:00Zgarbage". Require the entire timestamp.
-                if (date != null && position.getIndex() == input.length() && position.getErrorIndex() < 0) {
-                    return date.getTime();
-                }
-            } catch (Exception ignored) {}
-        }
+        String input = value.trim();
+
+        // Offset-aware ISO timestamps must be converted from their explicit
+        // offset, independent of the device timezone (for example +05:30 == Z).
+        try {
+            return OffsetDateTime.parse(input, DateTimeFormatter.ISO_OFFSET_DATE_TIME)
+                    .toInstant().toEpochMilli();
+        } catch (DateTimeParseException ignored) {}
+
+        // Timestamps without an offset are local device times, matching the
+        // reminder UI and the backend's Asia/Kolkata local-time convention.
+        try {
+            return LocalDateTime.parse(input, DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+                    .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
+        } catch (DateTimeParseException ignored) {}
+
+        try {
+            DateTimeFormatter localFormat = DateTimeFormatter
+                    .ofPattern("uuuu-MM-dd HH:mm:ss", Locale.US)
+                    .withResolverStyle(ResolverStyle.STRICT);
+            return LocalDateTime.parse(input, localFormat)
+                    .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
+        } catch (DateTimeParseException ignored) {}
         return -1;
     }
 
