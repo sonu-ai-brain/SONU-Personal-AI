@@ -12,6 +12,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
+import java.text.ParsePosition;
 import java.util.Date;
 import java.util.Locale;
 import java.util.TimeZone;
@@ -116,8 +117,14 @@ public final class ReminderScheduler {
                 SimpleDateFormat format = new SimpleDateFormat(pattern, Locale.US);
                 format.setLenient(false);
                 if (pattern.endsWith("X")) format.setTimeZone(TimeZone.getTimeZone("UTC"));
-                Date date = format.parse(value.trim());
-                if (date != null) return date.getTime();
+                String input = value.trim();
+                ParsePosition position = new ParsePosition(0);
+                Date date = format.parse(input, position);
+                // SimpleDateFormat.parse(String) accepts valid prefixes such as
+                // "2026-12-18T08:30:00Zgarbage". Require the entire timestamp.
+                if (date != null && position.getIndex() == input.length() && position.getErrorIndex() < 0) {
+                    return date.getTime();
+                }
             } catch (Exception ignored) {}
         }
         return -1;
