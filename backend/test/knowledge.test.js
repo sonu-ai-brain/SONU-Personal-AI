@@ -56,6 +56,7 @@ test('production chat uses centralized Knowledge Base-only routing', () => {
   assert.match(server, /isExplicitKnowledgeOnlyIntent\(lastUserPrompt\)/);
   assert.match(server, /const shouldRunWebSearch = shouldSearchExternal;/);
   assert.match(server, /const knowledgeOnly = explicitKnowledgeOnly \|\| \(asksKnowledge && !mixedResearch && !shouldSearchExternal\)/);
+  assert.match(server, /shouldBlockExternalSearchForKnowledge\(userPrompt\)/);
 });
 
 
