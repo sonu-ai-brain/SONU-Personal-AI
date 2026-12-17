@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>SONU</title>
+<meta name="theme-color" content="#070e26">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<style>
+:root{--bg:#070e26;--panel:#101a3d;--line:#24336a;--text:#eef3ff;--dim:#9db0e0;--acc:#70e7d3;--acc2:#3cbeeb;--bad:#ff7a8a}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Noto Sans Bengali","Segoe UI",sans-serif;display:flex;flex-direction:column;overflow:hidden}
+#top{display:flex;align-items:center;gap:8px;padding:calc(8px + env(safe-area-inset-top)) 12px 8px}
+#status{flex:1;color:var(--dim);font-size:13px;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tabs{display:flex;gap:6px}.tab{background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:20px;padding:7px 14px;font-size:14px}
+.tab.on{background:var(--acc);color:#04202a;border-color:var(--acc);font-weight:600}
+#stage{position:relative;height:34vh;min-height:190px;flex:none}
+#orb{width:100%;height:100%;display:block}
+main{flex:1;min-height:0;display:flex;flex-direction:column}
+.view{display:none;flex:1;min-height:0;flex-direction:column}.view.on{display:flex}
+#log{flex:1;overflow-y:auto;padding:8px 12px;display:flex;flex-direction:column;gap:8px}
+.msg{max-width:88%;padding:10px 13px;border-radius:16px;line-height:1.55;white-space:pre-wrap;word-break:break-word;font-size:15px}
+.msg.user{align-self:flex-end;background:#1c4f86;border-bottom-right-radius:4px}
+.msg.assistant{align-self:flex-start;background:var(--panel);border:1px solid var(--line);border-bottom-left-radius:4px}
+.msg.err{border-color:var(--bad);color:var(--bad)}
+.msg a{color:var(--acc)}
+#bar{display:flex;gap:8px;padding:8px 12px calc(10px + env(safe-area-inset-bottom));align-items:flex-end}
+textarea,input[type=text],input[type=password],input[type=url]{width:100%;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:14px;padding:11px 13px;font:inherit;font-size:15px;outline:none}
+textarea{resize:none;max-height:110px}
+button{font:inherit;cursor:pointer}
+.round{flex:none;width:46px;height:46px;border-radius:50%;border:0;background:var(--acc2);color:#04202a;font-size:20px}
+.round.mic.on{background:var(--bad);color:#fff;animation:pulse 1.2s infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 10px rgba(255,122,138,.2)}}
+.pad{padding:12px;overflow-y:auto;flex:1}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:11px 13px;margin-bottom:8px;display:flex;gap:10px;align-items:center}
+.card .t{flex:1;min-width:0;word-break:break-word;font-size:15px}.card small{color:var(--dim);display:block;margin-top:2px}
+.card.done .t{text-decoration:line-through;opacity:.6}
+.x{background:none;border:0;color:var(--bad);font-size:18px}
+h3{margin:14px 0 8px;font-size:14px;color:var(--acc);letter-spacing:.04em}
+.btn{background:var(--acc);color:#04202a;border:0;border-radius:12px;padding:10px 16px;font-weight:600}
+.btn.alt{background:var(--panel);color:var(--text);border:1px solid var(--line)}
+.row{display:flex;gap:8px;margin-bottom:8px}
+#gate{position:fixed;inset:0;background:var(--bg);z-index:9;display:none;flex-direction:column;justify-content:center;gap:12px;padding:24px}
+#gate.on{display:flex}#gate h1{margin:0;color:var(--acc)}#gate p{color:var(--dim);margin:0}
+#toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#000c;padding:8px 14px;border-radius:14px;font-size:13px;display:none;z-index:10;max-width:90%}
+</style>
+</head>
+<body>
+<div id="gate"><h1>SONU</h1><p>প্রথমবার অ্যাক্সেস কী (Render-এর ACCESS_KEY) দিন। এটা শুধু আপনার এই ফোনের ব্রাউজারে থাকবে।</p>
+<input id="keyIn" type="password" placeholder="অ্যাক্সেস কী" autocomplete="off"><button class="btn" id="keyGo">চালু করুন</button><p id="gateErr" style="color:var(--bad)"></p></div>
+
+<div id="top">
+  <div class="tabs"><button class="tab on" data-v="chat">কথা</button><button class="tab" data-v="mem">মনে রাখা</button><button class="tab" data-v="kb">নলেজ</button></div>
+  <div id="status">প্রস্তুত</div>
+</div>
+<div id="stage"><canvas id="orb"></canvas></div>
+<main>
+  <section class="view on" id="v-chat">
+    <div id="log"></div>
+    <div id="bar">
+      <button class="round mic" id="mic" title="হ্যান্ডস-ফ্রি">🎙</button>
+      <textarea id="msg" rows="1" placeholder="সোনুকে লিখুন…"></textarea>
+      <button class="round" id="send">➤</button>
+    </div>
+  </section>
+  <section class="view" id="v-mem"><div class="pad" id="memBox"></div></section>
+  <section class="view" id="v-kb"><div class="pad">
+    <div class="row"><button class="btn" id="pick">📄 ফাইল যোগ করুন (PDF/ছবি/টেক্সট)</button><input type="file" id="file" multiple hidden accept=".pdf,.txt,.md,.csv,.docx,image/*"></div>
+    <div class="row"><input type="url" id="urlIn" placeholder="ওয়েবপেজ লিংক"><button class="btn alt" id="urlGo">যোগ</button></div>
+    <div class="row"><input type="text" id="askIn" placeholder="আপনার ফাইলগুলোকে প্রশ্ন করুন…"><button class="btn alt" id="askGo">জিজ্ঞাসা</button></div>
+    <div id="kbOut"></div><h3>আপনার নলেজ বেস</h3><div id="kbList"></div>
+  </div></section>
+</main>
+<div id="toast"></div>
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const store = { get(k){ try{return localStorage.getItem(k)||''}catch{return ''} }, set(k,v){ try{localStorage.setItem(k,v)}catch{} }, del(k){ try{localStorage.removeItem(k)}catch{} } };
+let KEY = store.get('sonu_key');
+let history = [];
+try { history = JSON.parse(store.get('sonu_hist') || '[]').slice(-20); } catch {}
+
+function toast(t){ const e=$('#toast'); e.textContent=t; e.style.display='block'; clearTimeout(toast.t); toast.t=setTimeout(()=>e.style.display='none',3500); }
+function setStatus(t){ $('#status').textContent=t; }
+async function api(path, opt={}){
+  const r = await fetch(path, { ...opt, headers: { 'x-access-key': KEY, ...(opt.headers||{}) } });
+  if (r.status === 401) { store.del('sonu_key'); KEY=''; gate(); throw new Error('অ্যাক্সেস কী ভুল।'); }
+  return r;
+}
+async function json(path, opt){ const r = await api(path, opt); const d = await r.json().catch(()=>({})); if(!r.ok) throw new Error([d.error,d.detail].filter(Boolean).join(' — ')||('ত্রুটি '+r.status)); return d; }
+
+/* ---------- gate ---------- */
+function gate(){ $('#gate').classList.add('on'); }
+$('#keyGo').onclick = async () => {
+  const k = $('#keyIn').value.trim(); if(!k) return;
+  $('#gateErr').textContent = 'যাচাই হচ্ছে… (সার্ভার ঘুমিয়ে থাকলে ৫০ সেকেন্ড লাগতে পারে)';
+  try {
+    const h = await (await fetch('/api/health', { headers: { 'x-access-key': k } })).json();
+    if (!h.accessKeyValid) { $('#gateErr').textContent = 'অ্যাক্সেস কী মেলেনি।'; return; }
+    KEY = k; store.set('sonu_key', k); $('#gate').classList.remove('on'); boot();
+  } catch { $('#gateErr').textContent = 'সার্ভারে সংযোগ হয়নি। একটু পরে আবার চেষ্টা করুন।'; }
+};
+
+/* ---------- tabs ---------- */
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + b.dataset.v));
+  $('#stage').style.display = b.dataset.v === 'chat' ? '' : 'none';
+  if (b.dataset.v === 'mem') loadMem(); if (b.dataset.v === 'kb') loadKb();
+});
+
+/* ---------- orb avatar (SONU's own display) ---------- */
+const cv = $('#orb'), cx2 = cv.getContext('2d'); let mood = 'idle'; const t0 = performance.now();
+function drawOrb(now){
+  const dpr = devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== w*dpr || cv.height !== h*dpr) { cv.width = w*dpr; cv.height = h*dpr; }
+  const c = cx2; c.setTransform(dpr,0,0,dpr,0,0);
+  const t = (now - t0)/1000, speed = mood==='speaking'?3.2:mood==='listening'?2.2:mood==='thinking'?4.5:1.6;
+  const amp = mood==='speaking'?0.09:0.05, X = w/2, Y = h*0.4, r = Math.min(w,h)*0.2, p = 1 + amp*Math.sin(t*speed);
+  const g = c.createLinearGradient(0,0,w,h); g.addColorStop(0,'#070e26'); g.addColorStop(1,'#140834'); c.fillStyle=g; c.fillRect(0,0,w,h);
+  const glow = c.createRadialGradient(X,Y,0,X,Y,r*3.2*p); glow.addColorStop(0, mood==='listening'?'rgba(255,122,138,.5)':'rgba(80,220,255,.47)'); glow.addColorStop(1,'rgba(0,0,0,0)');
+  c.fillStyle=glow; c.beginPath(); c.arc(X,Y,r*3.2*p,0,7); c.fill();
+  for(let i=0;i<3;i++){ const rr=r*(1.45+i*0.4)*p; c.strokeStyle='rgba(112,231,211,'+(0.6-i*0.16)+')'; c.lineWidth=2+i; c.beginPath(); c.arc(X,Y,rr,0,7); c.stroke();
+    const a=t*(0.9-i*0.25)*(mood==='thinking'?2.5:1)+i*2.1; c.fillStyle='#fff'; c.beginPath(); c.arc(X+Math.cos(a)*rr,Y+Math.sin(a)*rr,6-i,0,7); c.fill(); }
+  const o = c.createRadialGradient(X-r*.3,Y-r*.35,0,X-r*.3,Y-r*.35,r*1.3*p); o.addColorStop(0,'#c8fff5'); o.addColorStop(.5,'#3cbeeb'); o.addColorStop(1,'#463cc8');
+  c.fillStyle=o; c.beginPath(); c.arc(X,Y,r*p,0,7); c.fill();
+  c.fillStyle='#fff'; c.textAlign='center'; c.font='700 '+(r*.95)+'px system-ui,sans-serif'; c.fillText('S',X,Y+r*.33);
+  c.font='600 '+(r*.28)+'px system-ui,sans-serif'; c.fillText('S O N U',X,Y+r*2.5);
+  requestAnimationFrame(drawOrb);
+}
+requestAnimationFrame(drawOrb);
+
+/* ---------- chat ---------- */
+function addMsg(role, text, cls){
+  const d = document.createElement('div'); d.className = 'msg ' + role + (cls?' '+cls:''); d.textContent = text;
+  $('#log').appendChild(d); $('#log').scrollTop = 1e9; return d;
+}
+function saveHist(){ store.set('sonu_hist', JSON.stringify(history.slice(-20))); }
+let busy = false;
+async function ask(text){
+  text = text.trim(); if (!text || busy) return; busy = true;
+  addMsg('user', text); history.push({ role:'user', content:text }); mood='thinking'; setStatus('ভাবছি…'); stopListen(true);
+  const out = addMsg('assistant', '…'); let answer = '';
+  try {
+    const r = await api('/api/chat', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ messages: history.slice(-20) }) });
+    if (!r.ok || !r.body) { const d = await r.json().catch(()=>({})); throw new Error(d.error || ('সার্ভার ত্রুটি '+r.status)); }
+    const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
+    for(;;){
+      const { value, done } = await rd.read(); if (done) break;
+      buf += dec.decode(value, { stream:true }); let i;
+      while ((i = buf.indexOf('\n\n')) >= 0) {
+        const frame = buf.slice(0,i); buf = buf.slice(i+2);
+        const line = frame.split('\n').find(l => l.startsWith('data: ')); if (!line) continue;
+        let ev; try { ev = JSON.parse(line.slice(6)); } catch { continue; }
+        if (ev.type==='text') { answer += ev.text; out.textContent = answer; $('#log').scrollTop = 1e9; }
+        else if (ev.type==='activity') setStatus(ev.detail || ev.stage || 'কাজ চলছে…');
+        else if (ev.type==='tool') setStatus(ev.name==='search_web' ? 'ওয়েবে খুঁজছি…' : 'কাজ করছি…');
+        else if (ev.type==='error') throw new Error(ev.message);
+      }
+    }
+    if (!answer) { out.textContent = '(কোনো উত্তর আসেনি)'; out.classList.add('err'); }
+    else { history.push({ role:'assistant', content:answer }); saveHist(); speak(answer); }
+  } catch (e) { out.textContent = e.message; out.classList.add('err'); history.pop(); }
+  busy = false; if (!speaking) { mood='idle'; setStatus(handsFree?'শুনছি…':'প্রস্তুত'); if (handsFree) startListen(); }
+}
+$('#send').onclick = () => { const v=$('#msg').value; $('#msg').value=''; ask(v); };
+$('#msg').addEventListener('keydown', e => { if (e.key==='Enter' && !e.shiftKey) { e.preventDefault(); $('#send').click(); } });
+
+/* ---------- voice: hands-free ---------- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, handsFree = false, speaking = false, lastSpoken = '', conversationUntil = 0;
+function clean(t){ return t.replace(/https?:\/\/\S+/g,'').replace(/[*_`#>|~]/g,'').replace(/\s+/g,' ').trim(); }
+function speak(text){
+  if (!('speechSynthesis' in window)) { if (handsFree) startListen(); return; }
+  const say = clean(text).slice(0, 1200); lastSpoken = say; speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(say); u.lang = 'bn-IN';
+  const v = speechSynthesis.getVoices().find(x => /^bn/i.test(x.lang)); if (v) u.voice = v;
+  u.onstart = () => { speaking = true; mood='speaking'; setStatus('বলছি…'); stopListen(true); };
+  const end = () => { speaking = false; mood='idle'; conversationUntil = Date.now()+30000; if (handsFree) { setStatus('শুনছি…'); setTimeout(startListen, 700); } else setStatus('প্রস্তুত'); };
+  u.onend = end; u.onerror = end; speechSynthesis.speak(u);
+}
+function isNoise(t, conf){
+  t = t.trim(); if (t.length < 2) return true; if (conf > 0 && conf < 0.45) return true;
+  const a = t.toLowerCase(), b = lastSpoken.toLowerCase(); return b.length > 8 && (b.includes(a) && a.length > 6);
+}
+function startListen(){
+  if (!SR || !handsFree || busy || speaking || rec) return;
+  rec = new SR(); rec.lang = 'bn-IN'; rec.interimResults = false; rec.continuous = false;
+  rec.onresult = ev => { const r = ev.results[ev.results.length-1][0]; if (!isNoise(r.transcript, r.confidence)) ask(r.transcript); };
+  rec.onerror = ev => { rec = null; if (ev.error==='not-allowed'||ev.error==='service-not-allowed') { handsFree=false; $('#mic').classList.remove('on'); toast('মাইক্রোফোনের অনুমতি দিন।'); } };
+  rec.onend = () => { rec = null; if (handsFree && !busy && !speaking) setTimeout(startListen, 400); };
+  mood='listening'; setStatus('শুনছি…'); try { rec.start(); } catch { rec = null; }
+}
+function stopListen(keepMode){ if (rec) { const r=rec; rec=null; r.onend=null; try{ r.abort(); }catch{} } if (!keepMode) { handsFree=false; $('#mic').classList.remove('on'); } }
+$('#mic').onclick = () => {
+  if (!SR) return toast('এই ব্রাউজারে ভয়েস ইনপুট নেই। Android Chrome ব্যবহার করুন।');
+  if (handsFree) { stopListen(); mood='idle'; speechSynthesis.cancel(); setStatus('প্রস্তুত'); return; }
+  handsFree = true; $('#mic').classList.add('on'); speechSynthesis.cancel(); startListen();
+};
+
+/* ---------- memory & tasks ---------- */
+async function loadMem(){
+  const box = $('#memBox'); box.textContent = 'লোড হচ্ছে…';
+  try {
+    const [m, t] = await Promise.all([json('/api/memories'), json('/api/tasks')]);
+    box.innerHTML = '<h3>কাজ ও রিমাইন্ডার</h3>';
+    if (!t.length) box.append(Object.assign(document.createElement('p'), { textContent:'কোনো কাজ নেই। সোনুকে বলুন: "কাল সকাল ৯টায় ওষুধ মনে করিয়ে দাও"', style:'color:var(--dim)' }));
+    t.forEach(x => { const c = document.createElement('div'); c.className = 'card'+(x.done?' done':'');
+      const ck = Object.assign(document.createElement('input'), { type:'checkbox', checked:!!x.done }); ck.onchange = async()=>{ try{ await json('/api/tasks/'+x.id+'/toggle',{method:'POST'}); loadMem(); }catch(e){toast(e.message)} };
+      const tx = document.createElement('div'); tx.className='t'; tx.textContent = x.title; if (x.due) { const s=document.createElement('small'); s.textContent='⏰ '+x.due; tx.append(s); }
+      const del = Object.assign(document.createElement('button'), { className:'x', textContent:'✕' }); del.onclick = async()=>{ try{ await json('/api/tasks/'+x.id,{method:'DELETE'}); loadMem(); }catch(e){toast(e.message)} };
+      c.append(ck, tx, del); box.append(c); });
+    box.append(Object.assign(document.createElement('h3'), { textContent:'সোনু যা মনে রেখেছে' }));
+    if (!m.length) box.append(Object.assign(document.createElement('p'), { textContent:'এখনো কিছু নেই।', style:'color:var(--dim)' }));
+    m.forEach(x => { const c = document.createElement('div'); c.className='card';
+      const tx = Object.assign(document.createElement('div'), { className:'t', textContent:x.fact });
+      const del = Object.assign(document.createElement('button'), { className:'x', textContent:'✕' }); del.onclick = async()=>{ try{ await json('/api/memories/'+x.id,{method:'DELETE'}); loadMem(); }catch(e){toast(e.message)} };
+      c.append(tx, del); box.append(c); });
+  } catch (e) { box.textContent = e.message; }
+}
+
+/* ---------- knowledge base ---------- */
+async function loadKb(){
+  const box = $('#kbList'); box.textContent = 'লোড হচ্ছে…';
+  try {
+    const d = await json('/api/knowledge/sources'); box.textContent = '';
+    if (!d.sources.length) box.textContent = 'এখনো কোনো ফাইল নেই।';
+    d.sources.forEach(s => { const c = document.createElement('div'); c.className='card';
+      const tx = document.createElement('div'); tx.className='t'; tx.textContent = s.title || s.file_name;
+      const sm = document.createElement('small'); sm.textContent = (s.status==='completed'?'✅':'⚠️')+' '+(s.chunk_count||0)+' অংশ'+(s.total_pages?' · '+s.total_pages+' পৃষ্ঠা':'')+(s.error_summary?' · '+s.error_summary:''); tx.append(sm);
+      const del = Object.assign(document.createElement('button'), { className:'x', textContent:'✕' });
+      del.onclick = async () => { if (!confirm('"'+(s.title||'ফাইল')+'" মুছবেন?')) return; try { await json('/api/knowledge/sources/'+s.id,{method:'DELETE'}); loadKb(); } catch(e){ toast(e.message); } };
+      c.append(tx, del); box.append(c); });
+  } catch (e) { box.textContent = e.message; }
+}
+$('#pick').onclick = () => $('#file').click();
+$('#file').onchange = async e => {
+  const files = [...e.target.files]; e.target.value = ''; const out = $('#kbOut'); out.textContent = '';
+  let ok = 0, dup = 0, bad = 0; const fails = [];
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i];
+    if (/^\.trashed-/.test(f.name)) { fails.push(f.name+': ফোনের ট্র্যাশ ফাইল, বাদ'); bad++; continue; }
+    out.textContent = (i+1)+'/'+files.length+' পড়ছি: '+f.name+' (স্ক্যান করা PDF হলে কয়েক মিনিট লাগতে পারে)';
+    try {
+      const d = await json('/api/knowledge/files', { method:'POST', headers:{ 'Content-Type':'application/octet-stream', 'x-file-name':encodeURIComponent(f.name), 'x-file-mime':f.type||'application/octet-stream' }, body: f });
+      d.duplicate ? dup++ : ok++;
+    } catch (err) { bad++; fails.push(f.name+': '+err.message); }
+  }
+  out.textContent = 'শেষ — নতুন: '+ok+', আগে থেকেই ছিল: '+dup+', ব্যর্থ: '+bad+(fails.length?'\n'+fails.join('\n'):''); out.style.whiteSpace='pre-wrap'; loadKb();
+};
+$('#urlGo').onclick = async () => { const u=$('#urlIn').value.trim(); if(!u) return; $('#kbOut').textContent='পড়ছি…';
+  try { await json('/api/knowledge/urls',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:u})}); $('#kbOut').textContent='যোগ হয়েছে ✅'; $('#urlIn').value=''; loadKb(); } catch(e){ $('#kbOut').textContent=e.message; } };
+$('#askGo').onclick = async () => { const q=$('#askIn').value.trim(); if(!q) return; $('#kbOut').textContent='খুঁজছি…';
+  try { const d = await json('/api/knowledge/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q})}); $('#kbOut').style.whiteSpace='pre-wrap'; $('#kbOut').textContent = d.answer || '(উত্তর নেই)'; } catch(e){ $('#kbOut').textContent=e.message; } };
+
+/* ---------- boot ---------- */
+function boot(){
+  history.slice(-8).forEach(m => addMsg(m.role, m.content));
+  if (!history.length) addMsg('assistant', 'আমি সোনু। 🎙 বাটন চেপে কথা বলুন, অথবা লিখুন।');
+  fetch('/api/health', { headers:{'x-access-key':KEY} }).then(r=>r.json()).then(h => { if (!h.apiKeyConfigured) toast('সার্ভারে GEMINI_API_KEY সেট নেই।'); else if (!h.databaseConfigured) toast('সার্ভারে Supabase সেট নেই।'); }).catch(()=>setStatus('সার্ভার ঘুমাচ্ছে, জাগছে…'));
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(()=>{});
+if (KEY) boot(); else gate();
+</script>
+</body>
+</html>

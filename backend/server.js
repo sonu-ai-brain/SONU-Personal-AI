@@ -1187,6 +1187,8 @@ async function buildSystem(userPrompt = '') {
 const app = express();
 app.disable('x-powered-by');
 app.use(express.json({ limit: '1mb' }));
+// Built-in SONU web app (installable PWA). Static files only; every /api route still needs the access key.
+app.use(express.static(path.join(__dirname, 'public'), { index: 'index.html', maxAge: 0 }));
 /* Public Meta-required privacy and data-deletion information. */
 const SONU_PUBLIC_PAGE_STYLE = '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font-family:system-ui,-apple-system,Segoe UI,sans-serif;line-height:1.65;max-width:850px;margin:36px auto;padding:0 18px;color:#172033}h1,h2{color:#102d68}a{color:#075bd8}li{margin:8px 0}</style>';
 app.get('/privacy', (_req, res) => res.type('html').send(
