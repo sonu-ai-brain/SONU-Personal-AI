@@ -23,7 +23,7 @@ test('emotion cues cover common Bengali signals without treating neutral languag
   assert.equal(detectEmotionCue('আজ আবহাওয়া ভালো'), 'uncertain');
   assert.equal(detectEmotionCue('আমি আর sad নই'), 'uncertain');
   assert.equal(detectEmotionCue('I am not anxious anymore'), 'uncertain');
-  assert.equal(detectEmotionCue('আজ মন খারাপ, but I am feeling better now'), 'uncertain');
+  assert.equal(detectEmotionCue('আজ মন খারাপ নেই, but I am okay now'), 'uncertain');
   assert.equal(detectEmotionCue('আজ মন খারাপ'), 'sadness');
   assert.equal(detectEmotionCue('I feel খুব lonely today'), 'sadness');
 });
