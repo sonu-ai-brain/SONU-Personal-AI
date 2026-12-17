@@ -13,7 +13,7 @@ import { readLimitedBody } from './http-body.js';
 import { buildCurrentNewsQueries } from './news-query.js';
 import { isPrimarySourceDomain, selectIndependentNewsPages, selectPublisherDiverseCandidates } from './news-verification.js';
 import { isGeneralWebSearchIntent, suppressUnrequestedSourceDisclosure } from './search-verification.js';
-import { mountKnowledgeRoutes, expandKnowledgeQuery, filterRelevantKnowledgeEvidence, selectKnowledgeFileChunks, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt, getKnowledgeRequestMode, isExternalSearchIntent, isKnowledgeContextIntent, isExplicitKnowledgeOnlyIntent } from './knowledge.js';
+import { mountKnowledgeRoutes, expandKnowledgeQuery, filterRelevantKnowledgeEvidence, selectKnowledgeFileChunks, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt, getKnowledgeRequestMode, isExternalSearchIntent, isKnowledgeContextIntent, isExplicitKnowledgeOnlyIntent, shouldBlockExternalSearchForKnowledge } from './knowledge.js';
 import { buildHumanityPolicy } from './humanity.js';
 import { hasTaskCreationConsent } from './goal-planning.js';
 
