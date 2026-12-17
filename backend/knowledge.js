@@ -98,11 +98,6 @@ export function shouldBlockExternalSearchForKnowledge(prompt) {
   return isKnowledgeContextIntent(prompt) && !isExternalSearchIntent(prompt);
 }
 
-export function shouldBlockExternalSearchForKnowledge(prompt) {
-  // Enforce KB-only intent at tool dispatch too: the model must not bypass
-  // the retrieval route by requesting search_web after receiving KB context.
-  return isKnowledgeContextIntent(prompt) && !isExternalSearchIntent(prompt);
-}
 
 export function isExternalSearchIntent(prompt) {
   const text = String(prompt || '').toLocaleLowerCase();
