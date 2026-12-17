@@ -107,7 +107,7 @@ public final class LocalKnowledgeStore extends SQLiteOpenHelper {
             }
             args.addAll(scoreArgs);
         }
-        args.add(String.valueOf(Math.max(1, Math.min(12, maxResults))));
+        args.add(String.valueOf(Math.max(1, Math.min(500, maxResults))));
 
         String ordering = requestedFile != null
                 ? "chunk_index ASC"
