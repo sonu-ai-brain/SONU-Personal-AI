@@ -6,6 +6,9 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.RelativeSizeSpan;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -46,8 +49,11 @@ final class SonuHomeUi {
     private static void styleFloating(Activity a, View view, boolean left) {
         if (!(view instanceof TextView)) return;
         TextView button = (TextView)view;
-        button.setText(left ? "☰" : "✧");
-        button.setTextSize(23);
+        String controlText = left ? "☰\nMENU" : "✧\nASK SONU";
+        SpannableString styledText = new SpannableString(controlText);
+        styledText.setSpan(new RelativeSizeSpan(1.75f), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        button.setText(styledText, TextView.BufferType.SPANNABLE);
+        button.setTextSize(10);
         button.setTypeface(Typeface.DEFAULT_BOLD);
         button.setTextColor(Color.WHITE);
         button.setGravity(Gravity.CENTER);
@@ -128,6 +134,7 @@ final class SonuHomeUi {
         Runnable[] actions = {
                 () -> { }, openMenu, openMenu, openAsk, openMenu
         };
+        final int[] selectedIndex = {0};
         for (int i = 0; i < labels.length; i++) {
             final int index = i;
             TextView item = new TextView(a);
@@ -140,8 +147,22 @@ final class SonuHomeUi {
             item.setPadding(dp(a, 2), dp(a, 3), dp(a, 2), dp(a, 3));
             if (i == 0) item.setBackground(shape(a, Color.argb(170, 72, 72, 190),
                     Color.argb(150, 160, 180, 255), 16));
+            item.setContentDescription(labels[i].replace("\n", " "));
+            item.setFocusable(true);
             bar.addView(item, new LinearLayout.LayoutParams(0, -1, 1));
-            item.setOnClickListener(v -> actions[index].run());
+            item.setOnClickListener(v -> {
+                selectedIndex[0] = index;
+                for (int j = 0; j < bar.getChildCount(); j++) {
+                    TextView navItem = (TextView) bar.getChildAt(j);
+                    boolean selected = j == selectedIndex[0];
+                    navItem.setTextColor(selected ? Color.WHITE : Color.rgb(210, 220, 255));
+                    navItem.setBackground(selected
+                            ? shape(a, Color.argb(170, 72, 72, 190),
+                                    Color.argb(150, 160, 180, 255), 16)
+                            : null);
+                }
+                actions[index].run();
+            });
         }
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
                 -1, dp(a, 62), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
