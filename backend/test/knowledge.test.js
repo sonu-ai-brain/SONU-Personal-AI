@@ -96,6 +96,14 @@ test('named file content request takes precedence over Knowledge Base inventory 
 });
 
 
+test('KB-only requests block model-requested external search but explicit web requests remain allowed', () => {
+  assert.equal(shouldBlockExternalSearchForKnowledge('Knowledge Base-এ কী কী ফাইল আছে?'), true);
+  assert.equal(shouldBlockExternalSearchForKnowledge('00-READ-ME-FIRST.txt ফাইলের সর্বশেষ অংশ কী?'), true);
+  assert.equal(shouldBlockExternalSearchForKnowledge('আমার Knowledge Base থেকে উত্তর দাও'), true);
+  assert.equal(shouldBlockExternalSearchForKnowledge('আমার Knowledge Base-এর তথ্য ওয়েবে সার্চ করে যাচাই করো'), false);
+  assert.equal(shouldBlockExternalSearchForKnowledge('আজকের আবহাওয়া কেমন?'), false);
+});
+
 test('named Knowledge Base file reads do not trigger implicit freshness search', () => {
   assert.equal(isKnowledgeFileReadIntent('00-READ-ME-FIRST.txt ফাইলের সর্বশেষ অংশ কী?'), true);
   assert.equal(isExternalSearchIntent('00-READ-ME-FIRST.txt ফাইলের সর্বশেষ অংশ কী?'), false);
