@@ -128,10 +128,16 @@ public final class ReminderScheduler {
     }
 
     private static void cancel(Context context, AlarmManager alarms, String alarmKey) {
+        cancelKey(context, alarms, alarmKey);
+        // Remove alarms created by earlier app versions, whose key was only the task ID.
+        int separator = alarmKey.indexOf('|');
+        if (separator > 0) cancelKey(context, alarms, alarmKey.substring(0, separator));
+    }
+
+    private static void cancelKey(Context context, AlarmManager alarms, String key) {
         Intent intent = new Intent(context, ReminderReceiver.class);
-        // Legacy entries contain only the task ID; new entries include the due timestamp.
-        intent.setAction("com.sonu.assistant.REMINDER." + alarmKey);
-        PendingIntent pending = PendingIntent.getBroadcast(context, alarmKey.hashCode(), intent,
+        intent.setAction("com.sonu.assistant.REMINDER." + key);
+        PendingIntent pending = PendingIntent.getBroadcast(context, key.hashCode(), intent,
                 PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
         if (pending != null) alarms.cancel(pending);
     }
