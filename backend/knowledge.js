@@ -146,6 +146,22 @@ export function filterRelevantKnowledgeEvidence(query, rows) {
   });
 }
 
+export function selectKnowledgeFileChunks(allChunks, matchedChunks, asksForWholeFile = false, limit = 80) {
+  const all = Array.isArray(allChunks) ? allChunks : [];
+  const matched = Array.isArray(matchedChunks) ? matchedChunks : [];
+  const candidates = asksForWholeFile || matched.length === 0 ? all : matched;
+  const safeLimit = Math.max(1, Math.min(500, Number.isFinite(Number(limit)) ? Math.floor(Number(limit)) : 80));
+  const chunks = candidates.slice(0, safeLimit);
+  return {
+    chunks,
+    totalChunks: all.length,
+    candidateChunks: candidates.length,
+    selectedChunks: chunks.length,
+    truncated: chunks.length < candidates.length,
+    selectionMode: asksForWholeFile ? 'whole_file' : matched.length ? 'relevant_matches' : 'file_fallback'
+  };
+}
+
 export function safeKnowledgeFileName(value) {
   const name = path.basename(String(value || 'document')).replace(/[\r\n"]/g, '_').slice(0, 180);
   if (!name || name === '.' || name === '..') throw new Error('ফাইলের নাম সঠিক নয়।');
