@@ -17,8 +17,8 @@ export function detectEmotionCue(prompt) {
     const before = text.slice(Math.max(0, start - 48), start);
     const after = text.slice(end, Math.min(text.length, end + 32));
     // Avoid treating explicitly denied or resolved feelings as current distress.
-    const negatedBefore = /(?:\\bnot|\\bnever|\\bno longer|না|নয়|নয়|নেই|নই|আর নেই|আর না)(?:\\s+[\\p{L}\\p{N}_]+){0,3}\\s*$/u.test(before);
-    const negatedAfter = /^\\s*(?:(?:আর\\s*)?(?:না|নয়|নয়|নেই|নই|হয়নি|হয়নি)|(?:anymore|now|at all)\\b)/u.test(after);
+    const negatedBefore = /(?:\bnot|\bnever|\bno longer|না|নয়|নয়|নেই|নই|আর নেই|আর না)(?:\s+[\p{L}\p{N}_]+){0,3}\s*$/u.test(before);
+    const negatedAfter = /^\s*(?:(?:আর\s*)?(?:না|নয়|নয়|নেই|নই|হয়নি|হয়নি)|(?:anymore|now|at all)\b)/u.test(after);
     if (negatedBefore || negatedAfter) continue;
     return emotion;
   }
