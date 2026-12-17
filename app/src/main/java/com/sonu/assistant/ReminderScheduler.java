@@ -46,20 +46,40 @@ public final class ReminderScheduler {
                 AlarmManager alarms = (AlarmManager) app.getSystemService(Context.ALARM_SERVICE);
                 if (alarms == null) return;
 
-                java.util.Set<String> oldIds = prefs.getStringSet("scheduled_task_reminders",
-                        java.util.Collections.emptySet());
-                for (String oldId : oldIds) cancel(app, alarms, oldId);
+                java.util.Set<String> oldIds = new java.util.HashSet<>(prefs.getStringSet(
+                        "scheduled_task_reminders", java.util.Collections.emptySet()));
                 java.util.Set<String> newIds = new java.util.HashSet<>();
                 long now = System.currentTimeMillis();
-                for (int i = 0; i < tasks.length(); i++) {
-                    JSONObject task = tasks.optJSONObject(i);
-                    if (task == null || task.optBoolean("done", false)) continue;
-                    String id = task.optString("id", "");
-                    String title = task.optString("title", "আপনার একটি কাজ");
-                    long when = parseDue(task.optString("due", ""));
-                    if (id.isEmpty() || when <= now) continue;
-                    schedule(app, alarms, id, title, when);
-                    newIds.add(id);
+
+                // Schedule the complete new set before cancelling any existing alarm.
+                // If one schedule operation fails, the previous reminders remain active.
+                try {
+                    for (int i = 0; i < tasks.length(); i++) {
+                        JSONObject task = tasks.optJSONObject(i);
+                        if (task == null || task.optBoolean("done", false)) continue;
+                        String id = task.optString("id", "");
+                        String title = task.optString("title", "আপনার একটি কাজ");
+                        long when = parseDue(task.optString("due", ""));
+                        if (id.isEmpty() || when <= now) continue;
+                        schedule(app, alarms, id, title, when);
+                        newIds.add(id);
+
+                        // Persist the union while staging, so a later retry can also
+                        // clean up alarms created before an interrupted sync.
+                        java.util.Set<String> stagedIds = new java.util.HashSet<>(oldIds);
+                        stagedIds.addAll(newIds);
+                        prefs.edit().putStringSet("scheduled_task_reminders", stagedIds).apply();
+                    }
+                } catch (Exception scheduleError) {
+                    java.util.Set<String> recoverableIds = new java.util.HashSet<>(oldIds);
+                    recoverableIds.addAll(newIds);
+                    prefs.edit().putStringSet("scheduled_task_reminders", recoverableIds).apply();
+                    return;
+                }
+
+                // All desired alarms are now installed; only now remove stale ones.
+                for (String oldId : oldIds) {
+                    if (!newIds.contains(oldId)) cancel(app, alarms, oldId);
                 }
                 prefs.edit().putStringSet("scheduled_task_reminders", newIds).apply();
             } catch (Exception ignored) {
