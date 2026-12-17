@@ -2831,7 +2831,7 @@ public class MainActivity extends Activity {
             try {
                 String lastQuestion = lastUserQuestion(conversation);
                 boolean strictKnowledge = isLocalKnowledgeOnlyIntent(lastQuestion);
-                List<String> knowledgeHits = LocalKnowledgeStore.search(this, lastQuestion, 6);
+                List<String> knowledgeHits = LocalKnowledgeStore.search(this, lastQuestion, strictKnowledge ? 500 : 6);
                 if (strictKnowledge) {
                     if (knowledgeHits.isEmpty()) {
                         return "আপনার প্রশ্নের জন্য Local Knowledge Base-এ মিল থাকা তথ্য পাওয়া যায়নি। তাই অনুমান করে উত্তর দিচ্ছি না।";
