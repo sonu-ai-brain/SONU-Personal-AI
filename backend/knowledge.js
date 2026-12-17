@@ -162,7 +162,7 @@ export function selectKnowledgeFileChunks(allChunks, matchedChunks, asksForWhole
   const all = Array.isArray(allChunks) ? allChunks : [];
   const matched = Array.isArray(matchedChunks) ? matchedChunks : [];
   const candidates = asksForWholeFile || matched.length === 0 ? all : matched;
-  const safeLimit = Math.max(1, Math.min(500, Number.isFinite(Number(limit)) ? Math.floor(Number(limit)) : 80));
+  const safeLimit = Math.max(1, Math.min(500, Number.isFinite(Number(limit)) ? Math.floor(Number(limit)) : 500));
   const chunks = candidates.slice(0, safeLimit);
   return {
     chunks,
