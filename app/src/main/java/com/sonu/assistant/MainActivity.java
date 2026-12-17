@@ -24,7 +24,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
-import android.animation.ObjectAnimator;
 import android.animation.Animator;
 import android.view.inputmethod.EditorInfo;
 import android.widget.*;
@@ -2955,7 +2954,6 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         handsFree = false;
         mainHandler.removeCallbacksAndMessages(null);
-        if (avatarMotion != null) avatarMotion.cancel();
         resetSpeechRecognizer();
         if (tts != null) {
             tts.stop();
