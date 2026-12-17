@@ -90,7 +90,7 @@ jobs:
           APK="app/build/outputs/apk/release/app-release.apk"
           test -s "$APK"
           BADGING="$( "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" )"
-          echo "$BADGING" | grep -F "package: name='com.sonu.assistant' versionCode='15' versionName='2.4'"
+          echo "$BADGING" | grep -F "package: name='com.sonu.assistant' versionCode='16' versionName='2.5'"
           SIGNATURE_OUTPUT="$( "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" )"
           printf '%s\n' "$SIGNATURE_OUTPUT"
           EXPECTED_CERT_SHA256="762709166b4965f70d8b1745f5c0003f92643e2299e5c9574a3c94500c43d387"
