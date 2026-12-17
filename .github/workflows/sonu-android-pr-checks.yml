@@ -5,6 +5,7 @@ on:
     branches:
       - "feature/sonu-release-apk-20261216"
       - "feature/sonu-premium-personal-ai-20261216"
+      - "release/sonu-master-upgrade-render-20261217"
     paths:
       - "app/**"
       - "*.gradle"
