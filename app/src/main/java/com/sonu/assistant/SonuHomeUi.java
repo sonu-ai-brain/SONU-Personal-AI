@@ -28,8 +28,8 @@ final class SonuHomeUi {
         SharedPreferences prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
         styleFloating(activity, menu, true);
         styleFloating(activity, ask, false);
-        installDrag(activity, root, menu, "menu", true, prefs);
-        installDrag(activity, root, ask, "ask", false, prefs);
+        installDrag(activity, stage, menu, "menu", true, prefs);
+        installDrag(activity, stage, ask, "ask", false, prefs);
         addQuickNavigation(activity, root, openMenu, openAsk);
     }
 
