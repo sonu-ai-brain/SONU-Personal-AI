@@ -154,3 +154,30 @@ test('SQL whitespace tokenization migration uses a single regex escape', () => {
   assert.ok(migration.includes(String.raw`regexp_split_to_table(coalesce(query_text, ''), '\s+') as token`));
   assert.ok(!migration.includes(String.raw`regexp_split_to_table(coalesce(query_text, ''), '\\\\s+') as token`));
 });
+
+
+test('named-file chunk selection reports when only a partial file was supplied', async () => {
+  const { selectKnowledgeFileChunks } = await import('../knowledge.js');
+  const all = Array.from({ length: 95 }, (_, i) => ({ chunk_index: i, content: 'chunk ' + i }));
+  const partial = selectKnowledgeFileChunks(all, [], true, 80);
+  assert.equal(partial.totalChunks, 95);
+  assert.equal(partial.candidateChunks, 95);
+  assert.equal(partial.selectedChunks, 80);
+  assert.equal(partial.truncated, true);
+  assert.equal(partial.selectionMode, 'whole_file');
+  const complete = selectKnowledgeFileChunks(all.slice(0, 12), [], true, 80);
+  assert.equal(complete.truncated, false);
+  assert.equal(complete.selectedChunks, 12);
+});
+
+test('named-file relevant chunk selection reports truncation after ranking', async () => {
+  const { selectKnowledgeFileChunks } = await import('../knowledge.js');
+  const all = Array.from({ length: 120 }, (_, i) => ({ chunk_index: i }));
+  const matches = all.slice(20, 110);
+  const selection = selectKnowledgeFileChunks(all, matches, false, 80);
+  assert.equal(selection.selectionMode, 'relevant_matches');
+  assert.equal(selection.candidateChunks, 90);
+  assert.equal(selection.selectedChunks, 80);
+  assert.equal(selection.chunks[0].chunk_index, 20);
+  assert.equal(selection.truncated, true);
+});
