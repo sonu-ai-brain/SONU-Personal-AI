@@ -55,6 +55,17 @@ jobs:
       - name: Run Android lint
         run: gradle --no-daemon lintDebug
 
+      - name: Preserve unit test reports for diagnosis
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SONU-android-unit-test-reports
+          path: |
+            app/build/test-results/testDebugUnitTest/**
+            app/build/reports/tests/testDebugUnitTest/**
+          if-no-files-found: ignore
+          retention-days: 7
+
       # Never use a runner-generated debug key for an update APK.
       - name: Restore stable SONU signing key
         id: signing
