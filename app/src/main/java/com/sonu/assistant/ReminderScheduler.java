@@ -61,8 +61,9 @@ public final class ReminderScheduler {
                         String title = task.optString("title", "আপনার একটি কাজ");
                         long when = parseDue(task.optString("due", ""));
                         if (id.isEmpty() || when <= now) continue;
-                        schedule(app, alarms, id, title, when);
-                        newIds.add(id);
+                        String alarmKey = id + "|" + when;
+                        schedule(app, alarms, id, alarmKey, title, when);
+                        newIds.add(alarmKey);
 
                         // Persist the union while staging, so a later retry can also
                         // clean up alarms created before an interrupted sync.
@@ -112,12 +113,12 @@ public final class ReminderScheduler {
     }
 
     private static void schedule(Context context, AlarmManager alarms, String id,
-                                 String title, long when) {
+                                 String alarmKey, String title, long when) {
         Intent intent = new Intent(context, ReminderReceiver.class);
-        intent.setAction("com.sonu.assistant.REMINDER." + id);
+        intent.setAction("com.sonu.assistant.REMINDER." + alarmKey);
         intent.putExtra("task_id", id);
         intent.putExtra("task_title", title);
-        PendingIntent pending = PendingIntent.getBroadcast(context, id.hashCode(), intent,
+        PendingIntent pending = PendingIntent.getBroadcast(context, alarmKey.hashCode(), intent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, when, pending);
@@ -126,10 +127,11 @@ public final class ReminderScheduler {
         }
     }
 
-    private static void cancel(Context context, AlarmManager alarms, String id) {
+    private static void cancel(Context context, AlarmManager alarms, String alarmKey) {
         Intent intent = new Intent(context, ReminderReceiver.class);
-        intent.setAction("com.sonu.assistant.REMINDER." + id);
-        PendingIntent pending = PendingIntent.getBroadcast(context, id.hashCode(), intent,
+        // Legacy entries contain only the task ID; new entries include the due timestamp.
+        intent.setAction("com.sonu.assistant.REMINDER." + alarmKey);
+        PendingIntent pending = PendingIntent.getBroadcast(context, alarmKey.hashCode(), intent,
                 PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
         if (pending != null) alarms.cancel(pending);
     }
