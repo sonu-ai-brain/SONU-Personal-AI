@@ -63,7 +63,6 @@ jobs:
           SONU_KEYSTORE_BASE64: ${{ secrets.SONU_KEYSTORE_BASE64 }}
           SONU_KEYSTORE_PASSWORD: ${{ secrets.SONU_KEYSTORE_PASSWORD }}
           SONU_KEY_ALIAS: ${{ secrets.SONU_KEY_ALIAS }}
-          SONU_KEY_PASSWORD: ${{ secrets.SONU_KEY_PASSWORD }}
         run: |
           if [[ -z "$SONU_KEYSTORE_BASE64" || -z "$SONU_KEYSTORE_PASSWORD" || -z "$SONU_KEY_ALIAS" ]]; then
             echo "::error::Stable SONU signing secrets are required. Configure SONU_KEYSTORE_BASE64, SONU_KEYSTORE_PASSWORD, and SONU_KEY_ALIAS."
@@ -80,7 +79,8 @@ jobs:
           SONU_KEYSTORE_FILE: ${{ runner.temp }}/sonu-release-key.jks
           SONU_KEYSTORE_PASSWORD: ${{ secrets.SONU_KEYSTORE_PASSWORD }}
           SONU_KEY_ALIAS: ${{ secrets.SONU_KEY_ALIAS }}
-          SONU_KEY_PASSWORD: ${{ secrets.SONU_KEY_PASSWORD }}
+          # If a separate key password secret is absent, explicitly reuse the store password.
+          SONU_KEY_PASSWORD: ${{ secrets.SONU_KEY_PASSWORD || secrets.SONU_KEYSTORE_PASSWORD }}
         run: gradle --no-daemon assembleRelease
 
       - name: Verify package identity, version, and APK signature
