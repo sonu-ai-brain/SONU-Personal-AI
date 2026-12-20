@@ -59,7 +59,7 @@ jobs:
       # Never use a runner-generated debug key for an update APK.
       - name: Restore stable SONU signing key
         id: signing
-        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/feature/sonu-complete') || (github.event_name == 'pull_request' && github.head_ref == 'feature/sonu-complete')
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/feature/sonu-complete') || (github.event_name == 'pull_request' && (github.head_ref == 'feature/sonu-complete' || github.head_ref == 'fix/local-ai-web-search'))
         shell: bash
         env:
           SONU_KEYSTORE_BASE64: ${{ secrets.SONU_KEYSTORE_BASE64 }}
