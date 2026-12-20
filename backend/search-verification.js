@@ -20,11 +20,11 @@ export function isGeneralWebSearchIntent(prompt) {
 }
 // Local mode searches factual questions by default while keeping chat, creative
 // requests, explicit no-search instructions and Knowledge Base reads offline.
-const LOCAL_NO_SEARCH = /(?:সার্চ|search).{0,35}(?:করবে না|করো না|করবেন না|করতে হবে না|নয়|নয়)|(?:don't|do not|no)\\s+(?:live\\s+|web\\s+|online\\s+)?search/i;
-const LOCAL_CHAT = /^(?:তুমি|আপনি)\\s+(?:কে|কি|কী|কেমন|বাংলা বলতে পারো|আমাকে চিনতে পারো)|^(?:hello|hi|hey)\\b/i;
-const LOCAL_CREATIVE = /(?:লিখে\\s*(?:দাও|দিন)|তৈরি\\s*(?:করো|করে\\s*দাও|করে\\s*দিন)|বানিয়ে\\s*দাও|বানিয়ে\\s*দাও|কল্পনা\\s*কর|গল্প\\s*বল|\\bwrite me\\b|\\bcreate a\\b|\\bmake me\\b)/i;
-const LOCAL_KNOWLEDGE = /knowledge\\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার|আমার\\s+(?:সংরক্ষিত\\s+)?(?:ফাইল|নথি|বই)|নিজস্ব\\s+(?:ফাইল|নথি|বই)/i;
-const LOCAL_EXPLICIT_SEARCH = /ওয়েবে\\s*(?:সার্চ|খুঁজে)|ওয়েবে\\s*(?:সার্চ|খুঁজে)|ইন্টারনেটে\\s*(?:সার্চ|খুঁজে)|লাইভ\\s*সার্চ|সার্চ\\s*করে\\s*(?:দাও|দিন|দেখ)|অনলাইনে\\s*(?:খুঁজে|সার্চ)|search\\s+(?:the\\s+)?web|search\\s+online|look\\s+up\\s+online|on\\s+the\\s+internet/i;
+const LOCAL_NO_SEARCH = /(?:সার্চ|search).{0,35}(?:করবে না|করো না|করবেন না|করতে হবে না|নয়|নয়)|(?:don't|do not|no)\s+(?:live\s+|web\s+|online\s+)?search/i;
+const LOCAL_CHAT = /^(?:তুমি|আপনি)\s+(?:কে|কি|কী|কেমন|বাংলা বলতে পারো|আমাকে চিনতে পারো)|^(?:hello|hi|hey)\b/i;
+const LOCAL_CREATIVE = /(?:লিখে\s*(?:দাও|দিন)|তৈরি\s*(?:করো|করে\s*দাও|করে\s*দিন)|বানিয়ে\s*দাও|বানিয়ে\s*দাও|কল্পনা\s*কর|গল্প\s*বল|\bwrite me\b|\bcreate a\b|\bmake me\b)/i;
+const LOCAL_KNOWLEDGE = /knowledge\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার|আমার\s+(?:সংরক্ষিত\s+)?(?:ফাইল|নথি|বই)|নিজস্ব\s+(?:ফাইল|নথি|বই)/i;
+const LOCAL_EXPLICIT_SEARCH = /ওয়েবে\s*(?:সার্চ|খুঁজে)|ওয়েবে\s*(?:সার্চ|খুঁজে)|ইন্টারনেটে\s*(?:সার্চ|খুঁজে)|লাইভ\s*সার্চ|সার্চ\s*করে\s*(?:দাও|দিন|দেখ)|অনলাইনে\s*(?:খুঁজে|সার্চ)|search\s+(?:the\s+)?web|search\s+online|look\s+up\s+online|on\s+the\s+internet/i;
 export function isLocalWebSearchEligible(prompt) {
   const text = String(prompt || '').trim();
   if (!text || LOCAL_NO_SEARCH.test(text) || LOCAL_CHAT.test(text) || LOCAL_CREATIVE.test(text)) return false;
