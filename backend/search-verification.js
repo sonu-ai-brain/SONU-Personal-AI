@@ -4,7 +4,7 @@ const KNOWLEDGE_CONTEXT = /knowledge\s*base|জ্ঞানভান্ডার
 const NO_SEARCH = /(?:সার্চ|search).{0,35}(?:করবে না|করো না|করবেন না|করতে হবে না|নয়|নয়)|(?:don't|do not|no)\s+(?:live\s+|web\s+|online\s+)?search/i;
 const ASSISTANT_CHAT = /^(?:তুমি|আপনি)\s+(?:কে|কি|কী|কেমন|বাংলা বলতে পারো|আমাকে চিনতে পারো)|^(?:hello|hi|hey)\b/i;
 const QUESTION = /(?:\?|？)|(?:^|\s)(?:কে|কার|কী|কি|কখন|কোথায়|কোথায়|কেন|কত|কোন|কিভাবে|কীভাবে|what|who|when|where|why|how|which)\b/i;
-const CREATIVE_REQUEST = /(?:লিখে দাও|লিখে দিন|তৈরি করো|তৈরি করে দাও|বানিয়ে দাও|বানিয়ে দাও|কল্পনা কর|গল্প বল|write me|create a|make me)\b/i;
+const CREATIVE_REQUEST = /(?:লিখে\s*(?:দাও|দিন)|তৈরি\s*(?:করো|করে\s*দাও|করে\s*দিন)|বানিয়ে\s*দাও|বানিয়ে\s*দাও|কল্পনা\s*কর|গল্প\s*বল|\bwrite me\b|\bcreate a\b|\bmake me\b)/i;
 export function isGeneralWebSearchIntent(prompt) {
  const text=String(prompt||'').trim();
  if(!text||KNOWLEDGE_CONTEXT.test(text)||NO_SEARCH.test(text)||ASSISTANT_CHAT.test(text)) return false;
@@ -17,6 +17,17 @@ export function isGeneralWebSearchIntent(prompt) {
  if (isKnowledgeFileReadIntent(text) && !explicitSearch) return false;
  const freshness = /সাম্প্রতিক|সর্বশেষ|আজকের|আজকে|এখনকার|বর্তমান|বর্তমানে|এই মুহূর্তে|লাইভ|খবর|সংবাদ|নতুন আপডেট|আবহাওয়া|আবহাওয়া|weather|forecast|latest|recent|current|today|tonight|breaking news|live update|right now|this week|this month/i.test(text);
  return explicitSearch || freshness;
+}
+// Local AI can use web evidence for factual questions by default. Keep
+// greetings, creative requests, Knowledge Base reads, and explicit no-search
+// requests on the existing non-web path. Cloud routing remains unchanged.
+export function isLocalWebSearchEligible(prompt) {
+ const text=String(prompt||'').trim();
+ if(!text||NO_SEARCH.test(text)||ASSISTANT_CHAT.test(text)||CREATIVE_REQUEST.test(text)) return false;
+ const explicitSearch = /ওয়েবে\s*(?:সার্চ|খুঁজে)|ওয়েবে\s*(?:সার্চ|খুঁজে)|ইন্টারনেটে\s*(?:সার্চ|খুঁজে)|লাইভ\s*সার্চ|সার্চ\s*করে\s*(?:দাও|দিন|দেখ)|অনলাইনে\s*(?:খুঁজে|সার্চ)|search\s+(?:the\s+)?web|search\s+online|look\s+up\s+online|on\s+the\s+internet/i.test(text);
+ if (isKnowledgeFileReadIntent(text) && !explicitSearch) return false;
+ if (KNOWLEDGE_CONTEXT.test(text) && !explicitSearch) return false;
+ return true;
 }
 export function shouldExposeSearchSources(prompt) {
  return /উৎস|সূত্র|সোর্স|রেফারেন্স|তথ্যসূত্র|লিংক|লিঙ্ক|ওয়েবসাইট|ওয়েবসাইট|কোথা থেকে|সার্চের বিবরণ|কীভাবে সার্চ|source|citation|reference|\burls?\b|\blinks?\b|where did you find/i.test(String(prompt||''));
