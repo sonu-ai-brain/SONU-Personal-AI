@@ -222,7 +222,24 @@ export function newsArticleEligibility(page, prompt = '', options = {}) {
       !(page.extractionMethod === 'reader_proxy' && page.readerPublishedAtExplicit === true)) {
     return { ok: false, reason: 'সরাসরি পৃষ্ঠা বা স্পষ্ট Reader metadata যাচাই হয়নি।' };
   }
-  if (!page.isArticle) return { ok: false, reason: 'পৃষ্ঠা Article/NewsArticle হিসেবে শনাক্ত হয়নি।' };
+  // Some authoritative research reports and publisher articles omit Article JSON-LD.
+  // Accept only a dated, substantial original page at an article-like URL in that case;
+  // never promote a category page, search page, video, or undated page to news evidence.
+  const articleUrl = String(page.finalUrl || page.url || '');
+  let articleLikePath = false;
+  try {
+    const parsedUrl = new URL(articleUrl);
+    const segments = parsedUrl.pathname.split('/').filter(Boolean);
+    const last = segments.at(-1) || '';
+    articleLikePath = parsedUrl.protocol === 'https:' && segments.length >= 2 &&
+      !/^(section|sections|category|categories|tag|tags|topic|topics|author|authors|search|latest|page)$/i.test(segments[0]) &&
+      (last.length >= 8 || /\\d{4}/.test(parsedUrl.pathname) || /\\.html?$/i.test(last));
+  } catch (_) {}
+  const substantialUndeclaredArticle = !page.isArticle && articleLikePath &&
+    String(page.text || '').trim().length >= 500;
+  if (!page.isArticle && !substantialUndeclaredArticle) {
+    return { ok: false, reason: 'পৃষ্ঠা Article/NewsArticle হিসেবে শনাক্ত হয়নি এবং যাচাইযোগ্য বিকল্প আর্টিকেল কাঠামোও নেই।' };
+  }
   const verifiedPublishedAt = parseVerifiedPublicationDate(page.publishedAt);
   if (verifiedPublishedAt === null) {
     return { ok: false, reason: 'প্রকাশকের পৃষ্ঠায় যাচাইযোগ্য প্রকাশের তারিখ পাওয়া যায়নি।' };
