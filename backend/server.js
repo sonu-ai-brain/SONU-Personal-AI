@@ -1237,6 +1237,45 @@ function auth(req, res, next) {
   return res.status(401).json({ error: 'অ্যাক্সেস কী ভুল।' });
 }
 
+// Local AI uses this authenticated endpoint to obtain web evidence without
+// sending its final answer generation to Gemini. Knowledge-only requests are
+// deliberately excluded so stored files never trigger a live search.
+app.post('/api/search', auth, async (req, res) => {
+  const prompt = String(req.body?.query || '').trim().slice(0, 1500);
+  if (!prompt) return res.status(400).json({ error: 'সার্চের প্রশ্ন খালি।' });
+  const mode = getKnowledgeRequestMode(prompt);
+  const asksKnowledge = isKnowledgeContextIntent(prompt);
+  const explicitKnowledgeOnly = isExplicitKnowledgeOnlyIntent(prompt);
+  const externalIntent = isExternalSearchIntent(prompt) || isGeneralWebSearchIntent(prompt);
+  const knowledgeOnly = explicitKnowledgeOnly ||
+    (asksKnowledge && mode !== 'inventory' && mode !== 'named_file_read' && !externalIntent);
+  if (knowledgeOnly || !externalIntent) {
+    return res.json({ searched: false, reason: knowledgeOnly ? 'knowledge_only' : 'search_not_requested', evidence: '' });
+  }
+  const gemini = getClient();
+  if (!gemini) return res.status(503).json({ error: 'ওয়েব সার্চের query পরিকল্পনার জন্য Cloud search service প্রস্তুত নেই।' });
+  const requestId = crypto.randomUUID();
+  const store = { reports: [] };
+  try {
+    const queries = await buildMultilingualStudyQueries(gemini, prompt, requestId);
+    if (!Array.isArray(queries) || queries.length < 2) {
+      return res.status(503).json({ error: 'যাচাইয়ের জন্য পর্যাপ্ত সার্চ প্রশ্ন তৈরি করা যায়নি।' });
+    }
+    const evidence = await searchReportStore.run(store, () => searchWeb(queries, prompt));
+    const report = store.reports.length
+      ? formatReportText(store.reports[store.reports.length - 1], {
+          showSources: shouldExposeSearchSources(prompt) || process.env.SONU_ALWAYS_SHOW_SOURCES === '1'
+        })
+      : '';
+    return res.json({ searched: true, queries, evidence: String(evidence || ''), searchReport: report });
+  } catch (error) {
+    console.error('[SONU-LOCAL-SEARCH] failed', JSON.stringify({
+      requestId, error: String(error?.message || error).slice(0, 200)
+    }));
+    return res.status(503).json({ error: 'ওয়েব সার্চ সম্পন্ন করা যায়নি: ' + String(error?.message || error).slice(0, 240) });
+  }
+});
+
 function facebookConfig() {
   const appId = process.env.META_APP_ID || '';
   const appSecret = process.env.META_APP_SECRET || '';
