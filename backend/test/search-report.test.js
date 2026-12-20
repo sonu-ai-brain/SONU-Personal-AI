@@ -32,3 +32,12 @@ test('old news is flagged and missing dates are noted', () => {
   const undated = buildSearchReport({ relevantPages: [page('a.com', ''), page('b.com', '')], newsIntent: true, now });
   assert.ok(undated.warnings.some(w => /তারিখ/.test(w)));
 });
+
+test('sources and links are hidden unless the user asked for them', () => {
+  const r = buildSearchReport({ providerStats: { Bing: { attempts: 1, successes: 1, results: 5 } }, relevantPages: [page('a.com', '2026-12-17T00:00:00Z'), page('b.org', '2026-12-16T00:00:00Z')], newsIntent: true, now });
+  const hidden = formatReportText(r, { showSources: false });
+  assert.doesNotMatch(hidden, /https?:\/\//);
+  assert.doesNotMatch(hidden, /a\.com/);
+  assert.match(hidden, /একাধিক স্বাধীন উৎসে/);
+  assert.match(formatReportText(r, { showSources: true }), /https:\/\/a\.com\/a/);
+});

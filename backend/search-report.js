@@ -53,13 +53,13 @@ export function buildSearchReport({
 const BN = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
 const bn = n => String(n).replace(/\d/g, d => BN[d]);
 
-export function formatReportText(r) {
+export function formatReportText(r, { showSources = true } = {}) {
   if (!r) return '';
   const icon = r.level === 'cross_checked' ? '✅' : (r.level === 'single_source' ? '⚠️' : '❌');
   const lines = ['🔎 সার্চ রিপোর্ট', icon + ' ' + r.label,
     'সার্চ ইঞ্জিন: ' + (r.providers.map(p => p.name + (p.ok ? ' ✓' : ' ✗')).join(', ') || 'নেই'),
     'পড়া মূল পৃষ্ঠা: ' + bn(r.counts.used) + ' • স্বাধীন ডোমেইন: ' + bn(r.counts.independentDomains)];
-  if (r.sources.length) {
+  if (showSources && r.sources.length) {
     lines.push('উৎস:');
     r.sources.forEach((s, i) => {
       lines.push(bn(i + 1) + '. ' + s.title + ' — ' + s.domain + (s.publishedAt ? ' (' + s.publishedAt + ')' : ' (তারিখ অজানা)'));

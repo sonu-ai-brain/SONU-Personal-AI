@@ -12,10 +12,19 @@ import { fetchOriginalPage, validatePublicWebUrl, newsArticleEligibility } from 
 import { readLimitedBody } from './http-body.js';
 import { buildCurrentNewsQueries } from './news-query.js';
 import { isPrimarySourceDomain, selectIndependentNewsPages, selectPublisherDiverseCandidates } from './news-verification.js';
-import { isGeneralWebSearchIntent, suppressUnrequestedSourceDisclosure } from './search-verification.js';
+import { isGeneralWebSearchIntent, suppressUnrequestedSourceDisclosure, shouldExposeSearchSources } from './search-verification.js';
 import { mountKnowledgeRoutes, expandKnowledgeQuery, filterRelevantKnowledgeEvidence, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt, getKnowledgeRequestMode, isExternalSearchIntent, isKnowledgeContextIntent, isExplicitKnowledgeOnlyIntent } from './knowledge.js';
 import { buildHumanityPolicy } from './humanity.js';
 import { hasTaskCreationConsent } from './goal-planning.js';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { buildSearchReport, formatReportText } from './search-report.js';
+
+// Per-request side channel: searchWeb records a code-computed report; /api/chat streams it to the app.
+const searchReportStore = new AsyncLocalStorage();
+function recordSearchReport(report) {
+  const store = searchReportStore.getStore();
+  if (store) store.reports.push(report);
+}
 
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -786,6 +795,7 @@ async function searchWeb(queriesInput, userPrompt = '') {
   const rejectedByTopic = rawCandidates.length - candidates.length;
   console.log('[SONU-SEARCH] discovery_complete', JSON.stringify({ mode: studyIntent ? 'study' : 'general', providers: providerStats, rawResults: rawCandidates.length, relevantResults: candidates.length, rejectedByTopic, errors: searchErrors.length, ms: Date.now() - searchStartedAt }));
   if (!candidates.length) {
+    recordSearchReport(buildSearchReport({ queries, providerStats, searchErrors, rawCount: rawCandidates.length, candidateCount: 0, newsIntent, studyIntent }));
     return [
       'কোনো বিষয়-প্রাসঙ্গিক সার্চ ফলাফল পাওয়া যায়নি; ভুল বিষয়ের পৃষ্ঠা প্রমাণ হিসেবে ব্যবহার করা হয়নি।',
       'Search providers: ' + JSON.stringify(providerStats),
@@ -917,6 +927,11 @@ async function searchWeb(queriesInput, userPrompt = '') {
     independentNewsPublishers: newsIntent ? independentNewsDomains : null,
     newsSearchProvider: newsIntent ? (process.env.SERPAPI_API_KEY ? 'SerpApi google_news' : 'unavailable') : null,
     ms: Date.now() - searchStartedAt
+  }));
+  recordSearchReport(buildSearchReport({
+    queries, providerStats, searchErrors, rawCount: rawCandidates.length, candidateCount: candidates.length,
+    pagesAttempted: pages.length, readableCount: readable.length, relevantPages: relevantReadable,
+    newsIntent, studyIntent, rejectedNews: rejectedNewsPages
   }));
   return [
     'সমন্বিত ওয়েব গবেষণার প্রমাণ (একাধিক সার্চ উৎস):',
@@ -1873,6 +1888,7 @@ async function generateContentWithRetry(gemini, request, requestId, round) {
 }
 
 app.post('/api/chat', auth, async (req, res) => {
+  searchReportStore.enterWith({ reports: [] });
   const requestId = crypto.randomUUID();
   const requestStartedAt = Date.now();
   console.log('[SONU-CHAT] request_received', JSON.stringify({ requestId, path: '/api/chat' }));
@@ -2076,7 +2092,10 @@ app.post('/api/chat', auth, async (req, res) => {
         send({ type: 'tool', name: call.name });
         let output;
         try { output = await runTool(call.name, call.args || {}, msgs.filter(m => m.role === 'user').at(-1)?.content || ''); }
-        catch (error) { output = 'টুলে সমস্যা হয়েছে: ' + error.message; }
+        catch (error) {
+          output = 'টুলে সমস্যা হয়েছে: ' + error.message;
+          if (call.name === 'search_web') recordSearchReport(buildSearchReport({ searchErrors: [error.message] }));
+        }
         resultParts.push({
           functionResponse: {
             name: call.name,
@@ -2090,6 +2109,14 @@ app.post('/api/chat', auth, async (req, res) => {
       if (!finished) send({ type: 'error', message: 'টুল ব্যবহারের সীমা শেষ হয়েছে। আবার চেষ্টা করুন।' });
       else {
         activity('কাজ সফলভাবে সম্পন্ন হয়েছে', 100, 'SONU উত্তর প্রস্তুত করেছে।');
+        const reports = searchReportStore.getStore()?.reports || [];
+        const bestReport = reports.length ? reports[reports.length - 1] : null;
+        if (bestReport) {
+          // Source names/links follow SONU's source-privacy rule: shown only when the user asks for them
+          // (or when SONU_ALWAYS_SHOW_SOURCES=1 is set on the server).
+          const showSources = shouldExposeSearchSources(lastUserPrompt) || process.env.SONU_ALWAYS_SHOW_SOURCES === '1';
+          send({ type: 'search_report', level: bestReport.level, text: formatReportText(bestReport, { showSources }) });
+        }
         send({ type: 'done' });
       }
     }

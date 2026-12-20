@@ -27,9 +27,8 @@ import java.util.Deque;
  */
 public class FloatingOverlay extends FrameLayout {
     public interface Host {
-        void openKnowledgeBase();
-        void openSettings();
-        void toggleHandsFree();
+        String[] menuTitles();
+        void openSection(int index);
         void ask(String text);
         void mic();
     }
@@ -293,28 +292,14 @@ public class FloatingOverlay extends FrameLayout {
     private void openMenu() {
         stack.clear();
         if (panel != null) { removeView(panel); panel = null; }
-        navigate(new Screen(new String[]{"SONU Menu"}, Size.MINI, () -> list(
-                item("🧠  AI Brain", this::openBrain),
-                item("🎙  হ্যান্ডস-ফ্রি চালু/বন্ধ", () -> host.toggleHandsFree()),
-                item("⚙  সেটিংস (Cloud/Local)", () -> host.openSettings()))));
-    }
-
-    private void openBrain() {
-        navigate(new Screen(new String[]{"SONU Menu", "AI Brain"}, Size.EXPANDED, () -> list(
-                item("📚  Knowledge Base (আপনার ফাইল)", this::openKnowledgeBaseScreen),
-                item("☁  Cloud / Local AI সেটিংস", () -> host.openSettings()))));
-    }
-
-    private void openKnowledgeBaseScreen() {
-        navigate(new Screen(new String[]{"SONU Menu", "AI Brain", "Knowledge Base"}, Size.FULL, () -> {
-            LinearLayout col = new LinearLayout(getContext());
-            col.setOrientation(LinearLayout.VERTICAL);
-            TextView t = new TextView(getContext());
-            t.setTextColor(Color.WHITE); t.setTextSize(15);
-            t.setText("আপনার সংরক্ষিত ফাইল (PDF, DOCX, TXT, HTML, MD) এখানে পরিচালনা করুন। প্রশ্নে “নলেজ বেসে …” লিখলে শুধু এই ফাইল থেকেই উত্তর আসবে।");
-            col.addView(t);
-            col.addView(item("📂  ফাইল তালিকা খুলুন", () -> host.openKnowledgeBase()), new LinearLayout.LayoutParams(-1, dp(52)));
-            return col;
+        navigate(new Screen(new String[]{"SONU Menu"}, Size.EXPANDED, () -> {
+            String[] titles = host.menuTitles();
+            Button[] items = new Button[titles.length];
+            for (int i = 0; i < titles.length; i++) {
+                final int index = i;
+                items[i] = item(titles[i], () -> { closePanel(); host.openSection(index); });
+            }
+            return list(items);
         }));
     }
 

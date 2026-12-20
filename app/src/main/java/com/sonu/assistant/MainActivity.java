@@ -48,7 +48,10 @@ public class MainActivity extends Activity {
     private TextView micButton;
     private TextView activeAskTranscript;
     private ScrollView activeAskScroll;
-    private View avatarView;
+    private AvatarView avatarView;
+    private TextView voiceChip;
+    // Web-search report from the backend: shown under the answer, never spoken or stored in history.
+    private volatile String pendingSearchReport = null;
     private ObjectAnimator avatarMotion;
     private ScrollView scroll;
     private TextToSpeech tts;
@@ -108,8 +111,15 @@ public class MainActivity extends Activity {
                     tts.setPitch(1.02f);
                 }
                 tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                    @Override public void onStart(String utteranceId) { }
+                    @Override public void onStart(String utteranceId) {
+                        final String spoken = "sonu".equals(utteranceId) ? lastSpokenText : "হ্যাঁ বলুন";
+                        mainHandler.post(() -> { if (avatarView != null) avatarView.startSpeaking(spoken, 0.94f); });
+                    }
+                    @Override public void onRangeStart(String utteranceId, int start, int end, int frame) {
+                        mainHandler.post(() -> { if (avatarView != null) avatarView.syncSpeech(start); });
+                    }
                     @Override public void onDone(String utteranceId) {
+                        mainHandler.post(() -> { if (avatarView != null) avatarView.stopSpeaking(); });
                         if ("sonu".equals(utteranceId) || "wake_prompt".equals(utteranceId)) {
                             mainHandler.post(() -> {
                                 lastSpokenAt = System.currentTimeMillis();
@@ -119,6 +129,7 @@ public class MainActivity extends Activity {
                         }
                     }
                     @Override public void onError(String utteranceId) {
+                        mainHandler.post(() -> { if (avatarView != null) avatarView.stopSpeaking(); });
                         if (("sonu".equals(utteranceId) || "wake_prompt".equals(utteranceId)) && handsFree) {
                             mainHandler.post(() -> scheduleHandsFreeListening(1000));
                         }
@@ -172,6 +183,11 @@ public class MainActivity extends Activity {
         aiStatus.setSingleLine(true);
         aiStatus.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         statusBar.addView(aiStatus, new LinearLayout.LayoutParams(0, dp(30), 1));
+        voiceChip = text("🎙 ...", 10, Color.rgb(190, 200, 255), true);
+        voiceChip.setSingleLine(true);
+        voiceChip.setGravity(Gravity.CENTER);
+        voiceChip.setPadding(dp(6), 0, dp(8), 0);
+        statusBar.addView(voiceChip, new LinearLayout.LayoutParams(-2, dp(30)));
         status = text("মাইক্রোফোন প্রস্তুত", 10, Color.rgb(205, 221, 235), false);
         status.setSingleLine(true);
         status.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
@@ -180,9 +196,18 @@ public class MainActivity extends Activity {
         root.addView(statusBar, statusParams);
 
         FrameLayout stage = new FrameLayout(this);
-        SonuOrbView avatar = new SonuOrbView(this);
+        AvatarView avatar = new AvatarView(this);
         avatarView = avatar;
-        stage.addView(avatar, new FrameLayout.LayoutParams(-1, -1));
+        int screenH = getResources().getDisplayMetrics().heightPixels;
+        int avatarH = (int) (screenH * 0.66f);
+        stage.addView(avatar, new FrameLayout.LayoutParams(-1, avatarH, Gravity.TOP));
+        View avatarFade = new View(this);
+        avatarFade.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.TRANSPARENT, Color.rgb(5, 12, 26)}));
+        FrameLayout.LayoutParams fadeParams = new FrameLayout.LayoutParams(-1, (int) (screenH * 0.2f), Gravity.TOP);
+        fadeParams.topMargin = avatarH - (int) (screenH * 0.2f);
+        stage.addView(avatarFade, fadeParams);
         avatarMotion = ObjectAnimator.ofPropertyValuesHolder(
                 avatar,
                 android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1.0f, 1.018f, 1.0f),
@@ -191,37 +216,7 @@ public class MainActivity extends Activity {
         avatarMotion.setRepeatCount(ObjectAnimator.INFINITE);
         avatarMotion.start();
 
-        // Left half-visible circular Menu tab.
-        TextView menuTab = text("☰", 25, Color.WHITE, true);
-        menuTab.setGravity(Gravity.CENTER);
-        menuTab.setBackground(panel(Color.rgb(25, 91, 137), Color.rgb(112, 231, 211), 40));
-        menuTab.setElevation(dp(12));
-        FrameLayout.LayoutParams menuParams = new FrameLayout.LayoutParams(dp(64), dp(64),
-                Gravity.CENTER_VERTICAL | Gravity.LEFT);
-        menuParams.leftMargin = -dp(32);
-        stage.addView(menuTab, menuParams);
-        menuTab.setOnClickListener(v -> {
-            menuTab.animate().translationX(dp(28)).setDuration(180).withEndAction(() -> {
-                showFeatureHub();
-                menuTab.animate().translationX(0).setDuration(180).start();
-            }).start();
-        });
-
-        // Right half-visible direct Ask tab.
-        TextView askTab = text("?", 24, Color.WHITE, true);
-        askTab.setGravity(Gravity.CENTER);
-        askTab.setBackground(panel(Color.rgb(0, 125, 139), Color.rgb(112, 231, 211), 40));
-        askTab.setElevation(dp(12));
-        FrameLayout.LayoutParams askParams = new FrameLayout.LayoutParams(dp(64), dp(64),
-                Gravity.CENTER_VERTICAL | Gravity.RIGHT);
-        askParams.rightMargin = -dp(32);
-        stage.addView(askTab, askParams);
-        askTab.setOnClickListener(v -> {
-            askTab.animate().translationX(-dp(28)).setDuration(180).withEndAction(() -> {
-                showDirectAskDialog();
-                askTab.animate().translationX(0).setDuration(180).start();
-            }).start();
-        });
+        // Menu / Ask edge buttons are provided by FloatingOverlay (draggable, edge-snapping, zoom animation).
 
         FrameLayout.LayoutParams stageParams = new FrameLayout.LayoutParams(-1, -1);
         stageParams.topMargin = dp(40);
@@ -287,6 +282,15 @@ public class MainActivity extends Activity {
         liveCardParams.rightMargin = dp(18);
         liveCardParams.bottomMargin = dp(14);
         root.addView(liveActivityCard, liveCardParams);
+        root.addView(new FloatingOverlay(this, new FloatingOverlay.Host() {
+            @Override public String[] menuTitles() {
+                return new String[]{"📚  Knowledge Base", "🧠  সংরক্ষিত Memory", "✓  Tasks", "💬  কথোপকথন",
+                        "🎙️  Voice ও Hands-free", "☁️  Cloud / Local AI", "⏰  Reminder", "📊  Live Activity", "▶️  YouTube ও Facebook"};
+            }
+            @Override public void openSection(int index) { showFeatureSubmenu(index); }
+            @Override public void ask(String text) { input.setText(text); send(); }
+            @Override public void mic() { listen(); }
+        }), new FrameLayout.LayoutParams(-1, -1));
 
         setContentView(root);
         if (history.length() == 0) {
@@ -640,12 +644,14 @@ public class MainActivity extends Activity {
         updateHandsFreeButton();
         if (handsFree) {
             awaitingWakeCommand = false;
+            VoiceKeepAliveService.start(this);
             consecutiveSpeechErrors = 0;
             conversationUntil = System.currentTimeMillis() + CONVERSATION_WINDOW_MS;
             Toast.makeText(this, "হ্যান্ডস-ফ্রি চালু। এখন সরাসরি কথা বলুন। উত্তরের পর ৩০ সেকেন্ড সরাসরি প্রশ্ন করা যাবে; তারপর ‘সোনু’ বলে শুরু করুন। বন্ধ করতে বোতাম চাপুন বা ‘হ্যান্ডস-ফ্রি বন্ধ’ বলুন।", Toast.LENGTH_LONG).show();
             listen();
         } else {
             awaitingWakeCommand = false;
+            VoiceKeepAliveService.stop(this);
             mainHandler.removeCallbacks(handsFreeRetry);
             resetSpeechRecognizer();
             if (status != null) status.setText("মাইক্রোফোন বন্ধ");
@@ -686,7 +692,42 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        chipHandler.removeCallbacks(chipTick);
+        chipTick.run();
+    }
+
+    // Truthful voice status: permission, speech service, hands-free, live listening, background service.
+    private final Handler chipHandler = new Handler(Looper.getMainLooper());
+    private final Runnable chipTick = new Runnable() {
+        @Override public void run() {
+            refreshVoiceChip();
+            chipHandler.postDelayed(this, 1500);
+        }
+    };
+
+    private void refreshVoiceChip() {
+        if (voiceChip == null) return;
+        boolean permission = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+        boolean available = SpeechRecognizer.isRecognitionAvailable(this);
+        String t;
+        int color = Color.rgb(190, 200, 255);
+        if (!permission) { t = "🎙 অনুমতি নেই"; color = Color.rgb(255, 140, 140); }
+        else if (!available) { t = "🎙 Speech সার্ভিস নেই"; color = Color.rgb(255, 140, 140); }
+        else if (handsFree) {
+            t = (listening ? "🎙 শুনছি" : "🎙 হ্যান্ডস-ফ্রি")
+                    + (VoiceKeepAliveService.running ? " • ব্যাকগ্রাউন্ড" : "");
+            color = Color.rgb(150, 255, 190);
+        } else if (listening) { t = "🎙 শুনছি"; color = Color.rgb(150, 255, 190); }
+        else t = "🎙 বন্ধ";
+        voiceChip.setText(t);
+        voiceChip.setTextColor(color);
+    }
+
+    @Override
     protected void onPause() {
+        chipHandler.removeCallbacks(chipTick);
         setBeepMuted(false);
         super.onPause();
     }
@@ -902,6 +943,7 @@ public class MainActivity extends Activity {
                     lower.contains("হ্যান্ডস-ফ্রি বন্ধ") || lower.equals("বন্ধ করো") ||
                     lower.equals("থামো"))) {
                 handsFree = false;
+                VoiceKeepAliveService.stop(this);
                 awaitingWakeCommand = false;
                 updateHandsFreeButton();
                 resetSpeechRecognizer();
@@ -943,7 +985,7 @@ public class MainActivity extends Activity {
     private String stripSonuWakeWord(String value) {
         if (value == null) return "";
         // Accept common Bengali/English variants returned by on-device speech recognition.
-        return value.replaceFirst("(?i)^\\s*(?:সোনু|সনু|সোনো|sonu|sono)(?:[,،:ঃ.!?\\s-]+|$)", "").trim();
+        return WakeWord.strip(value);
     }
 
     @Override
@@ -1138,13 +1180,17 @@ public class MainActivity extends Activity {
         }
 
         final boolean exportRequested = isChatExportRequest(question);
+        pendingSearchReport = null;
         new Thread(() -> {
             String answer = isSonuIdentityQuestion(question)
                     ? "আমার নাম সোনু। আমি আপনার ব্যক্তিগত বাংলা AI সহকারী।"
                     : askCloudOrLocal(requestHistory);
             final String reply = answer;
+            final String searchReport = pendingSearchReport;
+            pendingSearchReport = null;
             runOnUiThread(() -> {
                 finishReply(reply);
+                if (searchReport != null && !searchReport.trim().isEmpty()) appendChat("সোনু", searchReport);
                 if (exportRequested && !reply.startsWith("সার্ভার সংযোগ") &&
                         !reply.startsWith("AI সার্ভার ত্রুটি")) {
                     String extension = chooseChatExportFormat(question, reply);
@@ -1229,6 +1275,14 @@ public class MainActivity extends Activity {
         boolean namesKnowledgeFile = q.matches("(?s).*(knowledge\\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার).*\\.[a-z0-9]{2,5}.*");
         boolean explicitlyForbidsSearch = q.matches("(?s).*(সার্চ\\s*(করবে|করো|করবেন|করতে)\\s*না|লাইভ\\s*সার্চ\\s*(নয়|নয়|করবে\\s*না)|কোনো\\s*(লাইভ\\s*)?সার্চ\\s*করবে\\s*না|don't\\s+search|do\\s+not\\s+search|no\\s+(web\\s+)?search).*");
         if (namesKnowledgeFile || explicitlyForbidsSearch) return false;
+
+        String phoneAnswer = PhoneControls.handle(this, question);
+        if (phoneAnswer != null) {
+            appendChat("সোনু", phoneAnswer);
+            addMessage("assistant", phoneAnswer);
+            if (ttsReady) tts.speak(phoneAnswer, TextToSpeech.QUEUE_FLUSH, null, "sonu");
+            return true;
+        }
 
         boolean wantsSearch = q.matches(".*(সার্চ|খুঁজে দাও|খুঁজে দেখ|search).*");
         boolean wantsOpen = q.matches(".*(খুলে দাও|খুলুন|খোলো|খুলে ফেল|চালু করো|চালু করুন|open|launch).*");
@@ -2797,6 +2851,7 @@ public class MainActivity extends Activity {
                     String type = event.optString("type", "");
                     if ("activity".equals(type)) updateLiveActivity(event.optString("stage", "SONU কাজ করছে"), event.optInt("progress", -1), event.optString("detail", ""));
                     else if ("text".equals(type)) answer.append(event.optString("text", ""));
+                    else if ("search_report".equals(type)) pendingSearchReport = event.optString("text", "");
                     else if ("tool".equals(type)) updateProgressForTool(event.optString("name", ""));
                     else if ("error".equals(type)) errorMessage = event.optString("message", "Cloud AI error");
                     else if ("done".equals(type)) break;
@@ -2959,6 +3014,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         handsFree = false;
+        VoiceKeepAliveService.stop(this);
         mainHandler.removeCallbacksAndMessages(null);
         if (avatarMotion != null) avatarMotion.cancel();
         resetSpeechRecognizer();
