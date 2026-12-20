@@ -10,6 +10,8 @@ test('Bengali current date/time detection', () => {
 test('English current date/time detection', () => {
   assert.equal(isCurrentDateTimeQuestion("What's the current date?"), true);
   assert.equal(isCurrentDateTimeQuestion('What time is it?'), true);
+  assert.equal(isCurrentDateTimeQuestion("What is today's date?"), true);
+  assert.equal(isCurrentDateTimeQuestion('What is the date of the next eclipse?'), false);
 });
 test('current news and weather are not mistaken for date/time', () => {
   assert.equal(isCurrentDateTimeQuestion('আজকের সেরা খবর কী?'), false);
