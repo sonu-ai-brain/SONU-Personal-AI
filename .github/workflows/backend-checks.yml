@@ -85,7 +85,11 @@ jobs:
             ['Reader proxy requires explicit date metadata', page.includes("readerPublishedAtExplicit === true")],
             ['news rejection diagnostics retained', source.includes('news_page_rejected')],
             ['Bing provider retained', source.includes("'Bing'")],
-            ['Google provider retained', source.includes("provider === 'Google'")]
+            ['Google provider retained', source.includes("provider === 'Google'")],
+            ['Authenticated Local AI web search endpoint', source.includes("app.post('/api/search', auth")],
+            ['Local search reuses the existing multi-provider search pipeline', source.includes('searchReportStore.run(store, () => searchWeb(queries, prompt))')],
+            ['Local AI search preserves Knowledge Base-only routing', source.includes("reason: knowledgeOnly ? 'knowledge_only'")],
+            ['Android Local AI fetches backend web evidence', fs.readFileSync('app/src/main/java/com/sonu/assistant/MainActivity.java', 'utf8').includes('/api/search')]
           ];
           let failed = false;
           for (const [name, passed] of checks) {
