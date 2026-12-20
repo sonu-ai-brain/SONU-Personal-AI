@@ -3,7 +3,7 @@ export function isCurrentDateTimeQuestion(prompt) {
   const text = String(prompt || '').toLocaleLowerCase('bn').replace(/[؟?!.,،]/g, ' ');
   const bengaliDate = /(?:আজ|আজকে|আজকের|এখন|বর্তমান|এই মুহূর্তে).{0,35}(?:তারিখ|ডেট|date|দিন|বার|সময়|সময়|কটা|কয়টা|কয়টা)/i;
   const bengaliTime = /(?:কটা বাজে|কয়টা বাজে|কয়টা বাজে|সময় কত|সময় কত|এখন সময়|এখন সময়|বর্তমান সময়|বর্তমান সময়)/i;
-  const englishDate = /\b(?:what(?:'s| is the )?(?:current )?(?:date|day|time)|what time is it|what day is it|today'?s date)\b/i;
+  const englishDate = /\b(?:what(?:'s| is)(?: the)? (?:current )?date(?!\s+of\b)(?: today)?|what(?:'s| is) today'?s date|what day is (?:it|today)|what time is it|current (?:date|time)|today'?s date)\b/i;
   return bengaliDate.test(text) || bengaliTime.test(text) || englishDate.test(text);
 }
 
