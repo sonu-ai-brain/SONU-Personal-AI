@@ -2,13 +2,13 @@ name: SONU Backend checks
 
 on:
   push:
-    branches: ["fix/google-news-serpapi", "feature/sonu-knowledge-study-assistant", "feature/sonu-live-activity", "feature/sonu-human-intelligence-20261216", "feature/sonu-premium-personal-ai-20261216"]
+    branches: ["fix/google-news-serpapi", "feature/sonu-knowledge-study-assistant", "feature/sonu-live-activity", "feature/sonu-human-intelligence-20261216", "feature/sonu-premium-personal-ai-20261216", "fix/local-ai-web-search"]
     paths:
       - "backend/**"
       - "render.yaml"
       - ".github/workflows/backend-checks.yml"
   pull_request:
-    branches: ["main", "feature/sonu-knowledge-study-assistant", "feature/sonu-human-intelligence-20261216"]
+    branches: ["main", "feature/sonu-knowledge-study-assistant", "feature/sonu-human-intelligence-20261216", "feature/sonu-complete"]
     paths:
       - "backend/**"
       - ".github/workflows/backend-checks.yml"
