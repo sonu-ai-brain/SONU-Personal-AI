@@ -17,6 +17,7 @@ on:
       - "feature/sonu-knowledge-study-assistant"
       - "fix/local-kb-retrieval-20261216"
       - "fix/stable-device-apk-signing-20261216"
+      - "feature/sonu-complete"
     paths:
       - "app/**"
       - "*.gradle"
