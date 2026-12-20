@@ -2986,7 +2986,7 @@ public class MainActivity extends Activity {
 
             String webSearchContext = "";
             String currentQuestion = lastUserQuestion(conversation);
-            if (hasValidatedInternet() && !isLocalKnowledgeOnlyIntent(currentQuestion)) {
+            if (hasValidatedInternet() && !isLocalKnowledgeOnlyIntent(currentQuestion) && !isLocalOnlyIntent(currentQuestion)) {
                 webSearchContext = fetchLocalWebEvidence(currentQuestion);
             }
             String systemPrompt =
