@@ -7,6 +7,7 @@ import dns from 'dns/promises';
 import net from 'net';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
+import { isCurrentDateTimeQuestion, isRelevantToUserTopic } from './request-intent.js';
 import { parseGoogleNewsResults } from './google-news.js';
 import { fetchOriginalPage, validatePublicWebUrl, newsArticleEligibility } from './news-page.js';
 import { readLimitedBody } from './http-body.js';
@@ -456,31 +457,6 @@ async function searchWithProvider(provider, query) {
   }
   console.error('[SONU-SEARCH] provider_failed', JSON.stringify({ provider, ms: Date.now() - startedAt, attempts: failures.length }));
   throw new Error(failures.join(' || '));
-}
-
-function isRelevantToUserTopic(item, userPrompt, page = null) {
-  const prompt = String(userPrompt || '').toLowerCase();
-  const evidence = [item.title, item.snippet, page?.pageTitle, page?.description, page?.text?.slice(0, 3000)]
-    .filter(Boolean).join(' ').toLowerCase();
-  const techIntent = /প্রযুক্তি|technology|tech news|tech\b|artificial intelligence|\bai\b|সাইবার|software|গ্যাজেট|ডিজিটাল/i.test(prompt);
-  if (techIntent) {
-    // A broad technology-news request must not accept unrelated utility/time pages.
-    const techPattern = /\b(technology|technologies|tech|artificial intelligence|\bai\b|machine learning|software|hardware|cybersecurity|cyber attack|semiconductor|chip|smartphone|robotics|robot|gadget|openai|nvidia|qualcomm|samsung|isro|satellite|startup|android|iphone|processor|cloud computing|data centre|data center)\b|প্রযুক্তি|কৃত্রিম বুদ্ধিমত্তা|সাইবার|সফটওয়্যার|হার্ডওয়্যার|মোবাইল|চিপ|স্যাটেলাইট|রোবট/i;
-    const hasTechEvidence = techPattern.test(evidence);
-    // If the user explicitly asks about India's technology landscape, a
-    // generic AI explainer is not relevant evidence unless India is discussed.
-    const indiaFocus = /\bindia\b|\bindian\b|\bbharat\b|ভারত|ভারতের|ভারতীয়|ভারতীয়/i.test(prompt);
-    if (indiaFocus) {
-      const indiaEvidence = /\bindia\b|\bindian\b|\bbharat\b|ভারত|ভারতের|ভারতীয়|ভারতীয়/i.test(evidence);
-      return hasTechEvidence && indiaEvidence;
-    }
-    return hasTechEvidence;
-  }
-  const stop = new Set(['today','latest','news','current','recent','update','updates','about','from','with','the','and','for','into','what','when','where','how','why','please','tell','show','find','search','live','নিয়ে','বিষয়ে','বিষয়ক','আজকের','সর্বশেষ','খবর','সংবাদ','জানাও','করো','দাও','কী','কি','কোন','একটি','এবং','থেকে','জন্য','সম্পর্কে']);
-  const terms = [...new Set((prompt.match(/[a-z0-9]{3,}|[\u0980-\u09ff]{3,}/gi) || [])
-    .map(x => x.toLowerCase()).filter(x => !stop.has(x)))];
-  if (!terms.length) return true;
-  return terms.some(term => evidence.includes(term));
 }
 
 function isStudyIntent(prompt) {
@@ -1878,6 +1854,29 @@ app.post('/api/chat', auth, async (req, res) => {
   console.log('[SONU-CHAT] request_received', JSON.stringify({ requestId, path: '/api/chat' }));
   const msgs = cleanMessages(req.body?.messages);
   if (!msgs.length) return res.status(400).json({ error: 'কোনো বার্তা পাওয়া যায়নি।' });
+
+  // Deterministic server date/time: no Gemini tool selection or database dependency.
+  const dateTimePrompt = msgs.filter(m => m.role === 'user').at(-1)?.content || '';
+  if (isCurrentDateTimeQuestion(dateTimePrompt)) {
+    res.set({
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no'
+    });
+    res.flushHeaders?.();
+    res.write('data: ' + JSON.stringify({
+      type: 'activity', stage: 'বর্তমান তারিখ ও সময় যাচাই হচ্ছে',
+      progress: 95, detail: 'Asia/Kolkata সময় অঞ্চল থেকে সরাসরি সময় নেওয়া হয়েছে।'
+    }) + '\\n\\n');
+    res.write('data: ' + JSON.stringify({
+      type: 'text', text: 'বর্তমান তারিখ ও সময়: ' + nowStr() + ' (' + TZ + ')'
+    }) + '\\n\\n');
+    res.end();
+    console.info('[SONU-DATETIME] answered_directly', JSON.stringify({ timeZone: TZ }));
+    return;
+  }
+
   const gemini = getClient();
   if (!gemini) return res.status(503).json({ error: 'সার্ভারে GEMINI_API_KEY সেট করা নেই।' });
   if (!databaseConfigured) return res.status(503).json({ error: 'সার্ভারে Supabase database সেট করা নেই।' });
