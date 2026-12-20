@@ -12,7 +12,7 @@ import { fetchOriginalPage, validatePublicWebUrl, newsArticleEligibility } from 
 import { readLimitedBody } from './http-body.js';
 import { buildCurrentNewsQueries } from './news-query.js';
 import { isPrimarySourceDomain, selectIndependentNewsPages, selectPublisherDiverseCandidates } from './news-verification.js';
-import { isGeneralWebSearchIntent, suppressUnrequestedSourceDisclosure, shouldExposeSearchSources } from './search-verification.js';
+import { isGeneralWebSearchIntent, isLocalWebSearchEligible, suppressUnrequestedSourceDisclosure, shouldExposeSearchSources } from './search-verification.js';
 import { mountKnowledgeRoutes, expandKnowledgeQuery, filterRelevantKnowledgeEvidence, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt, getKnowledgeRequestMode, isExternalSearchIntent, isKnowledgeContextIntent, isExplicitKnowledgeOnlyIntent } from './knowledge.js';
 import { buildHumanityPolicy } from './humanity.js';
 import { hasTaskCreationConsent } from './goal-planning.js';
@@ -1247,9 +1247,10 @@ app.post('/api/search', auth, async (req, res) => {
   const asksKnowledge = isKnowledgeContextIntent(prompt);
   const explicitKnowledgeOnly = isExplicitKnowledgeOnlyIntent(prompt);
   const externalIntent = isExternalSearchIntent(prompt) || isGeneralWebSearchIntent(prompt);
+  const localSearchEligible = isLocalWebSearchEligible(prompt);
   const knowledgeOnly = explicitKnowledgeOnly ||
     (asksKnowledge && mode !== 'inventory' && mode !== 'named_file_read' && !externalIntent);
-  if (knowledgeOnly || !externalIntent) {
+  if (knowledgeOnly || !localSearchEligible) {
     return res.json({ searched: false, reason: knowledgeOnly ? 'knowledge_only' : 'search_not_requested', evidence: '' });
   }
   const gemini = getClient();
