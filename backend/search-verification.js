@@ -4,7 +4,7 @@ const KNOWLEDGE_CONTEXT = /knowledge\s*base|জ্ঞানভান্ডার
 const NO_SEARCH = /(?:সার্চ|search).{0,35}(?:করবে না|করো না|করবেন না|করতে হবে না|নয়|নয়)|(?:don't|do not|no)\s+(?:live\s+|web\s+|online\s+)?search/i;
 const ASSISTANT_CHAT = /^(?:তুমি|আপনি)\s+(?:কে|কি|কী|কেমন|বাংলা বলতে পারো|আমাকে চিনতে পারো)|^(?:hello|hi|hey)\b/i;
 const QUESTION = /(?:\?|？)|(?:^|\s)(?:কে|কার|কী|কি|কখন|কোথায়|কোথায়|কেন|কত|কোন|কিভাবে|কীভাবে|what|who|when|where|why|how|which)\b/i;
-const CREATIVE_REQUEST = /(?:লিখে দাও|লিখে দিন|তৈরি করো|তৈরি করে দাও|বানিয়ে দাও|বানিয়ে দাও|কল্পনা কর|গল্প বল|write me|create a|make me)\b/i;
+const CREATIVE_REQUEST = /(?:লিখে\s*(?:দাও|দিন)|তৈরি\s*(?:করো|করে\s*দাও|করে\s*দিন)|বানিয়ে\s*দাও|বানিয়ে\s*দাও|কল্পনা\s*কর|গল্প\s*বল|\bwrite me\b|\bcreate a\b|\bmake me\b)/i;
 export function isGeneralWebSearchIntent(prompt) {
  const text=String(prompt||'').trim();
  if(!text||KNOWLEDGE_CONTEXT.test(text)||NO_SEARCH.test(text)||ASSISTANT_CHAT.test(text)) return false;
