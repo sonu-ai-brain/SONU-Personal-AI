@@ -2,7 +2,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { cleanKnowledgeHtml, splitKnowledgeText, safeKnowledgeFileName, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt, getKnowledgeRequestMode, isExternalSearchIntent, isKnowledgeContextIntent, isExplicitKnowledgeOnlyIntent, normalizeKnowledgeSyncPage } from '../knowledge.js';
+import { buildKnowledgeChunks, cleanKnowledgeHtml, splitKnowledgeText, safeKnowledgeFileName, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt, getKnowledgeRequestMode, isExternalSearchIntent, isKnowledgeContextIntent, isExplicitKnowledgeOnlyIntent, normalizeKnowledgeSyncPage } from '../knowledge.js';
 
 test('HTML cleaner removes scripts and markup while retaining Bengali text', () => {
   const result = cleanKnowledgeHtml('<h1>বাংলা বই</h1><script>alert(1)</script><p>প্রথম অধ্যায়</p>');
@@ -150,4 +150,17 @@ test('SQL whitespace tokenization migration uses a single regex escape', () => {
   const migration = readFileSync(fileURLToPath(migrationPath), 'utf8');
   assert.ok(migration.includes(String.raw`regexp_split_to_table(coalesce(query_text, ''), '\s+') as token`));
   assert.ok(!migration.includes(String.raw`regexp_split_to_table(coalesce(query_text, ''), '\\\\s+') as token`));
+});
+
+test('buildKnowledgeChunks gives unique chunk_index values across pages', () => {
+  const pages = [
+    { text: 'প্রথম পৃষ্ঠার লেখা। '.repeat(200), page_number: 1 },
+    { text: 'দ্বিতীয় পৃষ্ঠার লেখা। '.repeat(200), page_number: 2 },
+    { text: 'Third page text. '.repeat(200), page_number: 3 }
+  ];
+  const chunks = buildKnowledgeChunks(pages);
+  assert.ok(chunks.length >= 3);
+  assert.deepEqual(chunks.map(c => c.chunk_index), chunks.map((_, i) => i));
+  assert.equal(new Set(chunks.map(c => c.chunk_index)).size, chunks.length);
+  assert.deepEqual([...new Set(chunks.map(c => c.page_number))], [1, 2, 3]);
 });

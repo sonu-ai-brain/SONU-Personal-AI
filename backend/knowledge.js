@@ -56,6 +56,14 @@ export function splitKnowledgeText(text, pageNumber = null) {
 }
 
 
+// Chunk indexes must be unique per source (database constraint: unique(source_id, chunk_index)).
+// splitKnowledgeText numbers chunks per page, so renumber across all pages of a document.
+export function buildKnowledgeChunks(pages) {
+  return (pages || [])
+    .flatMap(page => splitKnowledgeText(page.text, page.page_number))
+    .map((chunk, index) => ({ ...chunk, chunk_index: index }));
+}
+
 const KNOWLEDGE_QUERY_STOP_WORDS = new Set([
   'the','and','for','from','with','what','when','where','which','how','why','please','show','tell','give','make','create','explain','about','into','your','this','that','these','those',
   'আমার','তোমার','আপনার','কোন','কোনো','কোনটি','কোনগুলো','কত','কতগুলো','কি','কী','কেন','কিভাবে','কীভাবে','দাও','দেখাও','বল','বলো','করো','করুন','তৈরি','ব্যাখ্যা','সম্পর্কিত','সম্পর্কে','বিষয়ে','বিষয়','বই','বইগুলো','ফাইল','ফাইলগুলো','তথ্য','উত্তর','প্রশ্ন','থেকে','মধ্যে','জন্য','সব','সবগুলো','আমাকে','তোমাকে','জানাও','আছে','আছে কি','সংরক্ষিত','knowledge','base','pdf','list','all','stored','saved'
@@ -196,14 +204,26 @@ async function extractPdf(buffer) {
 
 async function generateOcr(client, model, buffer, mimeType, instruction) {
   if (!client) throw new Error('স্ক্যান করা ফাইল/ছবি পড়তে Cloud AI OCR দরকার; Cloud AI কনফিগার করা নেই।');
-  const response = await client.models.generateContent({
+  const request = {
     model,
     contents: [{ role: 'user', parts: [
       { text: instruction },
       { inlineData: { mimeType, data: buffer.toString('base64') } }
     ] }]
-  });
-  return String(response.text || '').trim();
+  };
+  // Gemini sometimes answers 503 "high demand" or 429; those are temporary, so retry a few times.
+  const delaysMs = [3000, 8000, 15000];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await client.models.generateContent(request);
+      return String(response.text || '').trim();
+    } catch (error) {
+      const text = String(error?.message || error);
+      const transient = /\b(429|500|502|503|504)\b|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded/i.test(text);
+      if (!transient || attempt >= delaysMs.length) throw error;
+      await new Promise(resolve => setTimeout(resolve, delaysMs[attempt]));
+    }
+  }
 }
 
 async function extractFile(buffer, fileName, suppliedMime, getClient, model) {
@@ -291,7 +311,7 @@ export function mountKnowledgeRoutes(app, { auth, dbRequest, ownerId, supabaseUr
         .replace(/\u0000/g, '')
         .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '')
     }));
-    const chunks = safePages.flatMap(page => splitKnowledgeText(page.text, page.page_number));
+    const chunks = buildKnowledgeChunks(safePages);
     if (!chunks.length) throw new Error('ফাইল থেকে কোনো পাঠযোগ্য লেখা পাওয়া যায়নি।');
     if (chunks.length > 5000) throw new Error('ফাইলটি অতিরিক্ত বড়; ছোট অধ্যায় বা ভাগে আপলোড করুন।');
     const extractedChars = safePages.reduce((n, page) => n + page.text.length, 0);

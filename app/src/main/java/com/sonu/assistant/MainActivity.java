@@ -48,7 +48,7 @@ public class MainActivity extends Activity {
     private TextView micButton;
     private TextView activeAskTranscript;
     private ScrollView activeAskScroll;
-    private ImageView avatarView;
+    private View avatarView;
     private ObjectAnimator avatarMotion;
     private ScrollView scroll;
     private TextToSpeech tts;
@@ -180,10 +180,8 @@ public class MainActivity extends Activity {
         root.addView(statusBar, statusParams);
 
         FrameLayout stage = new FrameLayout(this);
-        ImageView avatar = new ImageView(this);
+        SonuOrbView avatar = new SonuOrbView(this);
         avatarView = avatar;
-        avatar.setImageResource(R.drawable.sonu_avatar);
-        avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
         stage.addView(avatar, new FrameLayout.LayoutParams(-1, -1));
         avatarMotion = ObjectAnimator.ofPropertyValuesHolder(
                 avatar,
