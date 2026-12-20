@@ -1868,10 +1868,10 @@ app.post('/api/chat', auth, async (req, res) => {
     res.write('data: ' + JSON.stringify({
       type: 'activity', stage: 'বর্তমান তারিখ ও সময় যাচাই হচ্ছে',
       progress: 95, detail: 'Asia/Kolkata সময় অঞ্চল থেকে সরাসরি সময় নেওয়া হয়েছে।'
-    }) + '\\n\\n');
+    }) + '\n\n');
     res.write('data: ' + JSON.stringify({
       type: 'text', text: 'বর্তমান তারিখ ও সময়: ' + nowStr() + ' (' + TZ + ')'
-    }) + '\\n\\n');
+    }) + '\n\n');
     res.end();
     console.info('[SONU-DATETIME] answered_directly', JSON.stringify({ timeZone: TZ }));
     return;
