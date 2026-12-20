@@ -25,6 +25,24 @@ test('accepts recent direct publisher Article evidence only', () => {
   assert.equal(newsArticleEligibility({ ...page, read: true, extractionMethod: 'direct' }, 'latest AI news', { now: NOW }).ok, true);
 });
 
+test('accepts dated substantial report pages without Article metadata', () => {
+  const page = {
+    isArticle: false, publishedAt: recent,
+    text: 'A detailed official research report with substantive findings. '.repeat(12),
+    finalUrl: 'https://example.org/research/annual-ai-index-report'
+  };
+  assert.equal(newsArticleEligibility({ ...page, read: true, extractionMethod: 'direct' }, 'latest AI report', { now: NOW }).ok, true);
+});
+
+test('rejects undated category pages without Article metadata', () => {
+  const page = {
+    isArticle: false, publishedAt: '',
+    text: 'A detailed page. '.repeat(100),
+    finalUrl: 'https://example.org/category/technology'
+  };
+  assert.equal(newsArticleEligibility({ ...page, read: true, extractionMethod: 'direct' }, 'latest technology news', { now: NOW }).ok, false);
+});
+
 test('rejects category page, missing date, stale date, future date and unverified reader date', () => {
   const recentPage = extractPageEvidence(validHtml());
   const category = { ...recentPage, isArticle: false };
