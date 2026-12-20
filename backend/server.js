@@ -12,7 +12,7 @@ import { fetchOriginalPage, validatePublicWebUrl, newsArticleEligibility } from 
 import { readLimitedBody } from './http-body.js';
 import { buildCurrentNewsQueries } from './news-query.js';
 import { isPrimarySourceDomain, selectIndependentNewsPages, selectPublisherDiverseCandidates } from './news-verification.js';
-import { isGeneralWebSearchIntent, suppressUnrequestedSourceDisclosure } from './search-verification.js';
+import { isGeneralWebSearchIntent, isLocalWebSearchEligible, suppressUnrequestedSourceDisclosure } from './search-verification.js';
 import { mountKnowledgeRoutes, expandKnowledgeQuery, filterRelevantKnowledgeEvidence, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt, getKnowledgeRequestMode, isExternalSearchIntent, isKnowledgeContextIntent, isExplicitKnowledgeOnlyIntent } from './knowledge.js';
 import { buildHumanityPolicy } from './humanity.js';
 import { hasTaskCreationConsent } from './goal-planning.js';
@@ -1221,6 +1221,38 @@ function auth(req, res, next) {
   if (supplied.length === expected.length && crypto.timingSafeEqual(supplied, expected)) return next();
   return res.status(401).json({ error: 'অ্যাক্সেস কী ভুল।' });
 }
+
+// Local AI obtains web evidence here; final answer generation stays on-device.
+// Knowledge Base/file questions are deliberately excluded from live search.
+app.post('/api/search', auth, async (req, res) => {
+  const prompt = String(req.body?.query || '').trim().slice(0, 1500);
+  if (!prompt) return res.status(400).json({ error: 'সার্চের প্রশ্ন খালি।' });
+  const mode = getKnowledgeRequestMode(prompt);
+  const asksKnowledge = isKnowledgeContextIntent(prompt);
+  const explicitKnowledgeOnly = isExplicitKnowledgeOnlyIntent(prompt);
+  const externalIntent = isExternalSearchIntent(prompt) || isGeneralWebSearchIntent(prompt);
+  const knowledgeOnly = explicitKnowledgeOnly ||
+    (asksKnowledge && mode !== 'inventory' && mode !== 'named_file_read' && !externalIntent);
+  if (knowledgeOnly || !isLocalWebSearchEligible(prompt)) {
+    return res.json({ searched: false, reason: knowledgeOnly ? 'knowledge_only' : 'search_not_requested', evidence: '' });
+  }
+  const gemini = getClient();
+  if (!gemini) return res.status(503).json({ error: 'ওয়েব সার্চের query পরিকল্পনার জন্য Cloud search service প্রস্তুত নেই।' });
+  const requestId = crypto.randomUUID();
+  try {
+    const queries = await buildMultilingualStudyQueries(gemini, prompt, requestId);
+    if (!Array.isArray(queries) || queries.length < 2) {
+      return res.status(503).json({ error: 'যাচাইয়ের জন্য পর্যাপ্ত সার্চ প্রশ্ন তৈরি করা যায়নি।' });
+    }
+    const evidence = await searchWeb(queries, prompt);
+    return res.json({ searched: true, queries, evidence: String(evidence || '') });
+  } catch (error) {
+    console.error('[SONU-LOCAL-SEARCH] failed', JSON.stringify({
+      requestId, error: String(error?.message || error).slice(0, 200)
+    }));
+    return res.status(503).json({ error: 'ওয়েব সার্চ সম্পন্ন করা যায়নি: ' + String(error?.message || error).slice(0, 240) });
+  }
+});
 
 function facebookConfig() {
   const appId = process.env.META_APP_ID || '';
