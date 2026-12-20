@@ -232,7 +232,7 @@ export function newsArticleEligibility(page, prompt = '', options = {}) {
     const last = segments.at(-1) || '';
     articleLikePath = parsedUrl.protocol === 'https:' && segments.length >= 2 &&
       !/^(section|sections|category|categories|tag|tags|topic|topics|author|authors|search|latest|page)$/i.test(segments[0]) &&
-      (last.length >= 8 || /\\d{4}/.test(parsedUrl.pathname) || /\\.html?$/i.test(last));
+      (last.length >= 8 || /\d{4}/.test(parsedUrl.pathname) || /\.html?$/i.test(last));
   } catch (_) {}
   const substantialUndeclaredArticle = !page.isArticle && articleLikePath &&
     String(page.text || '').trim().length >= 500;
