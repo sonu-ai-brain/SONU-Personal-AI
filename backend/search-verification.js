@@ -18,6 +18,22 @@ export function isGeneralWebSearchIntent(prompt) {
  const freshness = /সাম্প্রতিক|সর্বশেষ|আজকের|আজকে|এখনকার|বর্তমান|বর্তমানে|এই মুহূর্তে|লাইভ|খবর|সংবাদ|নতুন আপডেট|আবহাওয়া|আবহাওয়া|weather|forecast|latest|recent|current|today|tonight|breaking news|live update|right now|this week|this month/i.test(text);
  return explicitSearch || freshness;
 }
+// Local mode searches factual questions by default while keeping chat, creative
+// requests, explicit no-search instructions and Knowledge Base reads offline.
+const LOCAL_NO_SEARCH = /(?:সার্চ|search).{0,35}(?:করবে না|করো না|করবেন না|করতে হবে না|নয়|নয়)|(?:don't|do not|no)\\s+(?:live\\s+|web\\s+|online\\s+)?search/i;
+const LOCAL_CHAT = /^(?:তুমি|আপনি)\\s+(?:কে|কি|কী|কেমন|বাংলা বলতে পারো|আমাকে চিনতে পারো)|^(?:hello|hi|hey)\\b/i;
+const LOCAL_CREATIVE = /(?:লিখে\\s*(?:দাও|দিন)|তৈরি\\s*(?:করো|করে\\s*দাও|করে\\s*দিন)|বানিয়ে\\s*দাও|বানিয়ে\\s*দাও|কল্পনা\\s*কর|গল্প\\s*বল|\\bwrite me\\b|\\bcreate a\\b|\\bmake me\\b)/i;
+const LOCAL_KNOWLEDGE = /knowledge\\s*base|জ্ঞানভান্ডার|জ্ঞানভাণ্ডার|আমার\\s+(?:সংরক্ষিত\\s+)?(?:ফাইল|নথি|বই)|নিজস্ব\\s+(?:ফাইল|নথি|বই)/i;
+const LOCAL_EXPLICIT_SEARCH = /ওয়েবে\\s*(?:সার্চ|খুঁজে)|ওয়েবে\\s*(?:সার্চ|খুঁজে)|ইন্টারনেটে\\s*(?:সার্চ|খুঁজে)|লাইভ\\s*সার্চ|সার্চ\\s*করে\\s*(?:দাও|দিন|দেখ)|অনলাইনে\\s*(?:খুঁজে|সার্চ)|search\\s+(?:the\\s+)?web|search\\s+online|look\\s+up\\s+online|on\\s+the\\s+internet/i;
+export function isLocalWebSearchEligible(prompt) {
+  const text = String(prompt || '').trim();
+  if (!text || LOCAL_NO_SEARCH.test(text) || LOCAL_CHAT.test(text) || LOCAL_CREATIVE.test(text)) return false;
+  const explicitSearch = LOCAL_EXPLICIT_SEARCH.test(text);
+  if (isKnowledgeFileReadIntent(text) && !explicitSearch) return false;
+  if (LOCAL_KNOWLEDGE.test(text) && !explicitSearch) return false;
+  return true;
+}
+
 export function shouldExposeSearchSources(prompt) {
  return /উৎস|সূত্র|সোর্স|রেফারেন্স|তথ্যসূত্র|লিংক|লিঙ্ক|ওয়েবসাইট|ওয়েবসাইট|কোথা থেকে|সার্চের বিবরণ|কীভাবে সার্চ|source|citation|reference|\burls?\b|\blinks?\b|where did you find/i.test(String(prompt||''));
 }
