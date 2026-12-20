@@ -24,7 +24,7 @@ export function isGeneralWebSearchIntent(prompt) {
 export function isLocalWebSearchEligible(prompt) {
  const text=String(prompt||'').trim();
  if(!text||NO_SEARCH.test(text)||ASSISTANT_CHAT.test(text)||CREATIVE_REQUEST.test(text)) return false;
- const explicitSearch = /ওয়েবে\\s*(?:সার্চ|খুঁজে)|ওয়েবে\\s*(?:সার্চ|খুঁজে)|ইন্টারনেটে\\s*(?:সার্চ|খুঁজে)|লাইভ\\s*সার্চ|সার্চ\\s*করে\\s*(?:দাও|দিন|দেখ)|অনলাইনে\\s*(?:খুঁজে|সার্চ)|search\\s+(?:the\\s+)?web|search\\s+online|look\\s+up\\s+online|on\\s+the\\s+internet/i.test(text);
+ const explicitSearch = /ওয়েবে\s*(?:সার্চ|খুঁজে)|ওয়েবে\s*(?:সার্চ|খুঁজে)|ইন্টারনেটে\s*(?:সার্চ|খুঁজে)|লাইভ\s*সার্চ|সার্চ\s*করে\s*(?:দাও|দিন|দেখ)|অনলাইনে\s*(?:খুঁজে|সার্চ)|search\s+(?:the\s+)?web|search\s+online|look\s+up\s+online|on\s+the\s+internet/i.test(text);
  if (isKnowledgeFileReadIntent(text) && !explicitSearch) return false;
  if (KNOWLEDGE_CONTEXT.test(text) && !explicitSearch) return false;
  return true;
