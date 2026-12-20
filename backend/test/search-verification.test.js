@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import {isGeneralWebSearchIntent,shouldExposeSearchSources,selectIndependentSearchPages,buildGeneralSearchAudit,suppressUnrequestedSourceDisclosure} from '../search-verification.js';
+import {isGeneralWebSearchIntent,isLocalWebSearchEligible,shouldExposeSearchSources,selectIndependentSearchPages,buildGeneralSearchAudit,suppressUnrequestedSourceDisclosure} from '../search-verification.js';
 const longText=s=>(s+' ').repeat(45);
 test('ordinary factual questions do not trigger an unrequested web search',()=>{for(const q of ['ভারতের রাজধানী কী?','পৃথিবীর সবচেয়ে বড় মহাসাগর কোনটি?','এ দিল হিন্দুস্থান গানটির গায়ক কে?','Who sang this song?','Who directed this film?'])assert.equal(isGeneralWebSearchIntent(q),false,q);});
 test('explicit online research and freshness requests route to web search',()=>{for(const q of ['এই গানটির গায়ক কে? ওয়েবে সার্চ করে দাও','ইন্টারনেটে খুঁজে দেখো','Search the web for the latest official update','আজ আবহাওয়া কেমন?','বর্তমান খবর কী?'])assert.equal(isGeneralWebSearchIntent(q),true,q);});
@@ -34,4 +34,20 @@ test('source suppression strips citations and URLs only when not requested',()=>
  const raw='সঠিক উত্তর।\n\nSources:\n- Publisher: https://example.com/story';
  assert.equal(suppressUnrequestedSourceDisclosure(raw,'সাধারণ প্রশ্ন?'),'সঠিক উত্তর।');
  assert.equal(suppressUnrequestedSourceDisclosure(raw,'উৎস ও লিংক দেখাও'),raw);
+});
+
+test('Local AI web search is enabled for factual questions but isolated from KB and file reads',()=>{
+ for(const q of ['ভারতের রাজধানী কী?','Who is the current president of India?','আজকের আবহাওয়া কেমন?']) assert.equal(isLocalWebSearchEligible(q),true,q);
+ for(const q of ['আমার Knowledge Base ফাইলে কী লেখা আছে?','00-READ-ME-FIRST.txt ফাইলের তথ্য কী?','notes.pdf-এর বর্তমান তথ্য ব্যাখ্যা করো','তুমি কে?','হ্যালো','আমাকে একটি গল্প লিখে দাও','এই প্রশ্নের উত্তর দাও, কোনো সার্চ করবে না']) assert.equal(isLocalWebSearchEligible(q),false,q);
+});
+test('Local AI can search externally only when a KB/file request explicitly asks for online verification',()=>{
+ assert.equal(isLocalWebSearchEligible('আমার Knowledge Base-এর তথ্য ওয়েবে সার্চ করে যাচাই করো'),true);
+ assert.equal(isLocalWebSearchEligible('00-READ-ME-FIRST.txt ফাইলটি ইন্টারনেটে খুঁজে দেখো'),true);
+});
+test('authenticated Local AI search endpoint applies the local eligibility guard and returns real newline-separated report metadata',()=>{
+ const server=readFileSync(new URL('../server.js',import.meta.url),'utf8');
+ const route=server.slice(server.indexOf("app.post('/api/search'"),server.indexOf('function facebookConfig()'));
+ assert.match(route,/!isLocalWebSearchEligible\(prompt\)/);
+ assert.match(route,/evidenceText\.split\('\\n'\)/);
+ assert.match(route,/\.join\('\\n'\)/);
 });
