@@ -13,12 +13,13 @@ import { fetchOriginalPage, validatePublicWebUrl, newsArticleEligibility } from 
 import { readLimitedBody } from './http-body.js';
 import { buildCurrentNewsQueries } from './news-query.js';
 import { isPrimarySourceDomain, selectIndependentNewsPages, selectPublisherDiverseCandidates } from './news-verification.js';
-import { isGeneralWebSearchIntent, suppressUnrequestedSourceDisclosure, shouldExposeSearchSources } from './search-verification.js';
+import { isGeneralWebSearchIntent, isLocalWebSearchEligible, suppressUnrequestedSourceDisclosure, shouldExposeSearchSources } from './search-verification.js';
 import { mountKnowledgeRoutes, expandKnowledgeQuery, filterRelevantKnowledgeEvidence, isKnowledgeInventoryIntent, isKnowledgeFileReadIntent, getKnowledgeFileNameFromPrompt, getKnowledgeRequestMode, isExternalSearchIntent, isKnowledgeContextIntent, isExplicitKnowledgeOnlyIntent } from './knowledge.js';
 import { buildHumanityPolicy } from './humanity.js';
 import { hasTaskCreationConsent } from './goal-planning.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { buildSearchReport, formatReportText } from './search-report.js';
+import { buildAnswerStyleGuide } from './answer-style.js';
 
 // Per-request side channel: searchWeb records a code-computed report; /api/chat streams it to the app.
 const searchReportStore = new AsyncLocalStorage();
@@ -1125,6 +1126,7 @@ async function buildSystem(userPrompt = '') {
     'কোনো ভাষা বুঝতে অনিশ্চয়তা থাকলে অনুবাদ বা ব্যাখ্যাকে নিশ্চিত মূল উদ্ধৃতি হিসেবে দেখাবে না। অপ্রাপ্য, স্ক্যান করা, লগইন-নির্ভর বা পাঠ-অযোগ্য পৃষ্ঠা পড়েছে বলে দাবি করবে না।',
     'Facebook ব্যবহারে: নির্বাচিত Page-এর সাম্প্রতিক পোস্ট দেখতে get_facebook_page_posts ব্যবহার করবে। ব্যবহারকারী স্পষ্টভাবে Facebook Page-এ পোস্ট প্রকাশ করতে বললে create_facebook_page_post ব্যবহার করবে এবং শুধু ব্যবহারকারীর দেওয়া/অনুমোদিত লেখাই প্রকাশ করবে। ব্যক্তিগত Profile-এর পোস্ট, Messenger, বন্ধুদের তথ্য বা অন্য ব্যক্তিগত ডেটা এই সংযোগে পড়া যায় না। API অনুমতি বা CREATE_CONTENT কাজের অনুমতি না থাকলে তা স্পষ্ট বলবে; শুধু Facebook অ্যাপ খোলাকে কাজ সম্পন্ন বলা যাবে না.',
     'প্রশ্নের সরাসরি উত্তর আগে দেবে। অপ্রয়োজনীয় ভূমিকা, অসংলগ্ন বা অসম্পূর্ণ বাক্য এবং একই কথা বারবার বলবে না।',
+    buildAnswerStyleGuide(userPrompt),
     'ভয়েস ও লিখিত উত্তরে ব্যবহারকারীর ব্যবহৃত বা নির্বাচিত ভাষা অনুসরণ করবে; অপ্রয়োজনীয় বিরামচিহ্ন বা URL মুখে পড়ে শোনাবে না। ব্যবহারকারী স্পষ্টভাবে উৎস বা লিংক চাইলে তা লেখায় দেখাবে.',
     'ব্যবহারকারী পড়াশোনা, বাংলা সাহিত্য, কর্মশিক্ষা (Work Education), পাঠ্যবই, ব্যাকরণ, কবিতা, গল্প, উপন্যাস, লেখক বা কোনো শিক্ষাবিষয়ক প্রশ্ন করলে তাকে শিক্ষার্থী হিসেবে সাহায্য করবে। প্রশ্নের উত্তর, সহজ ব্যাখ্যা, উদাহরণ, সংক্ষিপ্ত নোট, গুরুত্বপূর্ণ প্রশ্নোত্তর এবং প্রয়োজনে ধাপে ধাপে শেখাবে।',
     'পড়াশোনা বা সাধারণ জ্ঞানের প্রশ্নে নিজে থেকে ওয়েব সার্চ শুরু করবে না। ব্যবহারকারী স্পষ্টভাবে ওয়েব/ইন্টারনেটে খুঁজতে বললে অথবা প্রশ্নে সাম্প্রতিক/বর্তমান তথ্য চাইলে search_web ব্যবহার করবে। Knowledge Base-only প্রশ্নে বাইরের সার্চ করবে না। সার্চ অনুমোদিত হলে বাংলা সাহিত্য ও শিক্ষাবিষয়ে প্রাথমিক/সরকারি উৎসকে অগ্রাধিকার দেবে.',
@@ -1212,6 +1214,48 @@ function auth(req, res, next) {
   if (supplied.length === expected.length && crypto.timingSafeEqual(supplied, expected)) return next();
   return res.status(401).json({ error: 'অ্যাক্সেস কী ভুল।' });
 }
+
+// Local AI obtains web evidence here; final answer generation stays on-device.
+// Knowledge Base/file questions are deliberately excluded from live search.
+app.post('/api/search', auth, async (req, res) => {
+  const prompt = String(req.body?.query || '').trim().slice(0, 1500);
+  if (!prompt) return res.status(400).json({ error: 'সার্চের প্রশ্ন খালি।' });
+  const mode = getKnowledgeRequestMode(prompt);
+  const asksKnowledge = isKnowledgeContextIntent(prompt);
+  const explicitKnowledgeOnly = isExplicitKnowledgeOnlyIntent(prompt);
+  const externalIntent = isExternalSearchIntent(prompt) || isGeneralWebSearchIntent(prompt);
+  const knowledgeOnly = explicitKnowledgeOnly ||
+    (asksKnowledge && mode !== 'inventory' && mode !== 'named_file_read' && !externalIntent);
+  if (knowledgeOnly || !isLocalWebSearchEligible(prompt)) {
+    return res.json({ searched: false, reason: knowledgeOnly ? 'knowledge_only' : 'search_not_requested', evidence: '' });
+  }
+  const gemini = getClient();
+  if (!gemini) return res.status(503).json({ error: 'ওয়েব সার্চের query পরিকল্পনার জন্য Cloud search service প্রস্তুত নেই।' });
+  const requestId = crypto.randomUUID();
+  try {
+    const queries = await buildMultilingualStudyQueries(gemini, prompt, requestId);
+    if (!Array.isArray(queries) || queries.length < 2) {
+      return res.status(503).json({ error: 'যাচাইয়ের জন্য পর্যাপ্ত সার্চ প্রশ্ন তৈরি করা যায়নি।' });
+    }
+    const evidence = await searchWeb(queries, prompt);
+    const evidenceText = String(evidence || '');
+    const statsLine = evidenceText.split('\n').find(line => line.startsWith('সার্চ ইঞ্জিনের পরিসংখ্যান:')) || '';
+    const resultLine = evidenceText.split('\n').find(line => line.startsWith('সার্চ ফলাফল:')) || '';
+    const searchReport = [
+      'SONU Local AI Web Search',
+      'সার্চ প্রশ্ন: ' + queries.join(' | '),
+      statsLine,
+      resultLine,
+      'চূড়ান্ত উত্তর তৈরি হবে ডিভাইসের Local AI-তে।'
+    ].filter(Boolean).join('\n');
+    return res.json({ searched: true, queries, searchReport, evidence: evidenceText });
+  } catch (error) {
+    console.error('[SONU-LOCAL-SEARCH] failed', JSON.stringify({
+      requestId, error: String(error?.message || error).slice(0, 200)
+    }));
+    return res.status(503).json({ error: 'ওয়েব সার্চ সম্পন্ন করা যায়নি: ' + String(error?.message || error).slice(0, 240) });
+  }
+});
 
 function facebookConfig() {
   const appId = process.env.META_APP_ID || '';

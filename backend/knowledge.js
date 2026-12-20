@@ -3,9 +3,12 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import mammoth from 'mammoth';
+import { normalizeKnowledgeText, repairBengaliVisualOrder, assessTextQuality, decodeTextBuffer } from './bengali-text.js';
 
 export const KNOWLEDGE_MAX_FILE_BYTES = 25 * 1024 * 1024;
-const MAX_TEXT_CHARS = 2_000_000;
+const MAX_TEXT_CHARS = 5_000_000;
+const MAX_PDF_PAGES = 800;
+const MAX_CHUNKS = 12000;
 const CHUNK_CHARS = 1400;
 const CHUNK_OVERLAP = 180;
 const ALLOWED_EXTENSIONS = new Set(['.pdf', '.txt', '.md', '.html', '.htm', '.docx', '.jpg', '.jpeg', '.png']);
@@ -76,7 +79,7 @@ const KNOWLEDGE_QUERY_SYNONYMS = new Map([
 ]);
 
 export function expandKnowledgeQuery(query) {
-  const normalized = String(query || '').trim();
+  const normalized = normalizeKnowledgeText(String(query || '')).trim();
   const lower = normalized.toLocaleLowerCase();
   const aliases = [];
   for (const [term, equivalents] of KNOWLEDGE_QUERY_SYNONYMS) {
@@ -179,7 +182,7 @@ async function extractPdf(buffer) {
   });
   const pdf = await loadingTask.promise;
   try {
-    if (pdf.numPages > 250) throw new Error('PDF-এ ২৫০টির বেশি পৃষ্ঠা আছে। সম্পূর্ণতা নিশ্চিত করতে অধ্যায় ভাগ করে আপলোড করুন।');
+    if (pdf.numPages > MAX_PDF_PAGES) throw new Error('PDF-এ ' + MAX_PDF_PAGES + 'টির বেশি পৃষ্ঠা আছে। সম্পূর্ণতা নিশ্চিত করতে অধ্যায় ভাগ করে আপলোড করুন।');
     const pages = [];
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
       const page = await pdf.getPage(pageNumber);
@@ -194,7 +197,7 @@ async function extractPdf(buffer) {
         if (y !== undefined) lastY = y;
       }
       page.cleanup();
-      pages.push({ text: output.trim(), page_number: pageNumber });
+      pages.push({ text: normalizeKnowledgeText(repairBengaliVisualOrder(output)).trim(), page_number: pageNumber });
     }
     return { pages, pageCount: pdf.numPages, method: 'pdf_text' };
   } finally {
@@ -226,20 +229,27 @@ async function generateOcr(client, model, buffer, mimeType, instruction) {
   }
 }
 
-async function extractFile(buffer, fileName, suppliedMime, getClient, model) {
+export async function extractFile(buffer, fileName, suppliedMime, getClient, model) {
   const ext = path.extname(fileName).toLowerCase();
   if (!ALLOWED_EXTENSIONS.has(ext)) throw new Error('সমর্থিত ফরম্যাট: PDF, DOCX, TXT, MD, HTML, JPG, PNG।');
   const mimeType = mimeForExtension(ext, suppliedMime);
-  if (ext === '.txt' || ext === '.md') return { pages: [{ text: buffer.toString('utf8'), page_number: null }], pageCount: 0, method: 'text', mimeType };
-  if (ext === '.html' || ext === '.htm') return { pages: [{ text: cleanKnowledgeHtml(buffer.toString('utf8')), page_number: null }], pageCount: 0, method: 'html', mimeType };
+  if (ext === '.txt' || ext === '.md') return { pages: [{ text: normalizeKnowledgeText(decodeTextBuffer(buffer)), page_number: null }], pageCount: 0, method: 'text', mimeType };
+  if (ext === '.html' || ext === '.htm') return { pages: [{ text: normalizeKnowledgeText(cleanKnowledgeHtml(decodeTextBuffer(buffer))), page_number: null }], pageCount: 0, method: 'html', mimeType };
   if (ext === '.docx') {
     const result = await mammoth.extractRawText({ buffer });
-    return { pages: [{ text: String(result.value || ''), page_number: null }], pageCount: 0, method: 'docx', mimeType };
+    return { pages: [{ text: normalizeKnowledgeText(String(result.value || '')), page_number: null }], pageCount: 0, method: 'docx', mimeType };
   }
   if (ext === '.pdf') {
     const parsed = await extractPdf(buffer);
     const chars = parsed.pages.reduce((n, p) => n + p.text.length, 0);
-    if (chars >= 60 && parsed.pages.every(page => page.text.trim().length > 0)) return { ...parsed, pages: parsed.pages, mimeType };
+    // Large books legitimately contain blank pages (covers, separators): treat the PDF as text-based when
+    // at least 80% of its pages have text, instead of demanding every page be non-empty.
+    const textPages = parsed.pages.filter(page => page.text.trim().length > 0).length;
+    const textBased = chars >= 60 && textPages >= Math.ceil(parsed.pageCount * 0.8);
+    const canOcr = buffer.length <= 10 * 1024 * 1024 && Boolean(getClient?.());
+    // Broken/legacy-encoded text (old Bijoy-style fonts, private-use glyphs) is re-read with Cloud OCR when possible.
+    const quality = assessTextQuality(parsed.pages.map(page => page.text).join('\n'));
+    if (textBased && !(quality.bad && canOcr)) return { ...parsed, pages: parsed.pages, mimeType };
     if (buffer.length > 10 * 1024 * 1024) throw new Error('স্ক্যান করা PDF OCR-এর জন্য ১০ MB-এর বেশি। ছোট ভাগে আপলোড করুন।');
     const ocr = await generateOcr(getClient?.(), model, buffer, 'application/pdf',
       'PDF-এর সব পৃষ্ঠা ক্রমানুসারে পড়ে সম্পূর্ণ দৃশ্যমান লেখা হুবহু লিখবে। প্রতিটি পৃষ্ঠা [পৃষ্ঠা N] দিয়ে শুরু করবে। কোনো লেখা অনুমান করবে না; অস্পষ্ট অংশ [অস্পষ্ট] লিখবে।');
@@ -249,6 +259,7 @@ async function extractFile(buffer, fileName, suppliedMime, getClient, model) {
       for (let i = 1; i < sections.length; i += 2) pages.push({ page_number: Number(sections[i]) || pages.length + 1, text: sections[i + 1] || '' });
     }
     if (pages.length !== parsed.pageCount || pages.some(page => !page.text.trim())) {
+      if (textBased) return { ...parsed, pages: parsed.pages, mimeType }; // OCR incomplete: keep the extracted text rather than fail
       throw new Error('স্ক্যান করা PDF-এর সব পৃষ্ঠা OCR-এ যাচাই করা যায়নি। কোনো পৃষ্ঠা বাদ না দিতে ফাইলটি ছোট ভাগে দিন।');
     }
     return { pages, pageCount: parsed.pageCount, method: 'pdf_ocr', mimeType };
@@ -307,15 +318,15 @@ export function mountKnowledgeRoutes(app, { auth, dbRequest, ownerId, supabaseUr
     // surrogates before chunking or calculating stored character counts.
     const safePages = pages.map(page => ({
       ...page,
-      text: String(page.text || '')
+      text: normalizeKnowledgeText(String(page.text || ''))
         .replace(/\u0000/g, '')
         .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '')
     }));
     const chunks = buildKnowledgeChunks(safePages);
     if (!chunks.length) throw new Error('ফাইল থেকে কোনো পাঠযোগ্য লেখা পাওয়া যায়নি।');
-    if (chunks.length > 5000) throw new Error('ফাইলটি অতিরিক্ত বড়; ছোট অধ্যায় বা ভাগে আপলোড করুন।');
+    if (chunks.length > MAX_CHUNKS) throw new Error('ফাইলটি অতিরিক্ত বড়; ছোট অধ্যায় বা ভাগে আপলোড করুন।');
     const extractedChars = safePages.reduce((n, page) => n + page.text.length, 0);
-    if (extractedChars > MAX_TEXT_CHARS) throw new Error('পাঠযোগ্য লেখা ২ মিলিয়ন অক্ষরের বেশি। ছোট ভাগে আপলোড করুন।');
+    if (extractedChars > MAX_TEXT_CHARS) throw new Error('পাঠযোগ্য লেখা ৫ মিলিয়ন অক্ষরের বেশি। ছোট ভাগে আপলোড করুন।');
     const sourceRows = await dbRequest('sonu_knowledge_sources', 'POST', { select: '*' }, [{
       owner_id: ownerId, source_type: sourceType, title: String(title || fileName || 'Untitled').slice(0, 300),
       file_name: fileName || null, mime_type: mimeType || null, source_url: sourceUrl || null,
@@ -332,7 +343,7 @@ export function mountKnowledgeRoutes(app, { auth, dbRequest, ownerId, supabaseUr
           chunks.slice(i, i + 100).map(chunk => ({ owner_id: ownerId, source_id: source.id, ...chunk })));
       }
       const verifiedChunks = await dbRequest('sonu_knowledge_chunks', 'GET', {
-        select: 'id', source_id: 'eq.' + source.id, owner_id: 'eq.' + ownerId, limit: '5001'
+        select: 'id', source_id: 'eq.' + source.id, owner_id: 'eq.' + ownerId, limit: String(MAX_CHUNKS + 1)
       });
       if (verifiedChunks.length !== chunks.length) throw new Error('সংরক্ষিত অংশের সংখ্যা যাচাই মেলেনি।');
       const updated = await dbRequest('sonu_knowledge_sources', 'PATCH',
@@ -408,7 +419,7 @@ export function mountKnowledgeRoutes(app, { auth, dbRequest, ownerId, supabaseUr
   router.post('/text', async (req, res) => {
     try {
       const text = String(req.body?.text || '');
-      if (!text.trim() || text.length > MAX_TEXT_CHARS) return res.status(400).json({ error: 'লেখা খালি অথবা ২ মিলিয়ন অক্ষরের বেশি।' });
+      if (!text.trim() || text.length > MAX_TEXT_CHARS) return res.status(400).json({ error: 'লেখা খালি অথবা ৫ মিলিয়ন অক্ষরের বেশি।' });
       const result = await storeSource({ title: String(req.body?.title || 'পেস্ট করা লেখা').slice(0, 300),
         sourceType: 'text', mimeType: 'text/plain', pages: [{ text, page_number: null }], method: 'pasted_text' });
       res.status(201).json({ ok: true, status: 'completed', ...result });
