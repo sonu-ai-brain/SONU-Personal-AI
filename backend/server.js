@@ -1246,15 +1246,15 @@ app.post('/api/search', auth, async (req, res) => {
     }
     const evidence = await searchWeb(queries, prompt);
     const evidenceText = String(evidence || '');
-    const statsLine = evidenceText.split('\\n').find(line => line.startsWith('সার্চ ইঞ্জিনের পরিসংখ্যান:')) || '';
-    const resultLine = evidenceText.split('\\n').find(line => line.startsWith('সার্চ ফলাফল:')) || '';
+    const statsLine = evidenceText.split('\n').find(line => line.startsWith('সার্চ ইঞ্জিনের পরিসংখ্যান:')) || '';
+    const resultLine = evidenceText.split('\n').find(line => line.startsWith('সার্চ ফলাফল:')) || '';
     const searchReport = [
       'SONU Local AI Web Search',
       'সার্চ প্রশ্ন: ' + queries.join(' | '),
       statsLine,
       resultLine,
       'চূড়ান্ত উত্তর তৈরি হবে ডিভাইসের Local AI-তে।'
-    ].filter(Boolean).join('\\n');
+    ].filter(Boolean).join('\n');
     return res.json({ searched: true, queries, searchReport, evidence: evidenceText });
   } catch (error) {
     console.error('[SONU-LOCAL-SEARCH] failed', JSON.stringify({
