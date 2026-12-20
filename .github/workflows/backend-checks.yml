@@ -2,13 +2,13 @@ name: SONU Backend checks
 
 on:
   push:
-    branches: ["fix/google-news-serpapi", "feature/sonu-knowledge-study-assistant", "feature/sonu-live-activity", "feature/sonu-human-intelligence-20261216", "feature/sonu-premium-personal-ai-20261216"]
+    branches: ["fix/google-news-serpapi", "feature/sonu-knowledge-study-assistant", "feature/sonu-live-activity", "feature/sonu-human-intelligence-20261216", "feature/sonu-premium-personal-ai-20261216", "release/sonu-web-app-render-20261217", "fix/deployed-date-search-20261220"]
     paths:
       - "backend/**"
       - "render.yaml"
       - ".github/workflows/backend-checks.yml"
   pull_request:
-    branches: ["main", "feature/sonu-knowledge-study-assistant", "feature/sonu-human-intelligence-20261216"]
+    branches: ["main", "feature/sonu-knowledge-study-assistant", "feature/sonu-human-intelligence-20261216", "release/sonu-web-app-render-20261217"]
     paths:
       - "backend/**"
       - ".github/workflows/backend-checks.yml"
@@ -32,6 +32,7 @@ jobs:
       - name: Check backend JavaScript syntax
         run: |
           node --check backend/server.js
+          node --check backend/request-intent.js
           node --check backend/humanity.js
           node --check backend/goal-planning.js
           node --check backend/test/goal-planning.test.js
@@ -47,6 +48,7 @@ jobs:
           node --check backend/test/search-verification.test.js
           node --check backend/test/google-news.test.js
           node --check backend/test/news-page.test.js
+          node --check backend/test/request-intent.test.js
           node --check backend/test/news-verification.test.js
           node --check backend/test/http-body.test.js
           node --check backend/test/google-news-live.integration.js
@@ -61,6 +63,7 @@ jobs:
       - name: Test production publisher page logic
         run: |
           node --test backend/test/news-page.test.js
+          node --test backend/test/request-intent.test.js
           node --test backend/test/http-body.test.js
       - name: Test Knowledge Base helpers
         run: node --test backend/test/knowledge.test.js
