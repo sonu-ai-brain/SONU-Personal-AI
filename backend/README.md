@@ -19,3 +19,8 @@ GET /api/tasks; POST /api/tasks/:id/toggle; DELETE /api/tasks/:id
 
 ## Persistence warning
 This JSON file store is only a starter. Render's ephemeral filesystem can lose memories and tasks after restart or redeploy. Connect managed PostgreSQL/Supabase before relying on permanent memory. Do not enable paid services without approval.
+
+## SONU web app (PWA)
+`backend/public/` is served at `/` by the same Render service: chat (streaming), hands-free voice (Android Chrome),
+memory/tasks, Knowledge Base upload and ask. Open the Render URL once, enter ACCESS_KEY, then Chrome menu → "Add to Home screen".
+All `/api/*` routes still require the access key; the key is kept only in that browser.

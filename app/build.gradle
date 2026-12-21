@@ -2,6 +2,11 @@ plugins {
     id 'com.android.application'
 }
 
+dependencies {
+    implementation 'androidx.documentfile:documentfile:1.0.1'
+    testImplementation 'junit:junit:4.13.2'
+}
+
 android {
     namespace 'com.sonu.assistant'
     compileSdk 35
@@ -10,27 +15,34 @@ android {
         applicationId 'com.sonu.assistant'
         minSdk 26
         targetSdk 34
-        versionCode 10
-        versionName '2.0'
+        versionCode 15
+        versionName '2.4'
     }
 
-    // Use the repository's stable signing key when it is supplied by the
-    // protected release workflow. PR validation must not require secrets.
+    // CI restores the same stable SONU keystore used for update-compatible builds.
+    // If no separate key password is configured, reuse the keystore password.
     signingConfigs {
         stable {
             if (System.getenv('SONU_KEYSTORE_FILE')) {
                 storeFile file(System.getenv('SONU_KEYSTORE_FILE'))
                 storePassword System.getenv('SONU_KEYSTORE_PASSWORD')
                 keyAlias System.getenv('SONU_KEY_ALIAS')
-                keyPassword System.getenv('SONU_KEYSTORE_PASSWORD')
+                keyPassword System.getenv('SONU_KEY_PASSWORD') ?: System.getenv('SONU_KEYSTORE_PASSWORD')
             }
         }
     }
 
     buildTypes {
         debug {
-            // Keep the YouTube PR test build side-by-side with the installed SONU app.
+            // Keep debug/YouTube PR test builds side-by-side with the installed SONU app.
             applicationIdSuffix '.youtube_test'
+            if (System.getenv('SONU_KEYSTORE_FILE')) {
+                signingConfig signingConfigs.stable
+            }
+        }
+        release {
+            // Production package remains exactly com.sonu.assistant (no suffix).
+            minifyEnabled false
             if (System.getenv('SONU_KEYSTORE_FILE')) {
                 signingConfig signingConfigs.stable
             }
