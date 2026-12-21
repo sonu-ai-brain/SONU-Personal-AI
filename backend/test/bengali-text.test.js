@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { storageObjectName, normalizeChecksumList } from '../knowledge.js';
 import { normalizeKnowledgeText, repairBengaliVisualOrder, assessTextQuality, decodeTextBuffer } from '../bengali-text.js';
 
 test('invisible noise removed, ZWJ kept, decomposed forms composed', () => {
@@ -37,4 +38,20 @@ test('UTF-16 and BOM text files decode correctly', () => {
   assert.equal(decodeTextBuffer(Buffer.concat([Buffer.from([0xEF, 0xBB, 0xBF]), Buffer.from(s, 'utf8')])), s);
   const be = Buffer.from(s, 'utf16le'); be.swap16();
   assert.equal(decodeTextBuffer(Buffer.concat([Buffer.from([0xFE, 0xFF]), be])), s);
+});
+
+test('storage object names are ASCII-safe even for Bengali file names', () => {
+  const sum = 'a'.repeat(64);
+  for (const name of ['লোকরহস্য_261221100941.pdf', 'বই (২).PDF', 'my book.docx', '.hidden', 'a/b/c.txt']) {
+    const key = storageObjectName(name, sum);
+    assert.match(key, /^[A-Za-z0-9._-]+$/, name + ' -> ' + key);
+  }
+  assert.equal(storageObjectName('লোকরহস্য.pdf', sum), 'document-aaaaaaaa.pdf');
+  assert.equal(storageObjectName('my book.docx', sum), 'my-book-aaaaaaaa.docx');
+});
+
+test('checksum list is validated and de-duplicated', () => {
+  const ok = 'b'.repeat(64);
+  assert.deepEqual(normalizeChecksumList([ok, ok.toUpperCase(), 'zzz', '', null, 'a'.repeat(63)]), [ok]);
+  assert.deepEqual(normalizeChecksumList('nope'), []);
 });

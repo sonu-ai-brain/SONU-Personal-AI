@@ -163,6 +163,21 @@ export function safeKnowledgeFileName(value) {
   return name;
 }
 
+// Supabase Storage object keys must be ASCII-safe: Bengali file names make uploads fail with HTTP 400.
+// The original name stays in the database (file_name/title); only the storage key is sanitised.
+export function storageObjectName(fileName, checksum) {
+  const raw = path.basename(String(fileName || 'document'));
+  const ext = (path.extname(raw).toLowerCase().match(/^\.[a-z0-9]{1,8}$/) || [''])[0];
+  const stem = raw.slice(0, raw.length - path.extname(raw).length)
+    .normalize('NFKD').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/-{2,}/g, '-').replace(/^[-._]+|[-._]+$/g, '').slice(0, 60);
+  return (stem || 'document') + (checksum ? '-' + String(checksum).slice(0, 8) : '') + ext;
+}
+
+export function normalizeChecksumList(value, max = 100) {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.map(v => String(v || '').toLowerCase()).filter(v => /^[a-f0-9]{64}$/.test(v)))].slice(0, max);
+}
+
 function mimeForExtension(ext, supplied) {
   const known = {
     '.pdf': 'application/pdf', '.txt': 'text/plain', '.md': 'text/plain',
@@ -370,7 +385,7 @@ export function mountKnowledgeRoutes(app, { auth, dbRequest, ownerId, supabaseUr
       method: 'POST',
       headers: { ...storageHeaders, 'Content-Type': mimeType, 'x-upsert': 'true' },
       body: buffer,
-      signal: AbortSignal.timeout(30000)
+      signal: AbortSignal.timeout(90000)
     });
     if (!response.ok) throw new Error('Original file cloud storage-এ রাখা যায়নি (' + response.status + ').');
   }
@@ -429,6 +444,20 @@ export function mountKnowledgeRoutes(app, { auth, dbRequest, ownerId, supabaseUr
     }
   });
 
+  // The app asks which file fingerprints (SHA-256) are already saved, so it never re-uploads or re-reads them.
+  router.post('/known', async (req, res) => {
+    try {
+      const list = normalizeChecksumList(req.body?.checksums);
+      if (!list.length) return res.json({ known: [] });
+      const rows = await dbRequest('sonu_knowledge_sources', 'GET', {
+        select: 'checksum', owner_id: 'eq.' + ownerId, status: 'eq.completed', checksum: 'in.(' + list.join(',') + ')', limit: '200'
+      });
+      res.json({ known: rows.map(row => row.checksum).filter(Boolean) });
+    } catch (error) {
+      res.status(503).json({ error: 'সংরক্ষিত ফাইলের তালিকা যাচাই করা যায়নি।' });
+    }
+  });
+
   router.post('/files', express.raw({ type: '*/*', limit: KNOWLEDGE_MAX_FILE_BYTES }), async (req, res) => {
     try {
       if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'ফাইলের ডেটা পাওয়া যায়নি।' });
@@ -440,8 +469,15 @@ export function mountKnowledgeRoutes(app, { auth, dbRequest, ownerId, supabaseUr
       if (existing.length) return res.json({ ok: true, duplicate: true, source: existing[0] });
       const extracted = await extractFile(req.body, fileName, req.get('x-file-mime'), getClient, model);
       const safeOwner = String(ownerId).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
-      const storagePath = safeOwner + '/' + checksum + '/' + fileName;
-      await uploadOriginal(req.body, storagePath, extracted.mimeType);
+      let storagePath = safeOwner + '/' + checksum + '/' + storageObjectName(fileName, checksum);
+      // The original file is only a convenience copy. If cloud storage refuses it (e.g. temporary error),
+      // the extracted text is still saved so the book can be read; storage_path stays empty in that case.
+      try {
+        await uploadOriginal(req.body, storagePath, extracted.mimeType);
+      } catch (storageError) {
+        console.warn('[SONU-KNOWLEDGE] original_not_stored', String(storageError.message || storageError).slice(0, 160));
+        storagePath = null;
+      }
       try {
         const result = await storeSource({
           title: fileName.replace(/\.[^.]+$/, ''), fileName, mimeType: extracted.mimeType,
@@ -449,8 +485,10 @@ export function mountKnowledgeRoutes(app, { auth, dbRequest, ownerId, supabaseUr
         });
         res.status(201).json({ ok: true, status: 'completed', extractionMethod: extracted.method, ...result });
       } catch (error) {
-        const objectUrl = storageBase + '/storage/v1/object/sonu-knowledge-originals/' + storagePath.split('/').map(encodeURIComponent).join('/');
-        await fetch(objectUrl, { method: 'DELETE', headers: storageHeaders }).catch(() => {});
+        if (storagePath) {
+          const objectUrl = storageBase + '/storage/v1/object/sonu-knowledge-originals/' + storagePath.split('/').map(encodeURIComponent).join('/');
+          await fetch(objectUrl, { method: 'DELETE', headers: storageHeaders }).catch(() => {});
+        }
         throw error;
       }
     } catch (error) {

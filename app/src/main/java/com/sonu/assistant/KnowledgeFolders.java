@@ -1,6 +1,7 @@
 package com.sonu.assistant;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.net.Uri;
 
 import androidx.documentfile.provider.DocumentFile;
@@ -12,6 +13,11 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.HashSet;
+import java.util.Set;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -34,11 +40,15 @@ final class KnowledgeFolders {
         int found;
         int uploaded;
         int duplicates;
+        int skipped;   // already imported earlier: not read or uploaded again
+        int ignored;   // hidden / trashed files (for example ".trashed-...")
         int failed;
         final List<String> errors = new ArrayList<>();
         String summary() {
             return "মোট ফাইল: " + found + "\nনতুন সংরক্ষণ: " + uploaded +
-                    "\nআগে থেকেই ছিল: " + duplicates + "\nব্যর্থ: " + failed;
+                    "\nআগে থেকেই ছিল (আবার পড়া হয়নি): " + (duplicates + skipped) +
+                    (ignored > 0 ? "\nবাদ (ট্র্যাশ/লুকানো ফাইল): " + ignored : "") +
+                    "\nব্যর্থ: " + failed;
         }
     }
 
@@ -68,13 +78,43 @@ final class KnowledgeFolders {
                                     String accessKey, Progress progress) throws Exception {
         DocumentFile inputFolder = validateSelectedFolder(context, treeUri, INPUT_NAME, false);
         List<DocumentFile> files = new ArrayList<>();
-        collectSupportedFiles(inputFolder, files);
         UploadReport report = new UploadReport();
+        collectSupportedFiles(inputFolder, files, report);
         report.found = files.size();
-        int done = 0;
+        final String base = backendUrl.replaceAll("/+$", "");
+        SharedPreferences seen = context.getSharedPreferences("sonu_kb_import", Context.MODE_PRIVATE);
+
+        // 1) Files imported before (same name, size and date) are skipped without being read at all.
+        List<DocumentFile> pending = new ArrayList<>();
         for (DocumentFile file : files) {
+            if (seen.getBoolean(recordKey(base, file), false)) report.skipped++;
+            else pending.add(file);
+        }
+
+        // 2) For the rest, a SHA-256 fingerprint is checked against the server, so a book that is already saved
+        //    (even from an older app version) is not uploaded or read by the server again.
+        List<String> hashes = new ArrayList<>();
+        List<String> hashOf = new ArrayList<>();
+        for (DocumentFile file : pending) {
+            String hash = null;
+            try { hash = sha256(context, file); } catch (Exception ignoredError) { }
+            hashOf.add(hash);
+            if (hash != null) hashes.add(hash);
+        }
+        Set<String> known = fetchKnown(base, accessKey, hashes);
+
+        // 3) Only genuinely new files are uploaded.
+        int done = 0;
+        for (int i = 0; i < pending.size(); i++) {
+            DocumentFile file = pending.get(i);
+            String hash = hashOf.get(i);
             done++;
-            if (progress != null) progress.onProgress(done, files.size(), file.getName());
+            if (progress != null) progress.onProgress(done, pending.size(), file.getName());
+            if (hash != null && known.contains(hash)) {
+                seen.edit().putBoolean(recordKey(base, file), true).apply();
+                report.skipped++;
+                continue;
+            }
             try {
                 int code = uploadOne(context, file, backendUrl, accessKey);
                 if (code == 201) report.uploaded++;
@@ -82,7 +122,9 @@ final class KnowledgeFolders {
                 else {
                     report.failed++;
                     report.errors.add(file.getName() + ": HTTP " + code);
+                    continue;
                 }
+                seen.edit().putBoolean(recordKey(base, file), true).apply();
             } catch (Exception error) {
                 report.failed++;
                 if (report.errors.size() < 20) {
@@ -94,11 +136,70 @@ final class KnowledgeFolders {
         return report;
     }
 
-    private static void collectSupportedFiles(DocumentFile folder, List<DocumentFile> out) {
+    private static String recordKey(String base, DocumentFile file) {
+        return base + "|" + file.getName() + "|" + file.length() + "|" + file.lastModified();
+    }
+
+    private static String sha256(Context context, DocumentFile file) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (InputStream input = context.getContentResolver().openInputStream(file.getUri())) {
+            if (input == null) throw new Exception("ফাইল খোলা যায়নি");
+            byte[] buffer = new byte[65536];
+            int read;
+            while ((read = input.read(buffer)) != -1) digest.update(buffer, 0, read);
+        }
+        StringBuilder hex = new StringBuilder();
+        for (byte b : digest.digest()) hex.append(String.format(Locale.ROOT, "%02x", b));
+        return hex.toString();
+    }
+
+    /** Asks the server which fingerprints are already saved. Any failure just means "unknown": the upload still dedups. */
+    private static Set<String> fetchKnown(String base, String accessKey, List<String> hashes) {
+        Set<String> known = new HashSet<>();
+        for (int from = 0; from < hashes.size(); from += 100) {
+            List<String> batch = hashes.subList(from, Math.min(hashes.size(), from + 100));
+            HttpURLConnection connection = null;
+            try {
+                JSONObject body = new JSONObject();
+                body.put("checksums", new JSONArray(batch));
+                connection = (HttpURLConnection) new URL(base + "/api/knowledge/known").openConnection();
+                connection.setRequestMethod("POST");
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(30000);
+                connection.setDoOutput(true);
+                connection.setRequestProperty("x-access-key", accessKey);
+                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                try (OutputStream output = connection.getOutputStream()) {
+                    output.write(body.toString().getBytes(StandardCharsets.UTF_8));
+                }
+                if (connection.getResponseCode() != 200) continue;
+                try (InputStream stream = connection.getInputStream(); ByteArrayOutputStream text = new ByteArrayOutputStream()) {
+                    byte[] buffer = new byte[4096];
+                    int read;
+                    while ((read = stream.read(buffer)) != -1) text.write(buffer, 0, read);
+                    JSONArray list = new JSONObject(text.toString(StandardCharsets.UTF_8.name())).optJSONArray("known");
+                    if (list != null) for (int i = 0; i < list.length(); i++) known.add(list.optString(i));
+                }
+            } catch (Exception ignored) {
+                // offline or older server: fall back to uploading, which the server de-duplicates
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        }
+        return known;
+    }
+
+    private static void collectSupportedFiles(DocumentFile folder, List<DocumentFile> out, UploadReport report) {
         DocumentFile[] children = folder.listFiles();
         for (DocumentFile child : children) {
-            if (child.isDirectory()) collectSupportedFiles(child, out);
-            else if (child.isFile() && isSupported(child.getName())) out.add(child);
+            String name = child.getName();
+            // Android keeps deleted files as ".trashed-<time>-<name>"; hidden dot-files are never real books.
+            if (name != null && (name.startsWith(".") || name.toLowerCase(Locale.ROOT).contains(".trashed-"))) {
+                if (child.isFile()) report.ignored++;
+                continue;
+            }
+            if (child.isDirectory()) collectSupportedFiles(child, out, report);
+            else if (child.isFile() && isSupported(name)) out.add(child);
         }
     }
 
@@ -134,7 +235,7 @@ final class KnowledgeFolders {
         try {
             connection.setRequestMethod("POST");
             connection.setConnectTimeout(20000);
-            connection.setReadTimeout(120000);
+            connection.setReadTimeout(300000);
             connection.setDoOutput(true);
             connection.setFixedLengthStreamingMode(bytes.size());
             connection.setRequestProperty("x-access-key", accessKey);
