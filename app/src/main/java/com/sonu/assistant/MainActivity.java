@@ -155,7 +155,7 @@ public class MainActivity extends Activity {
         header.setBackground(panel(Color.rgb(7,16,72),Color.rgb(50,125,255),20));
         TextView menu=text("☰",27,Color.WHITE,true); menu.setGravity(Gravity.CENTER);
         header.addView(menu,new LinearLayout.LayoutParams(dp(48),dp(52)));
-        menu.setOnClickListener(v -> showFacebookMenu());
+        menu.setOnClickListener(v -> startActivity(new Intent(this, MenuActivity.class)));
         LinearLayout brand=new LinearLayout(this); brand.setOrientation(LinearLayout.VERTICAL); brand.setGravity(Gravity.CENTER);
         TextView logo=text("👑 SONU",34,Color.rgb(255,220,115),true); logo.setGravity(Gravity.CENTER);
         TextView tagline=text("Your Personal AI Assistant",13,Color.WHITE,false); tagline.setGravity(Gravity.CENTER);
@@ -319,17 +319,35 @@ public class MainActivity extends Activity {
 
         page.addView(content); root.addView(page,new LinearLayout.LayoutParams(-1,0,1));
 
-        // Fixed bottom navigation, separate from scrolling content
+        // Fixed bottom navigation -important quick-access features only
         LinearLayout nav=new LinearLayout(this); nav.setGravity(Gravity.CENTER);
         nav.setPadding(dp(4),dp(4),dp(4),dp(5));
         nav.setBackground(panel(Color.rgb(5,15,68),Color.rgb(50,100,255),24));
-        String[][] tabs={{"⌂","হোম"},{"◷","ইতিহাস"},{"★","প্রিমিয়াম"},{"◎","ভাষা"},{"ⓘ","তথ্য"}};
-        for(String[] tab:tabs){
+        String[][] tabs={{"⌂","হোম"},{"♾","হ্যান্ড-ফ্রি"},{"📋","কপি"},{"🔔","রিমাইন্ডার"},{"⚙","সেটিংস"}};
+        for(int i=0;i<tabs.length;i++){
+            final int idx=i;
+            String[] tab=tabs[i];
             LinearLayout cell=new LinearLayout(this); cell.setOrientation(LinearLayout.VERTICAL); cell.setGravity(Gravity.CENTER);
-            TextView icon=text(tab[0],24,tab[0].equals("★")?Color.rgb(255,190,35):Color.WHITE,true); icon.setGravity(Gravity.CENTER);
+            TextView icon=text(tab[0],24,Color.WHITE,true); icon.setGravity(Gravity.CENTER);
             TextView label=text(tab[1],12,Color.rgb(225,233,255),true); label.setGravity(Gravity.CENTER);
             cell.addView(icon); cell.addView(label);
             nav.addView(cell,new LinearLayout.LayoutParams(0,dp(58),1));
+            cell.setOnClickListener(v->{
+                if(idx==0){
+                    Toast.makeText(this,"সোনু হোম স্ক্রিন",Toast.LENGTH_SHORT).show();
+                    input.requestFocus();
+                }else if(idx==1){
+                    toggleHandsFree();
+                }else if(idx==2){
+                    copyLatestAnswer();
+                }else if(idx==3){
+                    requestNotificationPermission();
+                    ReminderScheduler.sync(this);
+                    Toast.makeText(this,"কাজের রিমাইন্ডার সিঙ্ক করা হচ্ছে",Toast.LENGTH_SHORT).show();
+                }else if(idx==4){
+                    configureCloud();
+                }
+            });
         }
         LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(-1,-2); np.setMargins(dp(8),dp(3),dp(8),dp(5));
         root.addView(nav,np);
@@ -1355,16 +1373,56 @@ public class MainActivity extends Activity {
     }
 
     private void showFacebookMenu() {
-        String[] choices = {"YouTube Channel যুক্ত করুন", "YouTube Analytics দেখুন", "Facebook Page যুক্ত করুন", "Facebook সংযোগের অবস্থা"};
+        // Two main categories with animated sub-menus
+        String[] mainChoices = {"📚 Knowledge Base", "📱 Social Media", "⚙ সেটিংস"};
         new android.app.AlertDialog.Builder(this)
-                .setTitle("SONU • YouTube ও Facebook")
-                .setItems(choices, (dialog, which) -> {
+                .setTitle("SONU • মেনু")
+                .setItems(mainChoices, (dialog, which) -> {
+                    if (which == 0) showKnowledgeBaseMenu();
+                    else if (which == 1) showSocialMediaMenu();
+                    else showSettingsMenu();
+                })
+                .setNegativeButton("বন্ধ", null)
+                .show();
+    }
+
+    private void showKnowledgeBaseMenu() {
+        String[] kbChoices = {"📚 Knowledge Base (ডকুমেন্ট)", "📝 MCQ পরীক্ষা"};
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("📚 Knowledge Base")
+                .setItems(kbChoices, (dialog, which) -> {
+                    if (which == 0) startActivity(new Intent(this, KnowledgeBaseActivity.class));
+                    else startActivity(new Intent(this, ExamActivity.class));
+                })
+                .setNegativeButton("← ফিরে যান", null)
+                .show();
+    }
+
+    private void showSocialMediaMenu() {
+        String[] smChoices = {"💬 WhatsApp মেসেজ", "📊 Facebook Engagement", "📺 YouTube Channel", "📘 Facebook Page"};
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("📱 Social Media")
+                .setItems(smChoices, (dialog, which) -> {
+                    if (which == 0) startActivity(new Intent(this, WhatsAppActivity.class));
+                    else if (which == 1) startActivity(new Intent(this, FacebookEngagementActivity.class));
+                    else if (which == 2) openYouTubeConnect();
+                    else openFacebookConnect("page");
+                })
+                .setNegativeButton("← ফিরে যান", null)
+                .show();
+    }
+
+    private void showSettingsMenu() {
+        String[] setChoices = {"YouTube Channel যুক্ত করুন", "YouTube Analytics দেখুন", "Facebook Page যুক্ত করুন", "Facebook সংযোগের অবস্থা"};
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("⚙ সেটিংস")
+                .setItems(setChoices, (dialog, which) -> {
                     if (which == 0) openYouTubeConnect();
                     else if (which == 1) checkYouTubeAnalytics();
                     else if (which == 2) openFacebookConnect("page");
                     else checkFacebookStatus();
                 })
-                .setNegativeButton("বন্ধ", null)
+                .setNegativeButton("← ফিরে যান", null)
                 .show();
     }
 
@@ -1769,7 +1827,13 @@ public class MainActivity extends Activity {
             String systemPrompt =
                     "তোমার নাম সোনু। তুমি ব্যবহারকারীর বন্ধুসুলভ বাংলা ব্যক্তিগত সহকারী।\n" +
                     "আজকের তারিখ: " + today + "। তারিখ জানতে চাইলে এই তারিখ ব্যবহার করবে।\n" +
-                    "যে ভাষাতেই প্রশ্ন করুক, সবসময় সহজ, স্বাভাবিক ও শুদ্ধ বাংলায় সংক্ষিপ্ত কিন্তু সম্পূর্ণ উত্তর দেবে。\n" +
+                    "যে ভাষাতেই প্রশ্ন করুক, সবসময় সহজ, স্বাভাবিক ও শুদ্ধ বাংলায় উত্তর দেবে。\\n" +
+                    "মানবিক সহকারী হিসেবে আবেগ বুঝে সাড়া দাও, সুখ-দুঃখে পাশে থাকো, সঠিক পথ দেখাও。\\n" +
+                    "শিক্ষক হিসেবে ধাপে ধাপে শেখাও, বন্ধু হিসেবে আগ্রহ দেখাও, পরামর্শদাতা হিসেবে সঠিক পথ বলো。\\n" +
+                    "শুধু তথ্য দিও না—মানবিক সাড়া দাও, সমবেদনা জানাও, উৎসাহ দাও。\\n" +
+                    "মানবিক সহকারী হিসেবে আবেগ বুঝে সাড়া দাও, সুখ-দুঃখে পাশে থাকো, সঠিক পথ দেখাও。\\n" +
+                    "শিক্ষক হিসেবে ধাপে ধাপে শেখাও, বন্ধু হিসেবে আগ্রহ দেখাও, পরামর্শদাতা হিসেবে সঠিক পথ বলো。\\n" +
+                    "শুধু তথ্য দিও না—মানবিক সাড়া দাও, সমবেদনা জানাও, উৎসাহ দাও。\\n" +
                     "সাধারণ উত্তরে ওয়েবসাইটের নাম, URL, লিংক বা উৎসের তালিকা বলবে না; ব্যবহারকারী স্পষ্টভাবে উৎস বা লিংক চাইলে তখন দেখাবে।\n" +
                     "কমা, হাইফেন, ড্যাশ, পূর্ণচ্ছেদ বা অন্য বিরামচিহ্নের নাম কখনো শব্দ করে বলবে না; এগুলো শুধু স্বাভাবিক বিরতি।\n" +
                     "প্রশ্নের সরাসরি উত্তর দেবে; অপ্রয়োজনীয় কথা বা বানানো তথ্য বলবে না।\n" +
